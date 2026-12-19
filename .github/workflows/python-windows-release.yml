@@ -1,0 +1,146 @@
+name: aor-python Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    # First release: a commit to main must explicitly change this file.
+    branches: [main]
+    paths: ['.github/workflows/python-windows-release.yml']
+    # Subsequent releases require an explicit tag matching the package version.
+    tags: ['python-v*']
+
+permissions: {}
+
+concurrency:
+  group: aor-python-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'ruslanck/all-on-rust' &&
+      (github.event_name == 'push' || github.ref == 'refs/heads/main') &&
+      github.event.deleted != true
+    runs-on: windows-latest
+    timeout-minutes: 100
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      commit: ${{ steps.package.outputs.commit }}
+    steps:
+      - name: Check out the triggering commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Build and verify Windows x64 installer
+        id: package
+        shell: pwsh
+        run: |
+          $expected = ''
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^python-v(\d+\.\d+\.\d+)$') {
+              throw 'Expected a tag like python-v0.1.0.'
+            }
+            $expected = $Matches[1]
+          }
+          elseif ($env:GITHUB_EVENT_NAME -eq 'push') {
+            # No other version can be released by pushing to main.
+            $expected = '0.1.0'
+          }
+          ./python/installer/build.ps1 -ExpectedVersion $expected -OutDir release-assets -SmokeInstall
+          $commit = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') {
+            throw 'Cannot determine the tested Git commit.'
+          }
+          "commit=$commit" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+
+      - name: Upload the checked installer and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aor-python-windows-x64
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: >-
+      github.repository == 'ruslanck/all-on-rust' &&
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/python-v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download this run's verified artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: aor-python-windows-x64
+          path: release-assets
+
+      - name: Validate artifact and publish it once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BUILT_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$BUILT_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          tag="python-v$VERSION"
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            [[ "$tag" == python-v0.1.0 ]]
+          else
+            [[ "$GITHUB_REF" == "refs/tags/$tag" ]]
+          fi
+
+          cd release-assets
+          installer="aor-python-setup-$VERSION-windows-x64.exe"
+          [[ -s "$installer" && -s SHA256SUMS.txt ]]
+          # Verify the exact named installer, not paths read from an artifact.
+          actual="$(sha256sum -- "$installer")"
+          expected="$(tr -d '\r' < SHA256SUMS.txt)"
+          [[ "$actual" == "$expected" ]]
+
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets,url > existing-release.json; then
+            if ! jq -e --arg installer "$installer" \
+              '(.isDraft | not) and any(.assets[]; .name == $installer) and any(.assets[]; .name == "SHA256SUMS.txt")' \
+              existing-release.json > /dev/null; then
+              echo "Release $tag already exists but its contents differ; no changes made." >&2
+              exit 1
+            fi
+            echo "Release $tag already exists; no files were replaced."
+            jq -r .url existing-release.json
+            exit 0
+          fi
+
+          # A branch-triggered release may create its single bootstrap tag
+          # only at the tested commit, and only while it is still default tip.
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent; then
+              head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+              [[ "$head" == "$BUILT_COMMIT" ]] || {
+                echo "main moved after the build; not publishing a different commit." >&2
+                exit 1
+              }
+              gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+                -f "ref=refs/tags/$tag" -f "sha=$BUILT_COMMIT" --silent
+            fi
+          fi
+
+          # The tag must already exist and point at the exact built commit.
+          tagged_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)"
+          [[ "$tagged_commit" == "$BUILT_COMMIT" ]] || {
+            echo "Tag $tag does not point at the tested commit; leaving it untouched." >&2
+            exit 1
+          }
+          gh release create "$tag" "$installer" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "aor-python $VERSION · Windows x64" --latest=false \
+            --notes 'Установщик aor-python (RustPython) для Windows 10/11 x64. Устанавливается для текущего пользователя без изменения PATH. Цифровой подписи нет; контрольная сумма SHA-256 приложена.'
