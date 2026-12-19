@@ -1,0 +1,4 @@
+/target/
+/voxel-world.vt
+/world-*.vt
+/*.vt.*.tmp

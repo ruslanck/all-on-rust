@@ -1,0 +1,283 @@
+name: Voxel Trail Windows x64 alpha
+
+on:
+  workflow_dispatch:
+  push:
+    # Only the explicit bootstrap commit on main can start publication.
+    branches: [main]
+    paths: ['.github/workflows/voxel-windows-release.yml']
+
+permissions: {}
+
+concurrency:
+  group: voxel-trail-windows-x64-0.1.0
+  cancel-in-progress: false
+
+env:
+  VOXEL_VERSION: '0.1.0'
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'ruslanck/all-on-rust' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.deleted != true
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.package.outputs.commit }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - name: Check out the exact triggering commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Build, test and package both native Windows executables
+        id: package
+        shell: pwsh
+        env:
+          RUSTUP_TOOLCHAIN: '1.96.0-x86_64-pc-windows-msvc'
+          CARGO_TERM_COLOR: always
+          RUSTFLAGS: '-C target-feature=+crt-static'
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $target = 'x86_64-pc-windows-msvc'
+          if (-not $IsWindows -or [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+            throw 'The Windows package must be built and tested on native x64 Windows.'
+          }
+
+          function Invoke-Checked {
+            param([string] $Program, [string[]] $ArgumentList)
+            & $Program @ArgumentList
+            if ($LASTEXITCODE -ne 0) { throw "$Program exited with code $LASTEXITCODE" }
+          }
+
+          Invoke-Checked 'rustup' @('toolchain', 'install', $env:RUSTUP_TOOLCHAIN, '--profile', 'minimal')
+          $rustInfo = Invoke-Checked 'rustc' @('-vV')
+          if (-not ($rustInfo -ccontains "host: $target") -or -not ($rustInfo -ccontains 'release: 1.96.0')) {
+            throw 'The native Rust toolchain is not the pinned Windows MSVC release.'
+          }
+          $rustInfo | Write-Host
+
+          $manifests = @(
+            @{ Path = 'voxel/Cargo.toml'; Name = 'voxel-trail' },
+            @{ Path = 'voxel/launcher/Cargo.toml'; Name = 'voxel-trail-launcher' }
+          )
+          $env:CARGO_TARGET_DIR = Join-Path $env:RUNNER_TEMP 'voxel-target'
+          foreach ($crate in $manifests) {
+            $versionInfo = (Invoke-Checked 'cargo' @(
+              'metadata', '--locked', '--no-deps', '--format-version', '1', '--manifest-path', $crate.Path
+            )) | ConvertFrom-Json
+            $root = @($versionInfo.packages | Where-Object name -CEQ $crate.Name)
+            if ($root.Count -ne 1 -or $root[0].version -cne $env:VOXEL_VERSION) {
+              throw "Both manifests must declare the pinned version $env:VOXEL_VERSION."
+            }
+            Invoke-Checked 'cargo' @('fetch', '--locked', '--manifest-path', $crate.Path)
+            Invoke-Checked 'cargo' @('test', '--locked', '--offline', '--target', $target, '--manifest-path', $crate.Path)
+            Invoke-Checked 'cargo' @('build', '--release', '--locked', '--offline', '--target', $target, '--manifest-path', $crate.Path)
+          }
+
+          $out = Join-Path $env:GITHUB_WORKSPACE 'release-assets'
+          $null = New-Item -ItemType Directory -Path $out
+          $zip = "voxel-trail-$env:VOXEL_VERSION-windows-x64.zip"
+          $archive = Join-Path $out $zip
+          $bins = Join-Path $env:CARGO_TARGET_DIR "$target\release"
+          Invoke-Checked 'python' @(
+            'voxel/launcher/package_portable.py',
+            '--bin-dir', $bins, '--target', $target, '--output', $archive
+          )
+          if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) { throw 'ZIP was not produced.' }
+
+          # Run the actual distributed files from a path with spaces.
+          $smoke = Join-Path $env:RUNNER_TEMP ('voxel install test ' + [Guid]::NewGuid().ToString('N'))
+          Expand-Archive -LiteralPath $archive -DestinationPath $smoke
+          $install = Join-Path $smoke 'Voxel Trail'
+          $game = Join-Path $install 'voxel-trail.exe'
+          $launcher = Join-Path $install 'voxel-trail-launcher.exe'
+          foreach ($entry in @('README.md', 'LAUNCHER.md', 'licenses\DEPENDENCIES.txt')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $install $entry) -PathType Leaf)) {
+              throw "Missing in the archive: $entry"
+            }
+          }
+          foreach ($notice in @('licenses\Rust-1.96.0', 'licenses\ProggyClean', 'licenses\macroquad-0.4.16')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $install $notice) -PathType Container)) {
+              throw "Required language, font or graphics notices missing: $notice"
+            }
+          }
+
+          $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+          $vswhere = Join-Path $programFilesX86 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = Invoke-Checked $vswhere @(
+            '-latest', '-products', '*',
+            '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+            '-property', 'installationPath'
+          ) | Select-Object -First 1
+          if (-not $vs) { throw 'MSVC x64 tools not present.' }
+          $dumpbin = Get-ChildItem -LiteralPath (Join-Path $vs 'VC\Tools\MSVC') -Directory |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName 'bin\Hostx64\x64\dumpbin.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Select-Object -First 1
+          if (-not $dumpbin) { throw 'Cannot find dumpbin.exe.' }
+
+          foreach ($exe in @($game, $launcher)) {
+            if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing executable: $exe" }
+            $name = [IO.Path]::GetFileName($exe)
+            $source = Join-Path $bins $name
+            if ((Get-FileHash -LiteralPath $exe).Hash -cne (Get-FileHash -LiteralPath $source).Hash) {
+              throw "Archive does not contain the compiled $name."
+            }
+            $headers = Invoke-Checked $dumpbin @('/nologo', '/headers', $exe)
+            if (-not ($headers -match '^\s*8664\s+machine')) { throw "$name is not an x86-64 PE executable." }
+            $imports = Invoke-Checked $dumpbin @('/nologo', '/dependents', $exe)
+            if ($imports -match '^\s*(?:vcruntime[\w-]*|msvcp\d[\w-]*|msvcr\d[\w-]*|ucrtbased|libgcc[\w-]*|libstdc\+\+[\w-]*|libwinpthread[\w-]*|python\d[\w-]*)\.dll\s*$') {
+              throw "Unexpected external runtime DLL in $name"
+            }
+          }
+
+          function Test-Executable {
+            param([string] $File, [string[]] $ArgumentList, [int] $Expected, [string] $LogName)
+            $log = Join-Path $smoke "$LogName.out"
+            $err = Join-Path $smoke "$LogName.err"
+            $options = @{
+              FilePath = $File
+              ArgumentList = $ArgumentList
+              WorkingDirectory = $install
+              RedirectStandardOutput = $log
+              RedirectStandardError = $err
+              NoNewWindow = $true
+              Wait = $true
+              PassThru = $true
+            }
+            $proc = Start-Process @options
+            if ($proc.ExitCode -ne $Expected) {
+              Get-Content -LiteralPath $log, $err -ErrorAction SilentlyContinue | Write-Host
+              throw "$File exited with code $($proc.ExitCode), expected $Expected"
+            }
+            Get-Content -LiteralPath $log -Raw
+          }
+
+          $originalPath = $env:PATH
+          try {
+            # No Cargo, Python, GNU libraries, or an alternate game on PATH.
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $report = Test-Executable $game @('--verify', '--seed', 'release-smoke') 0 'game-verify'
+            if ($report -notmatch 'Voxel Trail: 112x48x112.*save/load OK\.') {
+              throw 'The native game did not report the expected simulation and saved-world checks.'
+            }
+            $report | Write-Host
+            $null = Test-Executable $launcher @('--check-install') 0 'launcher-present'
+            $alone = New-Item -ItemType Directory -Path (Join-Path $smoke 'launcher without game')
+            Copy-Item -LiteralPath $launcher -Destination $alone.FullName
+            $lonelyLauncher = Join-Path $alone.FullName 'voxel-trail-launcher.exe'
+            $null = Test-Executable $lonelyLauncher @('--check-install') 1 'launcher-absent'
+          }
+          finally {
+            $env:PATH = $originalPath
+          }
+
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          $commit = Invoke-Checked 'git' @('rev-parse', '--verify', 'HEAD')
+          if ($commit -cnotmatch '^[0-9a-f]{40}$' -or $commit -cne $env:GITHUB_SHA) {
+            throw 'The tested checkout is not the triggering commit.'
+          }
+          "commit=$commit" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          "sha256=$hash" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+
+      - name: Upload the checked ZIP and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: voxel-trail-alpha-windows-x64
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: >-
+      github.repository == 'ruslanck/all-on-rust' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the artifact from this run only
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: voxel-trail-alpha-windows-x64
+          path: release-assets
+
+      - name: Check the archive and publish the alpha once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILT_COMMIT: ${{ needs.build.outputs.commit }}
+          BUILT_SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          repo='ruslanck/all-on-rust'
+          tag='voxel-trail-v0.1.0'
+          zip='voxel-trail-0.1.0-windows-x64.zip'
+          [[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_REF" == 'refs/heads/main' ]]
+          [[ "$VOXEL_VERSION" == '0.1.0' && "$BUILT_COMMIT" == "$GITHUB_SHA" ]]
+          [[ "$BUILT_COMMIT" =~ ^[0-9a-f]{40}$ && "$BUILT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+
+          cd release-assets
+          [[ -s "$zip" && -s SHA256SUMS.txt ]]
+          [[ "$(sha256sum -- "$zip")" == "$BUILT_SHA256  $zip" ]]
+          [[ "$(tr -d '\r' < SHA256SUMS.txt)" == "$BUILT_SHA256  $zip" ]]
+
+          temporary="$(mktemp -d)"
+          if gh api "repos/$repo/git/ref/tags/$tag" > "$temporary/tag" 2> "$temporary/error"; then
+            jq -e --arg sha "$BUILT_COMMIT" '.object.type == "commit" and .object.sha == $sha' "$temporary/tag" >/dev/null || {
+              echo "The existing tag $tag does not point directly to the tested commit. No changes were made." >&2
+              exit 1
+            }
+          elif grep -Fq '(HTTP 404)' "$temporary/error"; then
+            [[ "$(gh api "repos/$repo/commits/main" --jq .sha)" == "$BUILT_COMMIT" ]] || {
+              echo 'main moved after the build; the bootstrap tag was not created.' >&2
+              exit 1
+            }
+            gh api --method POST "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$BUILT_COMMIT" --silent
+          else
+            cat "$temporary/error" >&2
+            exit 1
+          fi
+
+          gh api "repos/$repo/git/ref/tags/$tag" |
+            jq -e --arg sha "$BUILT_COMMIT" '.object.type == "commit" and .object.sha == $sha' >/dev/null
+
+          if gh api "repos/$repo/releases/tags/$tag" > "$temporary/release" 2> "$temporary/error"; then
+            jq -e --arg zip "$zip" '
+              .prerelease and (.draft | not) and
+              any(.assets[]; .name == $zip) and
+              any(.assets[]; .name == "SHA256SUMS.txt")
+            ' "$temporary/release" >/dev/null || {
+              echo "Release $tag already exists but differs from the expected alpha. No changes were made." >&2
+              exit 1
+            }
+            jq -r .html_url "$temporary/release"
+            exit 0
+          elif ! grep -Fq '(HTTP 404)' "$temporary/error"; then
+            cat "$temporary/error" >&2
+            exit 1
+          fi
+
+          [[ "$(gh api "repos/$repo/commits/main" --jq .sha)" == "$BUILT_COMMIT" ]] || {
+            echo 'main moved after the build; no release was published.' >&2
+            exit 1
+          }
+          gh release create "$tag" "$zip" SHA256SUMS.txt \
+            --repo "$repo" --verify-tag --prerelease --latest=false \
+            --title "Voxel Trail 0.1.0 alpha · Windows x64" \
+            --notes 'Первая альфа самостоятельной воксельной песочницы. Распакуйте ZIP и запустите voxel-trail-launcher.exe. В архиве игра, лаунчер и лицензии зависимостей. Бинарники не подписаны; контрольная сумма SHA-256 приложена.'

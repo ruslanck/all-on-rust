@@ -1,0 +1,3 @@
+ProggyClean by Tristan Grimmer is bundled by macroquad as its default bitmap font.
+Source: https://github.com/bluescan/proggyfonts/blob/139ec08a38096161291792313ef5803fc4f0e37b/LICENSE
+The original Cyrillic pixel lettering drawn by the Voxel Trail launcher is separate.
