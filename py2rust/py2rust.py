@@ -1,0 +1,751 @@
+#!/usr/bin/env python3
+"""Translate an explicitly supported subset of Python to standalone Rust source."""
+import sys
+
+# A source named math.py, ast.py, etc. may be next to this CLI. Do not
+# resolve its imports from the script directory as it is data, not code.
+if __name__ == "__main__" and not getattr(sys.flags, "safe_path", sys.flags.isolated):
+    del sys.path[:1]
+
+import argparse
+import ast
+from dataclasses import dataclass
+from enum import Enum
+import math
+import os
+from pathlib import Path
+import re
+import tempfile
+import tokenize
+
+
+VERSION = "0.1.0"
+INT_MIN = -(1 << 127)
+INT_MAX = (1 << 127) - 1
+INTRINSICS = {"print", "range", "abs", "len", "int", "float", "bool", "str"}
+MATH_CONSTANTS = {"pi": "PI", "e": "E", "tau": "TAU"}
+MATH_FUNCTIONS = {"sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"}
+
+
+class Type(Enum):
+    INT = ("int", "i128")
+    FLOAT = ("float", "f64")
+    BOOL = ("bool", "bool")
+    STR = ("str", "String")
+    NONE = ("None", "()")
+
+    @property
+    def py(self) -> str:
+        return self.value[0]
+
+    @property
+    def rs(self) -> str:
+        return self.value[1]
+
+
+HINTS = {kind.py: kind for kind in Type if kind != Type.NONE}
+NUMBER = {Type.INT, Type.FLOAT}
+
+
+@dataclass(frozen=True)
+class Value:
+    kind: Type
+    text: str
+
+
+@dataclass(frozen=True)
+class Variable:
+    rust_name: str
+    kind: Type
+    param_name: str | None = None
+
+
+@dataclass(frozen=True)
+class Function:
+    node: ast.FunctionDef
+    rust_name: str
+    arguments: tuple[tuple[str, Type], ...]
+    result: Type
+
+
+class TranslationError(Exception):
+    def __init__(self, path: str, line: int, column: int, reason: str):
+        super().__init__(f"{path}:{line}:{column}: error: {reason}")
+
+
+def rust_string(value: str) -> str:
+    pieces = ['"']
+    escapes = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+    for c in value:
+        if c in escapes:
+            pieces.append(escapes[c])
+        elif c.isprintable():
+            pieces.append(c)
+        else:
+            pieces.append(f"\\u{{{ord(c):x}}}")
+    pieces.append('"')
+    return "".join(pieces)
+
+
+class Scope:
+    def __init__(self, compiler: "Compiler", signature: Function | None = None):
+        self.compiler = compiler
+        self.signature = signature
+        self.variables: dict[str, Variable] = {}
+        self.loop_depth = 0
+        if signature:
+            for index, (name, kind) in enumerate(signature.arguments):
+                self.variables[name] = Variable(
+                    compiler.ident("v", name), kind, f"arg_{index}"
+                )
+
+    def bind(self, name: ast.Name, kind: Type) -> Variable:
+        self.compiler.check_bindable(name, name.id)
+        if kind == Type.NONE:
+            self.compiler.error(name, "variables must hold an int, float, bool or str")
+        prior = self.variables.get(name.id)
+        if prior is not None:
+            if prior.kind != kind:
+                self.compiler.error(
+                    name, f"cannot change {name.id!r} from {prior.kind.py} to {kind.py}"
+                )
+            return prior
+        variable = Variable(self.compiler.ident("v", name.id), kind)
+        self.variables[name.id] = variable
+        return variable
+
+    def declarations(self) -> list[str]:
+        declarations = []
+        for variable in self.variables.values():
+            initial = f"Some({variable.param_name})" if variable.param_name else "None"
+            declarations.append(
+                f"let mut {variable.rust_name}: Option<{variable.kind.rs}> = {initial};"
+            )
+        return declarations
+
+
+class Compiler:
+    def __init__(self, source: str, source_path: Path):
+        self.source_lines = source.split("\n")
+        self.source_path = source_path
+        self.serial = 0
+        self.functions: dict[str, Function] = {}
+        self.math_modules: set[str] = set()
+        self.math_members: dict[str, str] = {}
+
+    def position(self, node: ast.AST) -> tuple[int, int]:
+        line = getattr(node, "lineno", 1)
+        offset = getattr(node, "col_offset", 0)
+        prefix = self.source_lines[line - 1].encode("utf-8")[:offset]
+        return line, len(prefix.decode("utf-8", "ignore")) + 1
+
+    def location(self, node: ast.AST) -> str:
+        line, column = self.position(node)
+        return f"({line}, {column})"
+
+    def error(self, node: ast.AST, reason: str) -> None:
+        line, column = self.position(node)
+        raise TranslationError(str(self.source_path), line, column, reason)
+
+    def ident(self, tag: str, source_name: str = "") -> str:
+        self.serial += 1
+        tail = re.sub(r"[^a-zA-Z0-9_]", "_", source_name).strip("_").lower()
+        return f"py_{tag}_{self.serial}" + (f"_{tail}" if tail else "")
+
+    def declared(self, name: str) -> bool:
+        return name in self.functions or name in self.math_modules or name in self.math_members
+
+    def check_bindable(self, node: ast.AST, name: str) -> None:
+        if self.declared(name) or name in INTRINSICS or name == "__debug__":
+            self.error(node, f"{name!r} is reserved or already declared in this subset")
+
+    def require(self, value: Value, want: Type, node: ast.AST) -> str:
+        if value.kind != want:
+            self.error(node, f"expected {want.py}, got {value.kind.py}")
+        return value.text
+
+    def hint(self, node: ast.AST | None, owner: ast.AST, *, allow_none: bool = False) -> Type:
+        if isinstance(node, ast.Name) and node.id in HINTS:
+            return HINTS[node.id]
+        if allow_none and isinstance(node, ast.Constant) and node.value is None:
+            return Type.NONE
+        options = "int, float, bool, str or None" if allow_none else "int, float, bool or str"
+        self.error(node if node is not None else owner, f"expected a type annotation: {options}")
+        raise AssertionError("unreachable")
+
+    def register_import(self, node: ast.Import | ast.ImportFrom, *, after_code: bool) -> None:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name != "math":
+                    self.error(alias, f"unsupported import {alias.name!r}; only math is supported")
+        else:
+            if node.level or node.module != "math":
+                target = "." * node.level + (node.module or "")
+                self.error(node, f"unsupported import {target!r}; only math is supported")
+            for alias in node.names:
+                if alias.name not in MATH_CONSTANTS and alias.name not in MATH_FUNCTIONS:
+                    self.error(alias, f"unsupported math member {alias.name!r}")
+        if after_code:
+            self.error(node, "place math imports before executable statements")
+        for alias in node.names:
+            name = alias.asname or alias.name
+            self.check_bindable(alias, name)
+            if isinstance(node, ast.Import):
+                self.math_modules.add(name)
+            else:
+                self.math_members[name] = alias.name
+
+    def register_function(self, node: ast.FunctionDef) -> None:
+        self.check_bindable(node, node.name)
+        args = node.args
+        if node.decorator_list or getattr(node, "type_params", []):
+            self.error(node, "decorators and generic functions are not supported")
+        if args.defaults or args.kwonlyargs or args.vararg or args.kwarg:
+            self.error(node, "functions support only required positional arguments")
+        seen: set[str] = set()
+        signature = []
+        for argument in [*args.posonlyargs, *args.args]:
+            if argument.arg in seen or argument.arg == node.name:
+                self.error(argument, f"unsupported duplicate or shadowing argument {argument.arg!r}")
+            self.check_bindable(argument, argument.arg)
+            kind = self.hint(argument.annotation, argument)
+            signature.append((argument.arg, kind))
+            seen.add(argument.arg)
+        result = self.hint(node.returns, node, allow_none=True)
+        self.functions[node.name] = Function(node, self.ident("f", node.name), tuple(signature), result)
+
+    def read_variable(self, name: ast.Name, scope: Scope) -> Value:
+        variable = scope.variables.get(name.id)
+        if variable is None:
+            self.error(name, f"unknown or unsupported name {name.id!r}")
+        return Value(
+            variable.kind,
+            f"py_rt::read(&{variable.rust_name}, {rust_string(name.id)}, {self.location(name)})",
+        )
+
+    def constant(self, node: ast.Constant) -> Value:
+        value = node.value
+        if type(value) is bool:
+            return Value(Type.BOOL, "true" if value else "false")
+        if type(value) is int:
+            if not (INT_MIN <= value <= INT_MAX):
+                self.error(node, "integer literal is outside the supported signed 128-bit range")
+            return Value(Type.INT, f"{value}_i128")
+        if type(value) is float:
+            if not math.isfinite(value):
+                self.error(node, "non-finite float literals are not supported")
+            return Value(Type.FLOAT, f"{value!r}_f64")
+        if type(value) is str:
+            if any(0xD800 <= ord(c) <= 0xDFFF for c in value):
+                self.error(node, "lone Unicode surrogates cannot be represented in Rust strings")
+            return Value(Type.STR, f"String::from({rust_string(value)})")
+        if value is None:
+            return Value(Type.NONE, "()")
+        self.error(node, "this literal type is unsupported")
+        raise AssertionError("unreachable")
+
+    def math_member(self, node: ast.AST) -> str | None:
+        if isinstance(node, ast.Name):
+            return self.math_members.get(node.id)
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in self.math_modules
+        ):
+            return node.attr
+        return None
+
+    def expr(self, node: ast.expr, scope: Scope) -> Value:
+        if isinstance(node, ast.Constant):
+            return self.constant(node)
+        member = self.math_member(node)
+        if member is not None:
+            if member not in MATH_CONSTANTS:
+                self.error(node, f"unsupported math value {member!r} (functions must be called)")
+            return Value(Type.FLOAT, f"std::f64::consts::{MATH_CONSTANTS[member]}")
+        if isinstance(node, ast.Name):
+            return self.read_variable(node, scope)
+        if isinstance(node, ast.UnaryOp):
+            if (
+                isinstance(node.op, ast.USub)
+                and isinstance(node.operand, ast.Constant)
+                and type(node.operand.value) is int
+                and node.operand.value == -INT_MIN
+            ):
+                return Value(Type.INT, "i128::MIN")
+            value = self.expr(node.operand, scope)
+            if isinstance(node.op, ast.Not):
+                return Value(Type.BOOL, f"!({self.truth(value)})")
+            if value.kind not in NUMBER:
+                self.error(node, "unary + and - require a number")
+            if isinstance(node.op, ast.UAdd):
+                return value
+            if isinstance(node.op, ast.USub):
+                if value.kind == Type.INT:
+                    return Value(Type.INT, f"py_rt::neg({value.text}, {self.location(node)})")
+                return Value(Type.FLOAT, f"-({value.text})")
+            self.error(node, f"unsupported unary operator {type(node.op).__name__}")
+        if isinstance(node, ast.BinOp):
+            if isinstance(node.op, ast.Pow) and isinstance(node.right, ast.UnaryOp):
+                exp = node.right
+                if (
+                    isinstance(exp.op, ast.USub) and isinstance(exp.operand, ast.Constant)
+                    and type(exp.operand.value) is int and exp.operand.value > 0
+                ):
+                    self.error(node.right, "negative integer powers are not in the supported subset")
+            return self.binary(node.op, self.expr(node.left, scope), self.expr(node.right, scope), node)
+        if isinstance(node, ast.Compare):
+            return self.compare(node, scope)
+        if isinstance(node, ast.BoolOp):
+            values = [self.expr(item, scope) for item in node.values]
+            result = values[-1]
+            for value in reversed(values[:-1]):
+                if value.kind != result.kind:
+                    self.error(node, "and/or operands must all have the same type")
+                tmp = self.ident("bool")
+                condition = self.truth(Value(value.kind, tmp))
+                if isinstance(node.op, ast.Or):
+                    condition = f"!({condition})"
+                result = Value(
+                    value.kind,
+                    f"{{ let {tmp} = {value.text}; if {condition} "
+                    f"{{ {result.text} }} else {{ {tmp} }} }}",
+                )
+            return result
+        if isinstance(node, ast.IfExp):
+            condition = self.truth(self.expr(node.test, scope))
+            yes = self.expr(node.body, scope)
+            no = self.expr(node.orelse, scope)
+            self.require(no, yes.kind, node.orelse)
+            return Value(yes.kind, f"if {condition} {{ {yes.text} }} else {{ {no.text} }}")
+        if isinstance(node, ast.JoinedStr):
+            return self.fstring(node, scope)
+        if isinstance(node, ast.Call):
+            return self.call(node, scope)
+        self.error(node, f"unsupported expression {type(node).__name__}")
+        raise AssertionError("unreachable")
+
+    def truth(self, value: Value) -> str:
+        s = value.text
+        if value.kind == Type.BOOL:
+            return s
+        if value.kind == Type.INT:
+            return f"({s}) != 0"
+        if value.kind == Type.FLOAT:
+            return f"({s}) != 0.0"
+        if value.kind == Type.STR:
+            return f"!({s}).is_empty()"
+        return f"{{ {s}; false }}"
+
+    def stringify(self, value: Value) -> str:
+        if value.kind == Type.STR:
+            return value.text
+        if value.kind == Type.INT:
+            return f"({value.text}).to_string()"
+        if value.kind == Type.FLOAT:
+            return f"py_rt::fstr({value.text})"
+        if value.kind == Type.BOOL:
+            return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
+        return f'{{ {value.text}; String::from("None") }}'
+
+    def to_float(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.INT:
+            return f"({value.text}) as f64"
+        return self.require(value, Type.FLOAT, node)
+
+    def binary(self, op: ast.operator, left: Value, right: Value, node: ast.AST) -> Value:
+        a, b = left.text, right.text
+        loc = self.location(node)
+        if isinstance(op, ast.Add) and left.kind == right.kind == Type.STR:
+            return Value(Type.STR, f"({a}) + &({b})")
+        if left.kind not in NUMBER or right.kind not in NUMBER:
+            self.error(node, "this operator does not support these operand types")
+        ints = left.kind == right.kind == Type.INT
+        if isinstance(op, ast.Div):
+            if ints:
+                return Value(Type.FLOAT, f"py_rt::int_div({a}, {b}, {loc})")
+            return Value(
+                Type.FLOAT, f"py_rt::float_div({self.to_float(left, node)}, "
+                f"{self.to_float(right, node)}, {loc})",
+            )
+        int_operations = {
+            ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul",
+            ast.FloorDiv: "floor_div", ast.Mod: "modulo", ast.Pow: "pow",
+        }
+        if ints and type(op) in int_operations:
+            return Value(Type.INT, f"py_rt::{int_operations[type(op)]}({a}, {b}, {loc})")
+        float_operations = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}
+        if type(op) in float_operations:
+            a = self.to_float(left, node)
+            b = self.to_float(right, node)
+            return Value(Type.FLOAT, f"({a}) {float_operations[type(op)]} ({b})")
+        self.error(node, f"unsupported operator {type(op).__name__} for these numbers")
+        raise AssertionError("unreachable")
+
+    def compare(self, node: ast.Compare, scope: Scope) -> Value:
+        op_codes = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
+        values = [self.expr(item, scope) for item in [node.left, *node.comparators]]
+        names = [self.ident("cmp") for _ in values]
+        result = "true"
+        for i in reversed(range(len(node.ops))):
+            op = node.ops[i]
+            a, b = values[i], values[i + 1]
+            if type(op) not in op_codes:
+                self.error(node, f"unsupported comparison {type(op).__name__}")
+            if a.kind != b.kind:
+                self.error(node, "comparison operands must have the same type")
+            if a.kind == Type.NONE and not isinstance(op, (ast.Eq, ast.NotEq)):
+                self.error(node, "only == and != are supported on None")
+            test = f"{names[i]} {op_codes[type(op)]} {names[i+1]}"
+            if i + 1 < len(node.ops):
+                test = f"({test}) && {result}"
+            result = f"{{ let {names[i+1]} = {b.text}; {test} }}"
+        return Value(Type.BOOL, f"{{ let {names[0]} = {values[0].text}; {result} }}")
+
+    def fstring(self, node: ast.JoinedStr, scope: Scope) -> Value:
+        parts = []
+        for piece in node.values:
+            if isinstance(piece, ast.FormattedValue):
+                if piece.conversion not in (-1, ord("s")) or piece.format_spec is not None:
+                    self.error(piece, "f-strings support interpolation without format specifiers")
+                parts.append(self.stringify(self.expr(piece.value, scope)))
+            elif isinstance(piece, ast.Constant) and type(piece.value) is str:
+                parts.append(self.constant(piece).text)
+            else:
+                self.error(piece, "unsupported f-string element")
+        if not parts:
+            return Value(Type.STR, "String::new()")
+        return Value(Type.STR, f"[{', '.join(parts)}].concat()")
+
+    def print_call(self, node: ast.Call, scope: Scope) -> Value:
+        values = [self.stringify(self.expr(arg, scope)) for arg in node.args]
+        defaults = {"sep": 'String::from(" ")', "end": 'String::from("\\n")'}
+        code = [f"let py_values: &[String] = &[{', '.join(values)}];"]
+        seen: set[str] = set()
+        for keyword in node.keywords:
+            name = keyword.arg
+            if name not in defaults or name in seen:
+                self.error(keyword, "print supports only sep= and end= keyword arguments")
+            seen.add(name)
+            value = self.expr(keyword.value, scope)
+            if value.kind == Type.NONE:
+                text = f"{{ {value.text}; {defaults[name]} }}"
+            else:
+                text = self.require(value, Type.STR, keyword.value)
+            code.append(f"let py_{name} = {text};")
+        for name, value in defaults.items():
+            if name not in seen:
+                code.append(f"let py_{name} = {value};")
+        code.append("py_rt::print(py_values, &py_sep, &py_end);")
+        return Value(Type.NONE, "{ " + " ".join(code) + " }")
+
+    def math_call(self, member: str, node: ast.Call, arg: Value) -> Value:
+        loc = self.location(node)
+        if member == "isqrt":
+            value = self.require(arg, Type.INT, node.args[0])
+            return Value(Type.INT, f"py_rt::isqrt({value}, {loc})")
+        if member in {"floor", "ceil", "trunc"}:
+            if arg.kind == Type.INT:
+                return arg
+            value = self.require(arg, Type.FLOAT, node.args[0])
+            return Value(Type.INT, f"py_rt::float_to_int(({value}).{member}(), {loc})")
+        if member in {"sqrt", "fabs"}:
+            value = self.to_float(arg, node.args[0])
+            if member == "sqrt":
+                return Value(Type.FLOAT, f"py_rt::sqrt({value}, {loc})")
+            return Value(Type.FLOAT, f"({value}).abs()")
+        self.error(node, f"unsupported math call {member!r}")
+        raise AssertionError("unreachable")
+
+    def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
+        loc = self.location(node)
+        if name == "len":
+            value = self.require(arg, Type.STR, node.args[0])
+            return Value(Type.INT, f"({value}).chars().count() as i128")
+        if name == "abs":
+            if arg.kind == Type.INT:
+                return Value(Type.INT, f"py_rt::abs({arg.text}, {loc})")
+            if arg.kind == Type.BOOL:
+                return Value(Type.INT, f"if {arg.text} {{ 1_i128 }} else {{ 0_i128 }}")
+            value = self.require(arg, Type.FLOAT, node.args[0])
+            return Value(Type.FLOAT, f"({value}).abs()")
+        if name == "int":
+            if arg.kind == Type.INT:
+                return arg
+            if arg.kind == Type.BOOL:
+                return Value(Type.INT, f"if {arg.text} {{ 1_i128 }} else {{ 0_i128 }}")
+            value = self.require(arg, Type.FLOAT, node.args[0])
+            return Value(Type.INT, f"py_rt::float_to_int({value}, {loc})")
+        if name == "float":
+            if arg.kind == Type.BOOL:
+                return Value(Type.FLOAT, f"if {arg.text} {{ 1.0_f64 }} else {{ 0.0_f64 }}")
+            return Value(Type.FLOAT, self.to_float(arg, node.args[0]))
+        if name == "bool":
+            return Value(Type.BOOL, self.truth(arg))
+        if name == "str":
+            return Value(Type.STR, self.stringify(arg))
+        self.error(node, f"unsupported function {name!r}")
+        raise AssertionError("unreachable")
+
+    def call(self, node: ast.Call, scope: Scope) -> Value:
+        name = node.func.id if isinstance(node.func, ast.Name) else None
+        if name == "print":
+            return self.print_call(node, scope)
+        if node.keywords or any(isinstance(arg, ast.Starred) for arg in node.args):
+            self.error(node, "only positional arguments are supported for this call")
+        member = self.math_member(node.func)
+        if member is not None:
+            if member not in MATH_FUNCTIONS:
+                self.error(node, f"unsupported math call {member!r}")
+            if len(node.args) != 1:
+                self.error(node, "this math function expects exactly one positional argument")
+            return self.math_call(member, node, self.expr(node.args[0], scope))
+        if name in self.functions:
+            fn = self.functions[name]
+            if len(node.args) != len(fn.arguments):
+                self.error(node, f"{name!r} expects {len(fn.arguments)} positional arguments")
+            values = [
+                self.require(self.expr(arg, scope), kind, arg)
+                for arg, (_, kind) in zip(node.args, fn.arguments)
+            ]
+            return Value(fn.result, f"{fn.rust_name}({', '.join(values)})")
+        if name == "range":
+            self.error(node, "range() is supported only in the for loop header")
+        if name in INTRINSICS:
+            if len(node.args) != 1:
+                self.error(node, f"{name!r} expects exactly one positional argument")
+            return self.single_builtin(name, node, self.expr(node.args[0], scope))
+        self.error(node, "unsupported function call")
+        raise AssertionError("unreachable")
+
+    def assignment(self, node: ast.Assign, scope: Scope) -> list[str]:
+        if not all(isinstance(target, ast.Name) for target in node.targets):
+            self.error(node, "assignment targets must be simple variable names")
+        value = self.expr(node.value, scope)
+        variables = [scope.bind(target, value.kind) for target in node.targets]
+        if len(variables) == 1:
+            return [f"{variables[0].rust_name} = Some({value.text});"]
+        tmp = self.ident("assign")
+        lines = [f"let {tmp} = {value.text};"]
+        for i, variable in enumerate(variables):
+            initializer = f"{tmp}.clone()" if i + 1 < len(variables) else tmp
+            lines.append(f"{variable.rust_name} = Some({initializer});")
+        return lines
+
+    def annotated_assignment(self, node: ast.AnnAssign, scope: Scope) -> list[str]:
+        if not isinstance(node.target, ast.Name) or not node.simple:
+            self.error(node.target, "annotated assignment needs a simple variable name")
+        kind = self.hint(node.annotation, node)
+        if node.value is None:
+            scope.bind(node.target, kind)
+            return []
+        text = self.require(self.expr(node.value, scope), kind, node.value)
+        variable = scope.bind(node.target, kind)
+        return [f"{variable.rust_name} = Some({text});"]
+
+    def for_range(self, node: ast.For, scope: Scope) -> list[str]:
+        if node.orelse:
+            self.error(node, "for/else is not supported")
+        if not isinstance(node.target, ast.Name):
+            self.error(node.target, "loop target must be a simple variable name")
+        call = node.iter
+        if (
+            not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
+            or call.func.id != "range" or call.keywords or not 1 <= len(call.args) <= 3
+        ):
+            self.error(call, "for loops require range() with one to three positional integers")
+        args = [self.require(self.expr(arg, scope), Type.INT, arg) for arg in call.args]
+        if len(args) == 1:
+            args.insert(0, "0_i128")
+        if len(args) == 2:
+            args.append("1_i128")
+        variable = scope.bind(node.target, Type.INT)
+        item = self.ident("item")
+        scope.loop_depth += 1
+        body = self.block(node.body, scope)
+        scope.loop_depth -= 1
+        return [
+            f"for {item} in py_rt::range({', '.join(args)}, {self.location(call)}) {{",
+            *self.indent([f"{variable.rust_name} = Some({item});", *body]),
+            "}",
+        ]
+
+    def stmt(self, node: ast.stmt, scope: Scope) -> list[str]:
+        if isinstance(node, ast.Assign):
+            return self.assignment(node, scope)
+        if isinstance(node, ast.AnnAssign):
+            return self.annotated_assignment(node, scope)
+        if isinstance(node, ast.AugAssign):
+            if not isinstance(node.target, ast.Name):
+                self.error(node.target, "augmented assignment needs a simple variable name")
+            before = self.read_variable(node.target, scope)
+            out = self.binary(node.op, before, self.expr(node.value, scope), node)
+            variable = scope.bind(node.target, out.kind)
+            return [f"{variable.rust_name} = Some({out.text});"]
+        if isinstance(node, ast.Expr):
+            value = self.expr(node.value, scope)
+            return [f"let _ = {value.text};"]
+        if isinstance(node, ast.If):
+            cond = self.truth(self.expr(node.test, scope))
+            yes = self.block(node.body, scope)
+            lines = [f"if {cond} {{", *self.indent(yes)]
+            if node.orelse:
+                lines.extend(["} else {", *self.indent(self.block(node.orelse, scope))])
+            return [*lines, "}"]
+        if isinstance(node, ast.While):
+            if node.orelse:
+                self.error(node, "while/else is not supported")
+            cond = self.truth(self.expr(node.test, scope))
+            scope.loop_depth += 1
+            body = self.block(node.body, scope)
+            scope.loop_depth -= 1
+            return [f"while {cond} {{", *self.indent(body), "}"]
+        if isinstance(node, ast.For):
+            return self.for_range(node, scope)
+        if isinstance(node, (ast.Break, ast.Continue)):
+            word = "break" if isinstance(node, ast.Break) else "continue"
+            if not scope.loop_depth:
+                self.error(node, f"{word} is outside a loop")
+            return [f"{word};"]
+        if isinstance(node, ast.Pass):
+            return ["// pass"]
+        if isinstance(node, ast.Return):
+            if scope.signature is None:
+                self.error(node, "return is outside a function")
+            value = self.expr(node.value, scope) if node.value is not None else Value(Type.NONE, "()")
+            return [f"return {self.require(value, scope.signature.result, node)};"]
+        self.error(node, f"unsupported statement {type(node).__name__}")
+        raise AssertionError("unreachable")
+
+    def block(self, body: list[ast.stmt], scope: Scope) -> list[str]:
+        out: list[str] = []
+        for statement in body:
+            out.extend(self.stmt(statement, scope))
+        return out
+
+    @staticmethod
+    def indent(lines: list[str]) -> list[str]:
+        return ["    " + line if line else "" for line in lines]
+
+    @staticmethod
+    def strip_docstring(body: list[ast.stmt]) -> list[ast.stmt]:
+        if (
+            body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
+            and type(body[0].value.value) is str
+        ):
+            return body[1:]
+        return body
+
+    @classmethod
+    def returns(cls, statements: list[ast.stmt]) -> bool:
+        for node in statements:
+            if isinstance(node, ast.Return):
+                return True
+            if isinstance(node, ast.If) and cls.returns(node.body) and cls.returns(node.orelse):
+                return True
+        return False
+
+    def compile_function(self, fn: Function) -> list[str]:
+        arguments = [*fn.node.args.posonlyargs, *fn.node.args.args]
+        for arg in arguments:
+            self.check_bindable(arg, arg.arg)
+        scope = Scope(self, fn)
+        python_body = self.strip_docstring(fn.node.body)
+        body = self.block(python_body, scope)
+        if fn.result != Type.NONE and not self.returns(python_body):
+            self.error(fn.node, "a function returning a value must return on every path")
+        params = ", ".join(f"arg_{i}: {kind.rs}" for i, (_, kind) in enumerate(fn.arguments))
+        result = "" if fn.result == Type.NONE else f" -> {fn.result.rs}"
+        return [
+            f"fn {fn.rust_name}({params}){result} {{",
+            *self.indent([*scope.declarations(), *body]),
+            "}",
+            "",
+        ]
+
+    def compile(self, tree: ast.Module, runtime: str) -> str:
+        main_nodes: list[ast.stmt] = []
+        for node in self.strip_docstring(tree.body):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                self.register_import(node, after_code=bool(main_nodes))
+            elif isinstance(node, ast.FunctionDef):
+                if main_nodes:
+                    self.error(node, "place typed function definitions before executable statements")
+                self.register_function(node)
+            else:
+                main_nodes.append(node)
+        funcs = [self.compile_function(fn) for fn in self.functions.values()]
+        scope = Scope(self)
+        main_body = self.block(main_nodes, scope)
+        # Keep file paths private and the result reproducible across directories.
+        source_literal = rust_string(self.source_path.name.encode("utf-8", "backslashreplace").decode())
+        return "\n".join(
+            [
+                f"// Generated by py2rust {VERSION}. No Python runtime is needed.",
+                "#![allow(dead_code, unused_mut, unused_assignments, unused_variables, unused_parens, unreachable_code)]",
+                "",
+                f"const PY_SOURCE: &str = {source_literal};",
+                "",
+                "fn main() {",
+                *self.indent([*scope.declarations(), *main_body]),
+                "}",
+                "",
+                *(line for function in funcs for line in function),
+                runtime.rstrip(),
+                "",
+            ]
+        )
+
+
+def translate(input_path: Path) -> str:
+    try:
+        with tokenize.open(input_path) as source_file:
+            source = source_file.read()
+        tree = ast.parse(source, filename=str(input_path), mode="exec")
+        runtime = Path(__file__).with_name("runtime.rs").read_text(encoding="utf-8")
+        return Compiler(source, input_path).compile(tree, runtime)
+    except SyntaxError as exc:
+        raise TranslationError(str(input_path), exc.lineno or 1, exc.offset or 1, exc.msg) from None
+    except UnicodeError as exc:
+        raise TranslationError(str(input_path), 1, 1, f"invalid source encoding: {exc}") from None
+    except RecursionError:
+        raise TranslationError(str(input_path), 1, 1, "source nesting is too deep") from None
+
+
+def write_output(path: Path, content: str) -> None:
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False
+        ) as file:
+            temporary = Path(file.name)
+            file.write(content)
+        os.replace(temporary, path)
+        temporary = None
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"py2rust {VERSION}")
+    parser.add_argument("input", type=Path, help="Python source file")
+    parser.add_argument("-o", "--output", type=Path, help="Rust file; stdout if omitted")
+    options = parser.parse_args(argv)
+    try:
+        if options.output is not None and options.input.resolve() == options.output.resolve():
+            parser.error("input and output refer to the same file")
+        generated = translate(options.input)
+        if options.output is None:
+            sys.stdout.buffer.write(generated.encode("utf-8"))
+        else:
+            write_output(options.output, generated)
+    except (OSError, TranslationError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
