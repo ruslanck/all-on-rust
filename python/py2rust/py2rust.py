@@ -11,6 +11,7 @@ import argparse
 import ast
 from dataclasses import dataclass
 from enum import Enum
+import json
 import math
 import os
 from pathlib import Path
@@ -19,12 +20,43 @@ import tempfile
 import tokenize
 
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 INT_MIN = -(1 << 127)
 INT_MAX = (1 << 127) - 1
 INTRINSICS = {"print", "range", "abs", "len", "int", "float", "bool", "str"}
-MATH_CONSTANTS = {"pi": "PI", "e": "E", "tau": "TAU"}
-MATH_FUNCTIONS = {"sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"}
+OPERATOR_BINARY = {
+    "add": ast.Add, "sub": ast.Sub, "mul": ast.Mult, "truediv": ast.Div,
+    "floordiv": ast.FloorDiv, "mod": ast.Mod, "pow": ast.Pow,
+}
+OPERATOR_UNARY = {"neg": ast.USub, "pos": ast.UAdd, "not_": ast.Not}
+OPERATOR_COMPARE = {
+    "eq": ast.Eq, "ne": ast.NotEq, "lt": ast.Lt, "le": ast.LtE, "gt": ast.Gt, "ge": ast.GtE,
+}
+COMPARE_RUST = {
+    ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=",
+}
+
+_ASCII_LOWER = "abcdefghijklmnopqrstuvwxyz"
+_ASCII_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_ASCII_DIGITS = "0123456789"
+_ASCII_WHITESPACE = " \t\n\r\v\f"
+_ASCII_PUNCTUATION = "".join(
+    chr(code)
+    for low, high in ((33, 48), (58, 65), (91, 97), (123, 127))
+    for code in range(low, high)
+)
+STRING_CONSTANTS = {
+    "ascii_lowercase": _ASCII_LOWER,
+    "ascii_uppercase": _ASCII_UPPER,
+    "ascii_letters": _ASCII_LOWER + _ASCII_UPPER,
+    "digits": _ASCII_DIGITS,
+    "hexdigits": _ASCII_DIGITS + "abcdefABCDEF",
+    "octdigits": "01234567",
+    "punctuation": _ASCII_PUNCTUATION,
+    "whitespace": _ASCII_WHITESPACE,
+    "printable": _ASCII_DIGITS + _ASCII_LOWER + _ASCII_UPPER
+    + _ASCII_PUNCTUATION + _ASCII_WHITESPACE,
+}
 
 
 class Type(Enum):
@@ -87,6 +119,54 @@ def rust_string(value: str) -> str:
     return "".join(pieces)
 
 
+@dataclass(frozen=True)
+class ModuleAdapter:
+    """Static lowering metadata, not a loaded Python module."""
+
+    constants: dict[str, Value]
+    functions: dict[str, int]
+
+
+MODULES: dict[str, ModuleAdapter] = {
+    "math": ModuleAdapter(
+        {
+            name: Value(Type.FLOAT, f"std::f64::consts::{rust_name}")
+            for name, rust_name in {"pi": "PI", "e": "E", "tau": "TAU"}.items()
+        },
+        dict.fromkeys(("sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"), 1),
+    ),
+    "operator": ModuleAdapter(
+        {},
+        {
+            **dict.fromkeys(OPERATOR_BINARY, 2),
+            **dict.fromkeys(OPERATOR_COMPARE, 2),
+            **dict.fromkeys(OPERATOR_UNARY, 1),
+            "abs": 1, "truth": 1, "index": 1, "concat": 2, "contains": 2,
+        },
+    ),
+    "string": ModuleAdapter(
+        {name: Value(Type.STR, f"String::from({rust_string(text)})")
+         for name, text in STRING_CONSTANTS.items()},
+        {},
+    ),
+}
+
+
+def capabilities() -> dict:
+    return {
+        "schema_version": 1,
+        "py2rust_version": VERSION,
+        "modules": {
+            name: {
+                "status": "partial",
+                "constants": sorted(adapter.constants),
+                "functions": sorted(adapter.functions),
+            }
+            for name, adapter in MODULES.items()
+        },
+    }
+
+
 class Scope:
     def __init__(self, compiler: "Compiler", signature: Function | None = None):
         self.compiler = compiler
@@ -130,8 +210,8 @@ class Compiler:
         self.source_path = source_path
         self.serial = 0
         self.functions: dict[str, Function] = {}
-        self.math_modules: set[str] = set()
-        self.math_members: dict[str, str] = {}
+        # (module, None) binds the module; (module, member) binds one symbol.
+        self.imports: dict[str, tuple[str, str | None]] = {}
 
     def position(self, node: ast.AST) -> tuple[int, int]:
         line = getattr(node, "lineno", 1)
@@ -153,7 +233,7 @@ class Compiler:
         return f"py_{tag}_{self.serial}" + (f"_{tail}" if tail else "")
 
     def declared(self, name: str) -> bool:
-        return name in self.functions or name in self.math_modules or name in self.math_members
+        return name in self.functions or name in self.imports
 
     def check_bindable(self, node: ast.AST, name: str) -> None:
         if self.declared(name) or name in INTRINSICS or name == "__debug__":
@@ -173,27 +253,36 @@ class Compiler:
         self.error(node if node is not None else owner, f"expected a type annotation: {options}")
         raise AssertionError("unreachable")
 
+    def validate_module(self, node: ast.AST, name: str) -> ModuleAdapter:
+        adapter = MODULES.get(name)
+        if adapter is None:
+            available = ", ".join(sorted(MODULES))
+            self.error(node, f"unsupported import {name!r}; available adapters: {available}")
+        return adapter
+
     def register_import(self, node: ast.Import | ast.ImportFrom, *, after_code: bool) -> None:
+        bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name != "math":
-                    self.error(alias, f"unsupported import {alias.name!r}; only math is supported")
+                self.validate_module(alias, alias.name)
+                bindings.append((alias, (alias.name, None)))
         else:
-            if node.level or node.module != "math":
-                target = "." * node.level + (node.module or "")
-                self.error(node, f"unsupported import {target!r}; only math is supported")
+            module = "." * node.level + (node.module or "")
+            adapter = self.validate_module(node, module)
             for alias in node.names:
-                if alias.name not in MATH_CONSTANTS and alias.name not in MATH_FUNCTIONS:
-                    self.error(alias, f"unsupported math member {alias.name!r}")
+                if alias.name not in adapter.constants and alias.name not in adapter.functions:
+                    self.error(alias, f"unsupported {module} member {alias.name!r}")
+                bindings.append((alias, (module, alias.name)))
         if after_code:
-            self.error(node, "place math imports before executable statements")
-        for alias in node.names:
+            self.error(node, "place imports before executable statements")
+        for alias, binding in bindings:
             name = alias.asname or alias.name
-            self.check_bindable(alias, name)
-            if isinstance(node, ast.Import):
-                self.math_modules.add(name)
-            else:
-                self.math_members[name] = alias.name
+            if self.imports.get(name) == binding:
+                continue
+            # This one import is the same operation as the reserved builtin.
+            if not (name == "abs" and binding == ("operator", "abs") and not self.declared(name)):
+                self.check_bindable(alias, name)
+            self.imports[name] = binding
 
     def register_function(self, node: ast.FunctionDef) -> None:
         self.check_bindable(node, node.name)
@@ -244,25 +333,29 @@ class Compiler:
         self.error(node, "this literal type is unsupported")
         raise AssertionError("unreachable")
 
-    def math_member(self, node: ast.AST) -> str | None:
+    def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
-            return self.math_members.get(node.id)
-        if (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id in self.math_modules
-        ):
-            return node.attr
+            binding = self.imports.get(node.id)
+            if binding is not None and binding[1] is not None:
+                return binding[0], binding[1]
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            binding = self.imports.get(node.value.id)
+            if binding is not None and binding[1] is None:
+                return binding[0], node.attr
         return None
 
     def expr(self, node: ast.expr, scope: Scope) -> Value:
         if isinstance(node, ast.Constant):
             return self.constant(node)
-        member = self.math_member(node)
-        if member is not None:
-            if member not in MATH_CONSTANTS:
-                self.error(node, f"unsupported math value {member!r} (functions must be called)")
-            return Value(Type.FLOAT, f"std::f64::consts::{MATH_CONSTANTS[member]}")
+        binding = self.module_member(node)
+        if binding is not None:
+            module, member = binding
+            adapter = MODULES[module]
+            if member in adapter.constants:
+                return adapter.constants[member]
+            if member in adapter.functions:
+                self.error(node, f"{module}.{member} is only supported in a direct call")
+            self.error(node, f"unsupported {module} member {member!r}")
         if isinstance(node, ast.Name):
             return self.read_variable(node, scope)
         if isinstance(node, ast.UnaryOp):
@@ -273,18 +366,7 @@ class Compiler:
                 and node.operand.value == -INT_MIN
             ):
                 return Value(Type.INT, "i128::MIN")
-            value = self.expr(node.operand, scope)
-            if isinstance(node.op, ast.Not):
-                return Value(Type.BOOL, f"!({self.truth(value)})")
-            if value.kind not in NUMBER:
-                self.error(node, "unary + and - require a number")
-            if isinstance(node.op, ast.UAdd):
-                return value
-            if isinstance(node.op, ast.USub):
-                if value.kind == Type.INT:
-                    return Value(Type.INT, f"py_rt::neg({value.text}, {self.location(node)})")
-                return Value(Type.FLOAT, f"-({value.text})")
-            self.error(node, f"unsupported unary operator {type(node.op).__name__}")
+            return self.unary(node.op, self.expr(node.operand, scope), node)
         if isinstance(node, ast.BinOp):
             if isinstance(node.op, ast.Pow) and isinstance(node.right, ast.UnaryOp):
                 exp = node.right
@@ -353,6 +435,19 @@ class Compiler:
             return f"({value.text}) as f64"
         return self.require(value, Type.FLOAT, node)
 
+    def unary(self, op: ast.unaryop, value: Value, node: ast.AST) -> Value:
+        if isinstance(op, ast.Not):
+            return Value(Type.BOOL, f"!({self.truth(value)})")
+        if not isinstance(op, (ast.UAdd, ast.USub)):
+            self.error(node, f"unsupported unary operator {type(op).__name__}")
+        if value.kind not in NUMBER:
+            self.error(node, "unary + and - require an int or float")
+        if isinstance(op, ast.UAdd):
+            return value
+        if value.kind == Type.INT:
+            return Value(Type.INT, f"py_rt::neg({value.text}, {self.location(node)})")
+        return Value(Type.FLOAT, f"-({value.text})")
+
     def binary(self, op: ast.operator, left: Value, right: Value, node: ast.AST) -> Value:
         a, b = left.text, right.text
         loc = self.location(node)
@@ -382,21 +477,27 @@ class Compiler:
         self.error(node, f"unsupported operator {type(op).__name__} for these numbers")
         raise AssertionError("unreachable")
 
+    def comparison(
+        self, op: ast.cmpop, left: Value, right: Value, node: ast.AST
+    ) -> Value:
+        token = COMPARE_RUST.get(type(op))
+        if token is None:
+            self.error(node, f"unsupported comparison {type(op).__name__}")
+        if left.kind != right.kind:
+            self.error(node, "comparison operands must have the same type")
+        if left.kind == Type.NONE and not isinstance(op, (ast.Eq, ast.NotEq)):
+            self.error(node, "only == and != are supported on None")
+        return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
+
     def compare(self, node: ast.Compare, scope: Scope) -> Value:
-        op_codes = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
         values = [self.expr(item, scope) for item in [node.left, *node.comparators]]
         names = [self.ident("cmp") for _ in values]
         result = "true"
         for i in reversed(range(len(node.ops))):
-            op = node.ops[i]
             a, b = values[i], values[i + 1]
-            if type(op) not in op_codes:
-                self.error(node, f"unsupported comparison {type(op).__name__}")
-            if a.kind != b.kind:
-                self.error(node, "comparison operands must have the same type")
-            if a.kind == Type.NONE and not isinstance(op, (ast.Eq, ast.NotEq)):
-                self.error(node, "only == and != are supported on None")
-            test = f"{names[i]} {op_codes[type(op)]} {names[i+1]}"
+            test = self.comparison(
+                node.ops[i], Value(a.kind, names[i]), Value(b.kind, names[i + 1]), node
+            ).text
             if i + 1 < len(node.ops):
                 test = f"({test}) && {result}"
             result = f"{{ let {names[i+1]} = {b.text}; {test} }}"
@@ -457,6 +558,45 @@ class Compiler:
         self.error(node, f"unsupported math call {member!r}")
         raise AssertionError("unreachable")
 
+    def operator_call(self, member: str, node: ast.Call, values: list[Value]) -> Value:
+        if member in OPERATOR_BINARY:
+            return self.binary(OPERATOR_BINARY[member](), values[0], values[1], node)
+        if member in OPERATOR_COMPARE:
+            return self.comparison(OPERATOR_COMPARE[member](), values[0], values[1], node)
+        if member in OPERATOR_UNARY:
+            return self.unary(OPERATOR_UNARY[member](), values[0], node)
+        first = values[0]
+        if member == "abs":
+            return self.single_builtin("abs", node, first)
+        if member == "truth":
+            return Value(Type.BOOL, self.truth(first))
+        if member == "index":
+            if first.kind == Type.BOOL:
+                return self.single_builtin("int", node, first)
+            return Value(Type.INT, self.require(first, Type.INT, node.args[0]))
+        if member in {"concat", "contains"}:
+            a = self.require(first, Type.STR, node.args[0])
+            b = self.require(values[1], Type.STR, node.args[1])
+            if member == "concat":
+                return self.binary(ast.Add(), first, values[1], node)
+            # Rust evaluates receiver before the argument, as Python evaluates a, b.
+            return Value(Type.BOOL, f"({a}).contains(({b}).as_str())")
+        raise AssertionError(f"unimplemented operator adapter: {member}")
+
+    def adapter_call(self, module: str, member: str, node: ast.Call, scope: Scope) -> Value:
+        count = MODULES[module].functions.get(member)
+        if count is None:
+            self.error(node.func, f"unsupported {module} call {member!r}")
+        if len(node.args) != count:
+            suffix = "" if count == 1 else "s"
+            self.error(node, f"{module}.{member} expects {count} positional argument{suffix}")
+        values = [self.expr(arg, scope) for arg in node.args]
+        if module == "math":
+            return self.math_call(member, node, values[0])
+        if module == "operator":
+            return self.operator_call(member, node, values)
+        raise AssertionError(f"unimplemented module adapter: {module}")
+
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
@@ -493,13 +633,9 @@ class Compiler:
             return self.print_call(node, scope)
         if node.keywords or any(isinstance(arg, ast.Starred) for arg in node.args):
             self.error(node, "only positional arguments are supported for this call")
-        member = self.math_member(node.func)
-        if member is not None:
-            if member not in MATH_FUNCTIONS:
-                self.error(node, f"unsupported math call {member!r}")
-            if len(node.args) != 1:
-                self.error(node, "this math function expects exactly one positional argument")
-            return self.math_call(member, node, self.expr(node.args[0], scope))
+        binding = self.module_member(node.func)
+        if binding is not None:
+            return self.adapter_call(*binding, node, scope)
         if name in self.functions:
             fn = self.functions[name]
             if len(node.args) != len(fn.arguments):
@@ -730,9 +866,17 @@ def write_output(path: Path, content: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=f"py2rust {VERSION}")
-    parser.add_argument("input", type=Path, help="Python source file")
+    parser.add_argument("--list-modules", action="store_true", help="show supported module members as JSON")
+    parser.add_argument("input", nargs="?", type=Path, help="Python source file")
     parser.add_argument("-o", "--output", type=Path, help="Rust file; stdout if omitted")
     options = parser.parse_args(argv)
+    if options.list_modules:
+        if options.input is not None or options.output is not None:
+            parser.error("--list-modules cannot be combined with an input or output file")
+        print(json.dumps(capabilities(), indent=2))
+        return 0
+    if options.input is None:
+        parser.error("a Python source file is required")
     try:
         if options.output is not None and options.input.resolve() == options.output.resolve():
             parser.error("input and output refer to the same file")

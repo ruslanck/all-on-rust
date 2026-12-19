@@ -1,0 +1,291 @@
+"""Independent integration checks for the operator and string adapters.
+
+    python3 tests/smoke_adapters.py --rustc /path/to/rustc
+    python3 smoke_adapters.py --converter ../python/py2rust/py2rust.py
+
+The reference runs on CPython. Actual output comes from a Rust program
+compiled and run in a separate empty directory with no Python on PATH.
+All inputs and generated outputs are temporary. No dependency is installed.
+"""
+
+import argparse
+import json
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+
+
+HERE = Path(__file__).resolve().parent
+CONVERTER = next((p for p in (HERE.parent / "py2rust.py",
+                             HERE.parent / "python" / "py2rust" / "py2rust.py") if p.is_file()),
+                 HERE.parent / "py2rust.py")
+
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__)
+    options.add_argument("--converter", type=Path, default=CONVERTER)
+    options.add_argument("--rustc", default="rustc")
+    options.add_argument("--timeout", type=int, default=45)
+    args = options.parse_args()
+    if not __debug__:
+        options.error("run without Python's -O flag")
+    if args.timeout < 1:
+        options.error("--timeout must be positive")
+    compiler = shutil.which(args.rustc)
+    if not compiler:
+        options.error("rustc not found, specify --rustc")
+    rustc = Path(compiler).absolute()
+    converter = args.converter.resolve()
+    if not converter.is_file():
+        options.error(f"translator not found: {converter}")
+
+    env = os.environ.copy()
+    for key in ("PYTHONPATH", "PYTHONHOME", "PYTHONOPTIMIZE"):
+        env.pop(key, None)
+    env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
+    native_env = env | {"PATH": ""}
+    elapsed = {"tested": 0, "native": 0}
+    failures = []
+
+    def run(argv, cwd, run_env=env):
+        return subprocess.run([str(x) for x in argv], cwd=cwd, env=run_env,
+                              stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=args.timeout)
+
+    def desc(proc):
+        return (f"exit={proc.returncode}; stdout={proc.stdout[-600:].decode('utf-8', 'replace')!r}; "
+                f"stderr={proc.stderr[-1600:].decode('utf-8', 'replace')!r}")
+
+    def check(name, fn, *pos, **kw):
+        elapsed["tested"] += 1
+        try:
+            fn(*pos, **kw)
+        except (AssertionError, OSError, subprocess.TimeoutExpired) as exc:
+            failures.append(name)
+            print(f"FAIL {name}: {exc}")
+        else:
+            print(f"PASS {name}")
+
+    with tempfile.TemporaryDirectory(prefix="aor-adapters-") as tmp:
+        root = Path(tmp)
+        begin = 0
+
+        def case(source):
+            nonlocal begin
+            begin += 1
+            folder = root / f"case {begin:02d}"
+            folder.mkdir()
+            name = folder / "test input.py"
+            name.write_text(textwrap.dedent(source).lstrip("\n"), encoding="utf-8")
+            return folder, name
+
+        def positive(source, *, to_stdout=False):
+            folder, path = case(source)
+            # Force LF in the reference even on Windows, keeping every actual
+            # word and control byte from string.whitespace / string.printable.
+            command = (
+                r"import runpy, sys; sys.stdout.reconfigure(newline='\n'); "
+                "runpy.run_path(sys.argv[1], run_name='__main__')"
+            )
+            expected = run([sys.executable, "-c", command, path], folder)
+            assert expected.returncode == 0, f"invalid CPython reference: {desc(expected)}"
+            build = folder / "build"
+            build.mkdir()
+            rust = build / "program.rs"
+            translate = run([sys.executable, converter, path, *([] if to_stdout else ["-o", rust])], folder)
+            assert translate.returncode == 0, f"translation failed: {desc(translate)}"
+            if to_stdout:
+                rust.write_bytes(translate.stdout)
+            assert rust.is_file() and rust.stat().st_size, "no generated Rust file"
+            path.unlink()
+            binary = build / ("program.exe" if os.name == "nt" else "program")
+            compiled = run([rustc, "--edition=2021", "-O", rust, "-o", binary], build)
+            assert compiled.returncode == 0, f"rustc failed: {desc(compiled)}"
+            isolate = folder / "empty runtime directory"
+            isolate.mkdir()
+            elapsed["native"] += 1
+            executed = run([binary], isolate, run_env=native_env)
+            assert executed.returncode == 0, f"native binary failed: {desc(executed)}"
+            assert executed.stdout == expected.stdout, (
+                f"expected {expected.stdout!r}; actual {executed.stdout!r}"
+            )
+
+        def rejection(source, *, token=None, line=2, marker=None):
+            folder, path = case(source)
+            output = folder / "existing.rs"
+            prior = b"// preserve this existing output file\n"
+            for mode in ("stdout", "new", "existing"):
+                if mode == "existing":
+                    output.write_bytes(prior)
+                argv = [sys.executable, converter, path, *([] if mode == "stdout" else ["-o", output])]
+                result = run(argv, folder)
+                why = result.stderr.decode("utf-8", "replace")
+                re_location = rf"{re.escape(path.name)}:{line}:[1-9][0-9]*(?![0-9])"
+                assert result.returncode != 0, f"unexpected success in {mode} mode: {desc(result)}"
+                assert not result.stdout.strip(), f"partial Rust source in {mode} mode: {desc(result)}"
+                assert re.search(re_location, why), f"missing input location: {desc(result)}"
+                assert token is None or token in why, f"diagnostic omits {token!r}: {desc(result)}"
+                if mode == "existing":
+                    assert output.read_bytes() == prior, "overwrote a previous .rs"
+                else:
+                    assert not output.exists(), "wrote partial file for invalid source"
+                if marker is not None:
+                    assert not (folder / marker).exists(), "converter executed input Python"
+
+        def verify_manifest():
+            folder, source = case("print(1)\n")
+            result = run([sys.executable, converter, "--list-modules"], folder)
+            assert result.returncode == 0, desc(result)
+            report = json.loads(result.stdout)
+            assert report["schema_version"] == 1
+            version = run([sys.executable, converter, "--version"], folder)
+            assert version.returncode == 0 and version.stdout.decode().strip() == (
+                "py2rust " + report["py2rust_version"]
+            ), desc(version)
+            manifest = {
+                "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
+                "operator": ([], [
+                    "abs", "add", "concat", "contains", "eq", "floordiv", "ge", "gt", "index",
+                    "le", "lt", "mod", "mul", "ne", "neg", "not_", "pos", "pow", "sub",
+                    "truediv", "truth",
+                ]),
+                "string": ([
+                    "ascii_letters", "ascii_lowercase", "ascii_uppercase", "digits",
+                    "hexdigits", "octdigits", "printable", "punctuation", "whitespace",
+                ], []),
+            }
+            for name, (constants, functions) in manifest.items():
+                actual = report["modules"][name]
+                assert actual == {"status": "partial", "constants": sorted(constants),
+                                  "functions": sorted(functions)}, (name, actual)
+            output = folder / "must-not-exist.rs"
+            bad = run([sys.executable, converter, "--list-modules", source, "-o", output], folder)
+            assert bad.returncode != 0 and not output.exists(), desc(bad)
+
+        check("metadata enumerates actual partial modules and members", verify_manifest)
+        check("mixed module aliases and pre-existing math adapter", positive, """
+            import math as m
+            import operator as op
+            import string as letters
+            from math import isqrt as root
+            from operator import add as plus
+            from string import digits as numbers
+
+            print(m.sqrt(16), root(26), plus(12, op.add(7, 1)))
+            print(letters.ascii_letters, numbers)
+        """, to_stdout=True)
+
+        check("module and from-import aliases preserve string constants exactly", positive, """
+            import string as s
+            from string import ascii_lowercase as a, digits as d
+            from string import whitespace as ws
+            import math as m
+
+            print(a, s.ascii_uppercase, s.ascii_letters)
+            print(d, s.hexdigits, s.octdigits)
+            print(s.punctuation, s.printable, ws)
+            print(m.ceil(1.25), len(s.ascii_letters))
+        """)
+
+        check("all seven binary numerical operator functions", positive, """
+            import operator as op
+            from operator import truediv as ratio, pow as power
+
+            print(op.add(7, 5), op.sub(10.0, 2), op.mul(2, 1.5), ratio(-5, 2))
+            print(op.floordiv(-7, 3), op.mod(-7, 3), op.floordiv(7, -3), op.mod(7, -3))
+            print(power(2, 7), power(-2, 3), op.add("abc", "🦀"))
+        """)
+
+        check("all six comparison functions, including None equality", positive, """
+            import operator as op
+            from operator import eq, ne as different
+
+            print(op.lt(-3, 5), op.le(2, 2), eq("ё", "ё"), different(2.5, 2.0))
+            print(op.ge(-1.0, 0.0), op.gt("я", "а"), op.eq(None, None), op.ne(None, None))
+        """)
+
+        check("unary operations, truthiness and integer index", positive, """
+            import operator as op
+            from operator import not_ as logical_not
+
+            print(op.neg(-4), op.pos(-7), op.abs(-3.5), op.abs(-0.0), op.abs(True))
+            print(op.truth(False), op.truth(0.0), op.truth(0), op.truth(None), op.truth("x"))
+            print(logical_not(""), logical_not(-8), op.index(False), op.index(True), op.index(-27))
+        """)
+
+        check("string concat and contains preserve operand order and Unicode", positive, """
+            from operator import concat, contains as member
+
+            print(concat("Ёж", "🦀"))
+            print(member("Ёж🦀", "🦀"), member("🦀", "Ёж"), member("🐈", ""), member("", ""))
+        """)
+
+        check("identical imports are idempotent and arguments evaluated once in order", positive, """
+            import operator as op
+            import operator as op
+            from operator import truediv as ratio
+            from operator import truediv as ratio
+            import math as m
+
+            def lhs() -> int:
+                print("left")
+                return 8
+
+            def rhs() -> int:
+                print("right")
+                return 4
+
+            print(ratio(lhs(), rhs()), op.neg(7), m.trunc(6.7))
+        """)
+
+        check("same alias cannot be rebound to a different module", rejection, """
+            import operator as obj
+            import string as obj
+            print(obj.digits)
+        """)
+        check("unknown operator member rejected without a partial output", rejection, """
+            import operator as op
+            print(op.attrgetter("field"))
+        """, token="attrgetter")
+        check("unknown string member rejected without a partial output", rejection, """
+            import string as s
+            print(s.Template("not supported"))
+        """, token="Template")
+        check("unknown from-import rejected without a partial output", rejection, """
+            # from import should reject unknown names before emitting any code
+            from operator import definitely_not_a_member as nope
+            print(nope)
+        """, token="definitely_not_a_member")
+        check("unsupported string.capwords explicitly rejected", rejection, """
+            import string
+            print(string.capwords("a b"))
+        """, token="capwords")
+        check("operator call with the wrong arity is rejected", rejection, """
+            import operator
+            print(operator.add(1, 2, 3))
+        """)
+        check("operator index with a float cannot silently truncate", rejection, """
+            import operator
+            print(operator.index(3.5))
+        """)
+        check("mixed numeric operator comparison stays outside the supported subset", rejection, """
+            import operator
+            print(operator.eq(9007199254740993, 9007199254740992.0))
+        """)
+        check("translator does not execute input Python", rejection, """
+            import operator
+            open("must-not-be-created", "w")
+        """, marker="must-not-be-created")
+
+    print(f"{elapsed['tested'] - len(failures)}/{elapsed['tested']} checks passed; "
+          f"{elapsed['native']} native programs run.")
+    return bool(failures)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
