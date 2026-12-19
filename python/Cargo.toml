@@ -1,0 +1,19 @@
+[package]
+name = "aor-python"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+description = "Standalone Python command-line interpreter for all-on-rust, powered by RustPython"
+
+[dependencies]
+rustpython = { version = "=0.6.0", default-features = false, features = ["freeze-stdlib", "stdio", "threading", "importlib", "host_env", "doc"] }
+
+[features]
+# Opt-in native integrations: the core interpreter needs neither a TLS SDK nor SQLite.
+tls = ["rustpython/ssl-rustls-aws-lc"]
+sqlite = ["rustpython/sqlite"]
+
+[profile.dev]
+debug = 0
+incremental = false
