@@ -50,6 +50,8 @@ jobs:
             # No other version can be released by pushing to main.
             $expected = '0.1.0'
           }
+          # The packager preflights one verified CPython path before compiling;
+          # WindowsApps execution aliases must not become the smoke-test driver.
           ./python/installer/build.ps1 -ExpectedVersion $expected -OutDir release-assets -SmokeInstall
           $commit = git rev-parse --verify HEAD
           if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') {

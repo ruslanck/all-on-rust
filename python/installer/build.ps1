@@ -38,7 +38,33 @@ function Invoke-Native {
 function Find-InnoSetup {
     $knownPath = Join-Path $VcProgramFiles 'Inno Setup 6\ISCC.exe'
     if (Test-Path -LiteralPath $knownPath -PathType Leaf) { return $knownPath }
-    return (Get-Command ISCC.exe -CommandType Application -ErrorAction Stop).Source
+    $Compiler = Get-Command ISCC.exe -CommandType Application -All -ErrorAction Stop |
+        Select-Object -First 1
+    return $Compiler.Path
+}
+
+function Find-CPython {
+    # GitHub Windows images can have both hosted CPython and an app-execution
+    # alias. Get-Command -All deliberately returns a list, not one runnable path.
+    $Applications = Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue
+    foreach ($Application in $Applications) {
+        $Path = $Application.Path
+        if (
+            -not $Path -or
+            $Path -match '(^|[\\/])WindowsApps([\\/]|$)' -or
+            -not (Test-Path -LiteralPath $Path -PathType Leaf -ErrorAction SilentlyContinue)
+        ) { continue }
+        try {
+            $Implementation = @(Invoke-Native $Path @(
+                '-I', '-c', 'import sys; print(sys.implementation.name)'
+            ) 2>$null)
+        }
+        catch { continue }
+        if ($Implementation.Count -eq 1 -and $Implementation[0] -ceq 'cpython') {
+            return $Path
+        }
+    }
+    throw 'CPython (python.exe) was not found on PATH outside WindowsApps. Install CPython for the installer smoke tests.'
 }
 
 function Find-Dumpbin {
@@ -118,8 +144,7 @@ function Copy-Notices {
 }
 
 function Test-Interpreter {
-    param([string] $Exe)
-    $Driver = (Get-Command python.exe -CommandType Application -ErrorAction Stop).Source
+    param([string] $Exe, [string] $Driver)
     $SavedPath = $env:PATH
     try {
         # The test driver is addressed by full path. The tested interpreter
@@ -129,7 +154,7 @@ function Test-Interpreter {
         if (-not ($VersionInfo -match 'RustPython')) { throw 'Expected RustPython --version output.' }
         $VersionInfo | Write-Host
         Invoke-Native $Driver @(
-            (Join-Path $Project 'tests\smoke.py'), '--expect-implementation',
+            '-I', (Join-Path $Project 'tests\smoke.py'), '--expect-implementation',
             'rustpython', '--timeout', '45', '--', $Exe
         ) | Write-Host
     }
@@ -137,7 +162,7 @@ function Test-Interpreter {
 }
 
 function Test-Installer {
-    param([string] $InstallerFile)
+    param([string] $InstallerFile, [string] $Driver)
     $InstallDir = Join-Path $Stage 'test install with spaces'
     $Log = Join-Path $Stage 'installation test.log'
     $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -160,7 +185,7 @@ function Test-Installer {
         $PayloadHash = (Get-FileHash -LiteralPath (Join-Path $Stage 'payload\aor-python.exe') -Algorithm SHA256).Hash
         $InstalledHash = (Get-FileHash -LiteralPath $Installed -Algorithm SHA256).Hash
         if ($PayloadHash -ne $InstalledHash) { throw 'Installed binary does not match the tested payload.' }
-        Test-Interpreter $Installed
+        Test-Interpreter $Installed $Driver
         if (
             [Environment]::GetEnvironmentVariable('Path', 'User') -ne $UserPath -or
             [Environment]::GetEnvironmentVariable('Path', 'Machine') -ne $MachinePath
@@ -174,6 +199,10 @@ function Test-Installer {
     }
     if (Test-Path -LiteralPath $Installed) { throw 'Uninstall left the installed program behind.' }
 }
+
+# Preflight both tools before running the long Windows release build.
+$TestDriver = Find-CPython
+$InnoSetup = Find-InnoSetup
 
 $SavedTargetDir = $env:CARGO_TARGET_DIR
 $SavedRustflags = $env:RUSTFLAGS
@@ -197,7 +226,7 @@ try {
         '--target', $Target, '--manifest-path', $Manifest)
     $NativeExe = Join-Path $env:CARGO_TARGET_DIR "$Target\release\aor-python.exe"
     Assert-StandaloneBinary $NativeExe
-    Test-Interpreter $NativeExe
+    Test-Interpreter $NativeExe $TestDriver
 
     $Payload = New-Item -ItemType Directory -Path (Join-Path $Stage 'payload')
     Copy-Item -LiteralPath $NativeExe -Destination $Payload.FullName
@@ -207,11 +236,11 @@ try {
 
     $Setup = Join-Path $Stage 'setup.iss'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'setup.iss') -Destination $Setup
-    Invoke-Native (Find-InnoSetup) @("/DAppVersion=$Version", $Setup)
+    Invoke-Native $InnoSetup @("/DAppVersion=$Version", $Setup)
     $SetupName = "aor-python-setup-$Version-windows-x64.exe"
     $SetupExe = Join-Path (Join-Path $Stage 'dist') $SetupName
     if (-not (Test-Path -LiteralPath $SetupExe -PathType Leaf)) { throw 'Installer EXE was not produced.' }
-    if ($SmokeInstall) { Test-Installer $SetupExe }
+    if ($SmokeInstall) { Test-Installer $SetupExe $TestDriver }
 
     $null = New-Item -ItemType Directory -Path $OutDir -Force
     Copy-Item -LiteralPath $SetupExe -Destination $OutDir
