@@ -1,5 +1,7 @@
 # aor-python
 
+В этой папке два инструмента: интерпретатор `aor-python` (ниже) и [переводчик Python → Rust](py2rust/), в том числе [пример переноса Telegram-бота](py2rust/TELEGRAM.md).
+
 Интерпретатор Python для `all-on-rust`: отдельная программа на Rust, которая запускает `.py`-файлы, команды `-c`, модули `-m` и интерактивную консоль. Внутри работает VM [RustPython 0.6.0](https://github.com/RustPython/RustPython/releases/tag/0.6.0), а не установленный в системе CPython.
 
 ## Сборка и быстрый старт
