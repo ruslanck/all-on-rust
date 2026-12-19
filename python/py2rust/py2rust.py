@@ -20,7 +20,7 @@ import tempfile
 import tokenize
 
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 INT_MIN = -(1 << 127)
 INT_MAX = (1 << 127) - 1
 INTRINSICS = {"print", "range", "abs", "len", "int", "float", "bool", "str"}
@@ -62,6 +62,7 @@ STRING_CONSTANTS = {
 class Type(Enum):
     INT = ("int", "i128")
     FLOAT = ("float", "f64")
+    COMPLEX = ("complex", "py_rt::Complex")
     BOOL = ("bool", "bool")
     STR = ("str", "String")
     NONE = ("None", "()")
@@ -128,6 +129,7 @@ class ModuleAdapter:
 
 
 MODULES: dict[str, ModuleAdapter] = {
+    "cmath": ModuleAdapter({}, {"phase": 1}),
     "math": ModuleAdapter(
         {
             name: Value(Type.FLOAT, f"std::f64::consts::{rust_name}")
@@ -173,6 +175,9 @@ class Scope:
         self.signature = signature
         self.variables: dict[str, Variable] = {}
         self.loop_depth = 0
+        # Older accepted programs may bind a variable/parameter named complex.
+        # Even a later assignment makes a name local throughout a Python function.
+        self.shadows_complex = bool(signature and compiler.stores_complex(signature.node.body))
         if signature:
             for index, (name, kind) in enumerate(signature.arguments):
                 self.variables[name] = Variable(
@@ -182,7 +187,7 @@ class Scope:
     def bind(self, name: ast.Name, kind: Type) -> Variable:
         self.compiler.check_bindable(name, name.id)
         if kind == Type.NONE:
-            self.compiler.error(name, "variables must hold an int, float, bool or str")
+            self.compiler.error(name, "None cannot be stored in a variable")
         prior = self.variables.get(name.id)
         if prior is not None:
             if prior.kind != kind:
@@ -212,6 +217,12 @@ class Compiler:
         self.functions: dict[str, Function] = {}
         # (module, None) binds the module; (module, member) binds one symbol.
         self.imports: dict[str, tuple[str, str | None]] = {}
+        self.main_stores_complex = False
+
+    @staticmethod
+    def stores_complex(body: list[ast.stmt]) -> bool:
+        return any(isinstance(n, ast.Name) and n.id == "complex" and isinstance(n.ctx, ast.Store)
+                   for stmt in body for n in ast.walk(stmt))
 
     def position(self, node: ast.AST) -> tuple[int, int]:
         line = getattr(node, "lineno", 1)
@@ -249,7 +260,7 @@ class Compiler:
             return HINTS[node.id]
         if allow_none and isinstance(node, ast.Constant) and node.value is None:
             return Type.NONE
-        options = "int, float, bool, str or None" if allow_none else "int, float, bool or str"
+        options = "int, float, complex, bool or str" + (" (or None as a return type)" if allow_none else "")
         self.error(node if node is not None else owner, f"expected a type annotation: {options}")
         raise AssertionError("unreachable")
 
@@ -324,6 +335,11 @@ class Compiler:
             if not math.isfinite(value):
                 self.error(node, "non-finite float literals are not supported")
             return Value(Type.FLOAT, f"{value!r}_f64")
+        if type(value) is complex:
+            if not (math.isfinite(value.real) and math.isfinite(value.imag)):
+                self.error(node, "non-finite complex literals are not supported")
+            return Value(Type.COMPLEX, f"py_rt::complex({value.real!r}_f64, "
+                         f"{value.imag!r}_f64, {self.location(node)})")
         if type(value) is str:
             if any(0xD800 <= ord(c) <= 0xDFFF for c in value):
                 self.error(node, "lone Unicode surrogates cannot be represented in Rust strings")
@@ -415,6 +431,8 @@ class Compiler:
             return f"({s}) != 0"
         if value.kind == Type.FLOAT:
             return f"({s}) != 0.0"
+        if value.kind == Type.COMPLEX:
+            return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
         return f"{{ {s}; false }}"
@@ -426,6 +444,8 @@ class Compiler:
             return f"({value.text}).to_string()"
         if value.kind == Type.FLOAT:
             return f"py_rt::fstr({value.text})"
+        if value.kind == Type.COMPLEX:
+            return f"({value.text}).text()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
         return f'{{ {value.text}; String::from("None") }}'
@@ -435,11 +455,26 @@ class Compiler:
             return f"({value.text}) as f64"
         return self.require(value, Type.FLOAT, node)
 
+    def real_component(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.BOOL:
+            return f"if {value.text} {{ 1.0_f64 }} else {{ 0.0_f64 }}"
+        if value.kind not in NUMBER:
+            self.error(node, "complex components must be real numbers (int, float or bool)")
+        return self.to_float(value, node)
+
+    def as_complex(self, value: Value, node: ast.AST) -> Value:
+        if value.kind == Type.COMPLEX:
+            return value
+        real = self.real_component(value, node)
+        return Value(Type.COMPLEX, f"py_rt::complex({real}, 0.0_f64, {self.location(node)})")
+
     def unary(self, op: ast.unaryop, value: Value, node: ast.AST) -> Value:
         if isinstance(op, ast.Not):
             return Value(Type.BOOL, f"!({self.truth(value)})")
         if not isinstance(op, (ast.UAdd, ast.USub)):
             self.error(node, f"unsupported unary operator {type(op).__name__}")
+        if value.kind == Type.COMPLEX:
+            return value if isinstance(op, ast.UAdd) else Value(Type.COMPLEX, f"({value.text}).neg()")
         if value.kind not in NUMBER:
             self.error(node, "unary + and - require an int or float")
         if isinstance(op, ast.UAdd):
@@ -453,6 +488,12 @@ class Compiler:
         loc = self.location(node)
         if isinstance(op, ast.Add) and left.kind == right.kind == Type.STR:
             return Value(Type.STR, f"({a}) + &({b})")
+        if Type.COMPLEX in (left.kind, right.kind):
+            operation = {ast.Add: "add", ast.Sub: "sub"}.get(type(op))
+            if operation is None:
+                self.error(node, "only addition and subtraction are supported for complex operands")
+            a, b = self.as_complex(left, node).text, self.as_complex(right, node).text
+            return Value(Type.COMPLEX, f"({a}).{operation}({b}, {loc})")
         if left.kind not in NUMBER or right.kind not in NUMBER:
             self.error(node, "this operator does not support these operand types")
         ints = left.kind == right.kind == Type.INT
@@ -487,6 +528,8 @@ class Compiler:
             self.error(node, "comparison operands must have the same type")
         if left.kind == Type.NONE and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "only == and != are supported on None")
+        if left.kind == Type.COMPLEX and not isinstance(op, (ast.Eq, ast.NotEq)):
+            self.error(node, "complex values do not support ordering")
         return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
 
     def compare(self, node: ast.Compare, scope: Scope) -> Value:
@@ -593,6 +636,9 @@ class Compiler:
         values = [self.expr(arg, scope) for arg in node.args]
         if module == "math":
             return self.math_call(member, node, values[0])
+        if module == "cmath" and member == "phase":
+            arg = self.as_complex(values[0], node.args[0])
+            return Value(Type.FLOAT, f"({arg.text}).phase({self.location(node)})")
         if module == "operator":
             return self.operator_call(member, node, values)
         raise AssertionError(f"unimplemented module adapter: {module}")
@@ -647,6 +693,22 @@ class Compiler:
             return Value(fn.result, f"{fn.rust_name}({', '.join(values)})")
         if name == "range":
             self.error(node, "range() is supported only in the for loop header")
+        if name == "complex":
+            # Named user functions / explicitly imported functions won above.
+            # Do not silently call the builtin if a module, variable or argument
+            # shadows it. Calls from functions with a dynamically rebound module
+            # global are deliberately outside the statically resolved subset.
+            if (name in self.imports or name in scope.variables or scope.shadows_complex
+                    or (scope.signature and self.main_stores_complex)):
+                self.error(node, "a shadowed complex constructor is not callable in this subset")
+            if len(node.args) > 2:
+                self.error(node, "complex() accepts at most two positional arguments")
+            values = [self.expr(arg, scope) for arg in node.args]
+            if len(values) == 1:
+                return self.as_complex(values[0], node.args[0])
+            parts = [self.real_component(value, arg) for value, arg in zip(values, node.args)]
+            real, imag = parts if parts else ("0.0_f64", "0.0_f64")
+            return Value(Type.COMPLEX, f"py_rt::complex({real}, {imag}, {self.location(node)})")
         if name in INTRINSICS:
             if len(node.args) != 1:
                 self.error(node, f"{name!r} expects exactly one positional argument")
@@ -810,6 +872,7 @@ class Compiler:
                 self.register_function(node)
             else:
                 main_nodes.append(node)
+        self.main_stores_complex = self.stores_complex(main_nodes)
         funcs = [self.compile_function(fn) for fn in self.functions.values()]
         scope = Scope(self)
         main_body = self.block(main_nodes, scope)

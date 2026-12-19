@@ -18,6 +18,46 @@ mod py_rt {
         })
     }
 
+    // Components are private: all publicly constructed values are finite.
+    // Do not collapse ±0.0: their sign determines the side of phase's branch cut.
+    #[derive(Clone, Copy, PartialEq)]
+    pub struct Complex { re: f64, im: f64 }
+
+    pub fn complex(re: f64, im: f64, pos: Pos) -> Complex {
+        if !(re.is_finite() && im.is_finite()) {
+            fail(pos, "complex components must be finite in this subset");
+        }
+        Complex { re, im }
+    }
+
+    impl Complex {
+        pub fn phase(self, pos: Pos) -> f64 {
+            let a = self.im.atan2(self.re);
+            // CPython 3.12/glibc reports range error if a nonzero angle
+            // underflows to signed zero; exact axis zeros are not an error.
+            if a == 0.0 && self.im != 0.0 {
+                fail(pos, "cmath.phase range error: nonzero angle underflowed to zero");
+            }
+            a
+        }
+        pub fn neg(self) -> Self { Self { re: -self.re, im: -self.im } }
+        pub fn add(self, b: Self, p: Pos) -> Self { complex(self.re+b.re, self.im+b.im, p) }
+        pub fn sub(self, b: Self, p: Pos) -> Self { complex(self.re-b.re, self.im-b.im, p) }
+        pub fn truth(self) -> bool { self.re != 0.0 || self.im != 0.0 }
+        pub fn text(self) -> String {
+            fn part(x: f64) -> String {
+                let f = fstr(x);
+                f.strip_suffix(".0").unwrap_or(&f).to_owned()
+            }
+            if self.re == 0.0 && !self.re.is_sign_negative() {
+                format!("{}j", part(self.im))
+            } else {
+                let sign = if self.im.is_sign_negative() { "" } else { "+" };
+                format!("({}{}{}j)", part(self.re), sign, part(self.im))
+            }
+        }
+    }
+
     fn checked(value: Option<i128>, pos: Pos) -> i128 {
         value.unwrap_or_else(|| fail(pos, "integer is outside the supported signed 128-bit range"))
     }

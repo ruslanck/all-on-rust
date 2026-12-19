@@ -1,4 +1,4 @@
-"""Independent integration checks for the operator and string adapters.
+"""Offline integration checks for the native standard-library adapters.
 
     python3 tests/smoke_adapters.py --rustc /path/to/rustc
     python3 smoke_adapters.py --converter ../python/py2rust/py2rust.py
@@ -10,6 +10,7 @@ All inputs and generated outputs are temporary. No dependency is installed.
 
 import argparse
 import json
+import math
 from pathlib import Path
 import os
 import re
@@ -84,7 +85,7 @@ def main():
             name.write_text(textwrap.dedent(source).lstrip("\n"), encoding="utf-8")
             return folder, name
 
-        def positive(source, *, to_stdout=False):
+        def positive(source, *, to_stdout=False, angles=False):
             folder, path = case(source)
             # Force LF in the reference even on Windows, keeping every actual
             # word and control byte from string.whitespace / string.printable.
@@ -111,9 +112,35 @@ def main():
             elapsed["native"] += 1
             executed = run([binary], isolate, run_env=native_env)
             assert executed.returncode == 0, f"native binary failed: {desc(executed)}"
+            if angles:
+                # atan2 is from the platform's math library. Permit a tiny
+                # numerical difference, but never a changed sign bit at zero.
+                a = list(map(float, executed.stdout.split()))
+                b = list(map(float, expected.stdout.split()))
+                assert len(a) == len(b) and b
+                for actual, ref in zip(a, b):
+                    assert math.isclose(actual, ref, rel_tol=2e-15, abs_tol=0.0), (actual, ref)
+                    if ref == 0.0:
+                        assert math.copysign(1, actual) == math.copysign(1, ref), (actual, ref)
+                return
             assert executed.stdout == expected.stdout, (
                 f"expected {expected.stdout!r}; actual {executed.stdout!r}"
             )
+
+        def runtime_reject(source, line, token=b"complex components must be finite"):
+            folder, path = case(source)
+            rust = folder / "test.rs"
+            binary = folder / ("test.exe" if os.name == "nt" else "test")
+            translated = run([sys.executable, converter, path, "-o", rust], folder)
+            assert translated.returncode == 0, desc(translated)
+            built = run([rustc, "--edition=2021", rust, "-o", binary], folder)
+            assert built.returncode == 0, desc(built)
+            path.unlink()
+            elapsed["native"] += 1
+            executed = run([binary], folder, run_env=native_env)
+            assert executed.returncode != 0 and not executed.stdout, desc(executed)
+            assert f"{path.name}:{line}:".encode() in executed.stderr, desc(executed)
+            assert token in executed.stderr, desc(executed)
 
         def rejection(source, *, token=None, line=2, marker=None):
             folder, path = case(source)
@@ -148,6 +175,7 @@ def main():
                 "py2rust " + report["py2rust_version"]
             ), desc(version)
             manifest = {
+                "cmath": ([], ["phase"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
                 "operator": ([], [
                     "abs", "add", "concat", "contains", "eq", "floordiv", "ge", "gt", "index",
@@ -168,6 +196,62 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        # All sign combinations, axes, quadrants, extremely large magnitudes,
+        # and subnormals. Sources are synthetic constants, never user programs.
+        vals = ("0.0", "-0.0", "1.0", "-1.0", "3.0", "-4.0", "1.79e308", "-5e-324")
+        grid = "from cmath import phase as angle\n" + "\n".join(
+            f"print(angle(complex({r}, {i})))" for r in vals for i in vals
+            if not (i == "-5e-324" and r in {"3.0", "1.79e308"}))
+        check("cmath.phase matches CPython on 62 finite component pairs", positive, grid, angles=True)
+        check("phase via imaginary literals, real inputs, complex variables and typed functions", positive, """
+            import cmath as cm
+            def measure(z: complex) -> float:
+                return cm.phase(z)
+            def point(x: int, y: float) -> complex:
+                return complex(x, y)
+            z: complex = -0j
+            print(measure(z), measure(0j), measure(+z), measure(-z))
+            print(measure(3+4j), measure(-2-0j), measure(complex(-2, -0.0)))
+            print(cm.phase(False), cm.phase(-0.0), cm.phase(-1), cm.phase(1))
+            print(measure(complex()), measure(complex(z)), measure(point(-3, -4.0)))
+        """, angles=True)
+        check("complex truth, formatting, equality and argument evaluation order", positive, """
+            from cmath import phase
+            def number(x: float) -> float:
+                print(x)
+                return x
+            z = complex(number(-1.0), number(-0.0))
+            print(z, f"{z}", not z, z == complex(-1, 0), z != 4j)
+            print(bool(-0j), complex(0, -0.0), complex(-0.0, False))
+        """)
+        check("old alias named complex still calls the math adapter", positive, """
+            import math as complex
+            print(complex.sqrt(9))
+        """)
+        check("old variable named complex is not overwritten by new builtin", positive, "complex = 4\nprint(complex)")
+        check("shadowed constructor is not silently treated as a builtin", rejection,
+              "complex = 4\nprint(complex(5))", token="shadowed")
+        check("a later assignment also shadows a function local", rejection,
+              "def f() -> int:\n    z = complex(4)\n    complex = 5\n    return 1\nprint(f())",
+              token="shadowed")
+        check("nonfinite imaginary literal", rejection, "import cmath\nprint(cmath.phase(1e999j))",
+              token="non-finite")
+        check("unsupported cmath member", rejection, "import cmath\nprint(cmath.sqrt(4j))", token="sqrt")
+        check("unsupported complex product", rejection, "import cmath\nprint(cmath.phase((1+2j)*2))",
+              token="addition and subtraction")
+        check("reject complex ordering", rejection, "import cmath\nprint(0j < 1j)", token="ordering")
+        check("reject constructor with string", rejection, "import cmath\nprint(complex('1j'))",
+              token="real numbers")
+        check("reject two complex components", rejection, "import cmath\nprint(complex(1j, 2j))",
+              token="real numbers")
+        check("reject extra phase argument", rejection, "import cmath\nprint(cmath.phase(1, 2))",
+              token="expects 1")
+        check("complex overflow in a real input is diagnosed at runtime", runtime_reject,
+              "from cmath import phase\nprint(phase(1e308 * 2.0))", 2)
+        check("complex addition cannot leak a nonfinite pair", runtime_reject,
+              "from cmath import phase\nz = complex(1e308, 0)\nprint(phase(z+z))", 3)
+        check("phase distinguishes a nonzero angle underflow from exact zero", runtime_reject,
+              "from cmath import phase\nprint(phase(complex(3., -5e-324)))", 2, b"cmath.phase range error")
         check("mixed module aliases and pre-existing math adapter", positive, """
             import math as m
             import operator as op
