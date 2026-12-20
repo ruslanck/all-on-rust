@@ -178,6 +178,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "functools": ModuleAdapter({}, {"reduce": 3}),
     "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
+    "json": ModuleAdapter({}, {"dumps": 1}),
     "math": ModuleAdapter(
         {
             name: Value(Type.FLOAT, f"std::f64::consts::{rust_name}")
@@ -233,6 +234,8 @@ def capabilities() -> dict:
                 **({"required_result_method": {"Counter": "most_common(n)"},
                     "required_use": "Counter(inline int list/tuple).most_common(positional int n)"}
                    if name == "collections" else {}),
+                **({"required_use": "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"}
+                   if name == "json" else {}),
                 **({"required_use": "pformat(one positional flat list[int], optional keyword width of type int; default 80)"}
                    if name == "pprint" else {}),
                 **({"required_use": "copy(one positional list[int]); fresh outer storage, exact i128 elements"}
@@ -309,6 +312,7 @@ class Compiler:
         self.serial = 0
         self.needs_nfc = False
         self.needs_matcher = False
+        self.needs_json = False
         self.needs_pprint = False
         self.needs_a1 = False
         self.functions: dict[str, Function] = {}
@@ -401,7 +405,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"copy", "difflib", "numbers", "pprint", "stringprep", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"copy", "difflib", "json", "numbers", "pprint", "stringprep", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1174,6 +1178,30 @@ class Compiler:
         # all native side effects and runtime errors, including those for False.
         return Value(Type.BOOL, f"{{ let _ = {value.text}; {result} }}")
 
+    def json_call(self, node: ast.Call, scope: Scope) -> Value:
+        if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
+            self.error(node, "json.dumps requires one positional value")
+        if len(node.keywords) > 1 or any(k.arg != "ensure_ascii" for k in node.keywords):
+            self.error(node, "json.dumps accepts only the optional keyword ensure_ascii")
+        ascii_flag = "true"
+        if node.keywords:
+            flag = node.keywords[0].value
+            if not isinstance(flag, ast.Constant) or type(flag.value) is not bool:
+                self.error(flag, "ensure_ascii must be literal True or False")
+            ascii_flag = "true" if flag.value else "false"
+        arg = node.args[0]
+        value = self.expr(arg, scope)
+        methods = {Type.NONE: "null", Type.BOOL: "boolean", Type.INT: "integer",
+                   Type.STR: "string", Type.INT_LIST: "int_list"}
+        method = methods.get(value.kind)
+        if method is None:
+            self.error(arg, "json.dumps supports only None, bool, int, str or flat list[int]")
+        # Even a statically None-valued expression must run exactly once.
+        # The only optional argument is a literal and has no evaluation effects.
+        self.needs_json = True
+        extra = f", {ascii_flag}" if value.kind == Type.STR else ""
+        return Value(Type.STR, f"py_json::{method}({value.text}{extra})")
+
     def pprint_call(self, node: ast.Call, scope: Scope) -> Value:
         if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
             self.error(node, "pprint.pformat requires one positional list[int] argument")
@@ -1215,6 +1243,8 @@ class Compiler:
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("json", "dumps"):
+            return self.json_call(node, scope)
         if binding == ("pprint", "pformat"):
             return self.pprint_call(node, scope)
         if binding == ("difflib", "SequenceMatcher"):
@@ -1523,6 +1553,10 @@ class Compiler:
             a1_runtime = ["mod py_stringprep {", (native / "stringprep_a1.rs").read_text(encoding="utf-8").rstrip(),
                           "mod data {", (native / "stringprep_a1_data.rs").read_text(encoding="utf-8").rstrip(),
                           "}", "}"]
+        json_runtime: list[str] = []
+        if self.needs_json:
+            src = Path(__file__).with_name("native") / "json.rs"
+            json_runtime = ["mod py_json {", src.read_text(encoding="utf-8").rstrip(), "}"]
         pprint_runtime: list[str] = []
         if self.needs_pprint:
             src = Path(__file__).with_name("native") / "pprint.rs"
@@ -1557,6 +1591,7 @@ class Compiler:
                 *nfc_runtime,
                 *matcher_runtime,
                 *pprint_runtime,
+                *json_runtime,
                 *a1_runtime,
                 "",
             ]

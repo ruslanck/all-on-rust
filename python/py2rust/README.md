@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint и stringprep. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep и json. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -79,6 +79,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [difflib](https://docs.python.org/3.12/library/difflib.html#difflib.SequenceMatcher.ratio) | Только `SequenceMatcher(None, a, b, autojunk=False).ratio()` для двух строк. Результат: `float` от 0 до 1. |
 | [pprint](https://docs.python.org/3.12/library/pprint.html#pprint.pformat) | `pformat(список)` или `pformat(список, width=ширина)`: строка с плоским списком целых i128. |
 | [stringprep](https://docs.python.org/3.12/library/stringprep.html#stringprep.in_table_a1) | `in_table_a1(символ)`: входит ли одна кодовая точка в таблицу A.1 версии Unicode 3.2.0. |
+| [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
 
 Пример: `from cmath import phase`, затем `angle = phase(3 + 4j)`. Готовая программа вычисляет угол через Rust `imag.atan2(real)`. Знак нулевой компоненты важен: `phase(complex(-1, 0.0))` даёт +π, а `phase(complex(-1, -0.0))` даёт −π. Если ненулевой угол настолько мал, что округляется до нуля, программа явно сообщает об ошибке диапазона (как CPython 3.12 на Linux/glibc); точный нулевой угол разрешён.
@@ -323,6 +324,23 @@ print(in_table_a1("😀"))  # True: этот эмодзи появился по�
 
 Диапазоны выделены из [Unicode Character Database 3.2.0](https://www.unicode.org/Public/3.2-Update/UnicodeData-3.2.0.txt) через `unicodedata.ucd_3_2_0` в CPython 3.12.16; [условия использования данных](https://www.unicode.org/Public/3.2-Update/UnicodeCharacterDatabase-3.2.0.html) и источник указаны также в генерируемом Rust. База Unicode и Python не требуются при запуске полученной программы.
 
+### Запись JSON в строку
+
+~~~python
+from json import dumps
+
+print(dumps([10, -3]))                    # [10, -3]
+print(dumps("Я😀"))                       # "\u042f\ud83d\ude00"
+print(dumps("Я😀", ensure_ascii=False))   # "Я😀"
+print(dumps(False), dumps(None))          # false null
+~~~
+
+`dumps(x)` возвращает обычную строку. Передай одно позиционное значение: `None`, `bool`, целое i128, строку Unicode или плоский список целых i128. Переводятся и выражения этих типов: например, если вызов печатает сообщение и возвращает `None`, сообщение появится ровно один раз, а JSON будет `null`. Изменяемый список читается в текущем порядке; между числами ставятся запятая и пробел.
+
+По умолчанию результат состоит из ASCII: например, DEL записывается как `\u007f`, а символы за пределами U+FFFF как две escape-последовательности UTF-16. При `ensure_ascii=False` символы Unicode и DEL сохраняются, но кавычки, обратная косая черта и управляющие U+0000…001F по-прежнему экранируются. Обычная косая черта `/` не меняется. Строки с суррогатными кодовыми точками не поддерживаются.
+
+Единственный необязательный аргумент — именованный `ensure_ascii` с литералом `True` или `False`. Словари, кортежи, вложенные и смешанные списки, списки строк и `bool`, `float`, `loads`/`load`/`dump`, `indent`, `separators` и другие параметры не реализованы. Это не полный модуль `json`. Эталон: [json.dumps в CPython 3.12](https://docs.python.org/3.12/library/json.html#json.dumps), побайтовые тесты зафиксированы на CPython 3.12.16.
+
 Выполни `python3 py2rust.py --list-modules`, чтобы получить JSON с поддерживаемыми функциями, константами, базовыми классами, декораторами и допустимым типом для `isinstance`. Каждый модуль отмечен `partial`: присутствие имени в списке не означает полную совместимость. Пример с псевдонимами: [examples/adapters.py](examples/adapters.py).
 
 ### Границы и ошибки
@@ -342,6 +360,7 @@ python3 tests/difflib_conformance.py  # независимый эталон: CPy
 python3 tests/pprint_conformance.py   # построчная и побайтовая сверка с CPython 3.12.16
 python3 tools/generate_stringprep_a1.py --check  # проверка зафиксированных диапазонов
 python3 tests/stringprep_a1_conformance.py       # все 1 112 064 скалярных значения, debug и -O
+python3 tests/json_conformance.py                # все скалярные символы и строки в обоих режимах ensure_ascii
 ~~~
 
 Тесты сравнивают вывод CPython с выводом независимых Rust-программ, проверяют диагностику и то, что неудачное преобразование не затирает выход.

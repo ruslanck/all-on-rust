@@ -196,6 +196,7 @@ def main():
                 "functools": ([], ["reduce"]),
                 "heapq": ([], ["heappush", "heappop"]),
                 "itertools": ([], ["repeat", "islice"]),
+                "json": ([], ["dumps"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
                 "numbers": ([], []),
                 "operator": ([], [
@@ -252,6 +253,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "json":
+                    expected["required_use"] = "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"
                 if name == "stringprep":
                     expected["required_use"] = "in_table_a1(one positional str containing one Unicode scalar); Unicode 3.2.0"
                 if name == "pprint":
@@ -276,6 +279,63 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        dump = "from json import dumps as d\n"
+        check("json: null/bools/integers including both i128 endpoints", positive,
+              dump+'print(d(None), d(True), d(False), d(0), d(-7))\n'
+              +'print(d(-170141183460469231731687303715884105728), '
+              +'d(170141183460469231731687303715884105727, ensure_ascii=False))',
+              golden312=b'null true false 0 -7\n-170141183460469231731687303715884105728 '
+                        b'170141183460469231731687303715884105727\n')
+        check("json: short escapes, mandatory escapes, raw slash, ASCII boundary", positive,
+              dump+'s = \'\\x00\\x01\\b\\t\\n\\v\\f\\r\\x1f "\\\\/\\x7e\\x7f\'\n'
+              +'print(d(s), d(s, ensure_ascii=True), d(s, ensure_ascii=False), sep="\\n")')
+        check("json: BMP/non-BMP, no Unicode normalization and literal quote escaping", positive,
+              'import json as мод\nfrom json import dumps as д\nfrom json import dumps as д\n'
+              +'s = "Я/𐀀😀\\U0010ffffe\\u0301\\u2028\\u2029"\n'
+              +'print(мод.dumps(s), д(s,ensure_ascii=False), sep="\\n")',
+              golden312=(r'"\u042f/\ud800\udc00\ud83d\ude00\udbff\udfffe\u0301\u2028\u2029"'+'\n'
+                         +'"Я/𐀀😀\U0010ffffe\u0301\u2028\u2029"\n').encode())
+        check("json: mutable aliased int list reflected in later calls, earlier encoded string stable", positive,
+              dump+'import heapq as h\nx = [4, 8]\ny = x\ns = d(y)\n'
+              +'print(d(h.heappush(x,-3)), d(y,ensure_ascii=False), s, d([]))',
+              golden312=b'null [-3, 8, 4] [4, 8] []\n')
+        check("json: null inputs preserve effects, dynamic strings/booleans/integers evaluated once", positive,
+              dump+'def say(s: str) -> str:\n print("once")\n return s\n'
+              +'def emit() -> None:\n print("emit")\n'
+              +'print(d(emit()), d(say("x")), d(2*3), d(7==6), sep=":")\n'
+              +'print(d(print("shown")), d(not False,ensure_ascii=True))',
+              golden312=b'emit\nonce\nnull:"x":6:false\nshown\nnull true\n')
+        check("json: result behaves as str, nested dumps and short circuit", positive,
+              dump+'t=d(d("Я",ensure_ascii=False))\nprint(t, len(t), t+"!", t==d(d("Я",ensure_ascii=False)))\n'
+              +'print(False and bool(d(print("never"))),True or bool(d(print("never"))))')
+        check("json: local function named dumps remains distinct", positive,
+              'import json as j\ndef dumps(a: int) -> int:\n return a+2\nprint(j.dumps([dumps(5),-2]))',
+              to_stdout=True, golden312=b'[7, -2]\n')
+        check("json: earlier list item evaluated first even when following operand changes it", positive,
+              dump+'import heapq as h\nxs=[1,4,8]\nprint(d([h.heappop(xs),h.heappop(xs)]), d(xs))',
+              golden312=b'[1, 4] [8]\n')
+        check("json: expression failure keeps input coordinates, no output", runtime_reject,
+              dump+'import heapq as h\nempty=[]\nprint(d(h.heappop(empty)))', 4,
+              token=b'IndexError:', python_error=b'IndexError:')
+        for label, src, line in [
+            ("no positional value", "d()", 2), ("two positional values", "d(1,False)", 2),
+            ("keyword obj", "d(obj=2)", 2), ("starred call", "d(*[1])", 2),
+            ("expanded kwargs", "d(3, **{'ensure_ascii':True})", 2),
+            ("other keyword default", "d([], indent=None)", 2), ("compact separators", "d(1,separators=(',',':'))", 2),
+            ("falsey non-bool", "d('x',ensure_ascii=0)", 2), ("dynamic flag", "x=True\nd('x',ensure_ascii=x)", 3),
+            ("foldable flag", "d(1,ensure_ascii=not False)", 2), ("duplicate flag", "d(1,ensure_ascii=True,ensure_ascii=False)", 2),
+            ("int outside i128", "d(170141183460469231731687303715884105728)", 2),
+            ("float", "d(1.0)", 2), ("bytes", "d(b'x')", 2), ("complex", "d(3j)", 2),
+            ("dict", "d({'x':1})", 2), ("tuple", "d((1,2))", 2), ("set", "d({1,2})", 2),
+            ("nested list", "d([1,[2]])", 2), ("bool list", "d([1,True])", 2), ("str list", "d(['s'])", 2),
+            ("lone high surrogate", r'd("\ud800")', 2), ("lone low surrogate", r'd("\udfff",ensure_ascii=False)', 2),
+            ("explicit surrogate pair", r'd("\ud83d\ude00")', 2), ("first-class callable", "f=d", 2),
+            ("from loads", "from json import loads", 2), ("module load", "import json\njson.load(4)", 3),
+            ("special alias", "from json import dumps as __name__", 2), ("builtin alias", "import json as str", 2),
+            ("module reassignment", "import json as j\nj=1", 3),
+        ]:
+            check("json: atomic rejection " + label, rejection, dump+src, line=line)
+
         # Table A.1 is fixed to Unicode 3.2, not Python's default modern UCD.
         a1 = "from stringprep import in_table_a1 as q\n"
         check("stringprep A.1: assigned, newly assigned, unassigned, noncharacters, private use and null", positive,
