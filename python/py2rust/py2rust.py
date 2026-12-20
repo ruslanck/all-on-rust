@@ -67,6 +67,8 @@ class Type(Enum):
     STR = ("str", "String")
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
+    COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
+    COUNT_PAIR = ("tuple[int, int]", "py_rt::CountPair")
     DECIMAL_TUPLE = ("DecimalTuple", "py_rt::DecimalTuple")
     DIGITS = ("tuple of decimal digits", "py_rt::Digits")
 
@@ -137,6 +139,7 @@ class ModuleAdapter:
 MODULES: dict[str, ModuleAdapter] = {
     "bisect": ModuleAdapter({}, {"bisect_left": 2, "bisect_right": 2}),
     "cmath": ModuleAdapter({}, {"phase": 1}),
+    "collections": ModuleAdapter({}, {"Counter": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
     "functools": ModuleAdapter({}, {"reduce": 3}),
@@ -178,6 +181,9 @@ def capabilities() -> dict:
                 "functions": sorted(adapter.functions),
                 **({"required_result_attribute": {"Fraction": list(FRACTION_FIELDS)}}
                    if name == "fractions" else {}),
+                **({"required_result_method": {"Counter": "most_common(n)"},
+                    "required_use": "Counter(inline int list/tuple).most_common(positional int n)"}
+                   if name == "collections" else {}),
                 **({"required_result_method": {"Decimal": "as_tuple()"},
                     "as_tuple_fields": list(DECIMAL_FIELDS)} if name == "decimal" else {}),
                 **({"required_use": "reduce(direct binary int function, inline int list/tuple, positional int initializer)"}
@@ -409,12 +415,13 @@ class Compiler:
         if isinstance(node, ast.Subscript):
             obj = self.expr(node.value, scope)
             key = node.slice
-            if obj.kind in (Type.DIGITS, Type.INT_LIST):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR):
                 if isinstance(key, ast.Slice):
-                    which = "digit tuple" if obj.kind == Type.DIGITS else "list"
+                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
-                return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
+                kind = Type.COUNT_PAIR if obj.kind == Type.COUNT_PAIRS else Type.INT
+                return Value(kind, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.DECIMAL_TUPLE:
                 # The record is heterogeneous. Choosing the field at translation
                 # time is safe only for a plain in-range integer literal.
@@ -490,10 +497,10 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind == Type.INT_LIST:
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS):
             return f"({s}).len() != 0"
-        if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS):
-            # Both are nonempty; still evaluate the expression, including errors.
+        if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR):
+            # Always nonempty; still evaluate the expression, including errors.
             return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
 
@@ -506,7 +513,7 @@ class Compiler:
             return f"py_rt::fstr({value.text})"
         if value.kind == Type.COMPLEX:
             return f"({value.text}).text()"
-        if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST):
+        if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
@@ -763,6 +770,28 @@ class Compiler:
         display = f"{{ let mut {name} = Vec::with_capacity({len(items)}); {pushes} {name} }}"
         return Value(Type.INT, f"py_rt::reduce_int({fn.rust_name}, {display}, {start})")
 
+    def counter_call(self, constructor: ast.Call, method: str, node: ast.Call, scope: Scope) -> Value:
+        if method != "most_common":
+            self.error(node.func, "collections.Counter supports only .most_common(n) in this subset")
+        if len(node.args) != 1:
+            self.error(node, "most_common(n) expects one positional int argument")
+        if (len(constructor.args) != 1 or constructor.keywords
+                or isinstance(constructor.args[0], ast.Starred)):
+            self.error(constructor, "collections.Counter expects one positional inline list or tuple")
+        source = constructor.args[0]
+        if not isinstance(source, (ast.List, ast.Tuple)):
+            self.error(source, "collections.Counter requires an inline list or tuple of int expressions")
+        items = [self.require(self.expr(e, scope), Type.INT, e) for e in source.elts]
+        n = self.require(self.expr(node.args[0], scope), Type.INT, node.args[0])
+        # All elements and the Counter itself must be evaluated before n. Use
+        # statements rather than nested vec! macros for long or nested calls.
+        values = self.ident("counter_items")
+        counts = self.ident("counts")
+        pushes = " ".join(f"{values}.push({item});" for item in items)
+        return Value(Type.COUNT_PAIRS,
+                     f"{{ let mut {values} = Vec::with_capacity({len(items)}); {pushes} "
+                     f"let {counts} = py_rt::counter_int({values}); {counts}.most_common({n}) }}")
+
     def adapter_call(self, module: str, member: str, node: ast.Call, scope: Scope) -> Value:
         count = MODULES[module].functions.get(member)
         if count is None:
@@ -791,6 +820,8 @@ class Compiler:
             self.error(node, "fractions.Fraction must have an immediate .numerator or .denominator")
         if module == "decimal" and member == "Decimal":
             self.error(node, "decimal.Decimal requires an immediate .as_tuple() in this subset")
+        if module == "collections":
+            self.error(node, "collections.Counter requires an immediate .most_common(n) in this subset")
         values = [self.expr(arg, scope) for arg in node.args]
         if module == "math":
             return self.math_call(member, node, values[0])
@@ -804,7 +835,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -839,6 +870,9 @@ class Compiler:
             return self.print_call(node, scope)
         if node.keywords or any(isinstance(arg, ast.Starred) for arg in node.args):
             self.error(node, "only positional arguments are supported for this call")
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("collections", "Counter")):
+            return self.counter_call(node.func.value, node.func.attr, node, scope)
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func) == ("decimal", "Decimal")):
             constructor = node.func.value

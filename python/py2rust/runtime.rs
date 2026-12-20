@@ -390,6 +390,83 @@ mod py_rt {
         items.into_iter().fold(initial, step)
     }
 
+    // Keep insertion order independently of HashMap's iteration order. On any
+    // supported Rust target a Vec length (and hence any frequency) fits i128.
+    pub struct IntCounts(Vec<(i128, i128)>);
+
+    pub fn counter_int(items: Vec<i128>) -> IntCounts {
+        let mut positions = std::collections::HashMap::<i128, usize>::new();
+        let mut counts = Vec::new();
+        for item in items {
+            let i = *positions.entry(item).or_insert_with(|| {
+                counts.push((item, 0));
+                counts.len() - 1
+            });
+            counts[i].1 += 1;
+        }
+        IntCounts(counts)
+    }
+
+    impl IntCounts {
+        pub fn most_common(mut self, n: i128) -> CountPairs {
+            // Clamp *before* converting: Python accepts n above usize::MAX.
+            let take = n.clamp(0, self.0.len() as i128) as usize;
+            if take > 0 {
+                // Stable: equal frequencies retain their first-seen order.
+                self.0.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
+            }
+            self.0.truncate(take);
+            CountPairs(std::rc::Rc::new(self.0))
+        }
+    }
+
+    // A real list of pairs, not its printed representation. No mutation or
+    // identity operation on this result is in the accepted Python subset.
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct CountPairs(std::rc::Rc<Vec<(i128, i128)>>);
+
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct CountPair((i128, i128));
+
+    impl CountPairs {
+        pub fn len(&self) -> i128 { self.0.len() as i128 }
+        pub fn at(&self, index: i128, pos: Pos) -> CountPair {
+            let len = self.len();
+            let i = if index < 0 { len + index } else { index };
+            if !(0..len).contains(&i) { fail(pos, "IndexError: list index out of range"); }
+            CountPair(self.0[i as usize])
+        }
+    }
+
+    impl CountPair {
+        pub fn len(&self) -> i128 { 2 }
+        pub fn at(&self, index: i128, pos: Pos) -> i128 {
+            let (item, count) = self.0;
+            match index {
+                0 | -2 => item, 1 | -1 => count,
+                _ => fail(pos, "IndexError: tuple index out of range"),
+            }
+        }
+    }
+
+    impl std::fmt::Display for CountPair {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            let (item, count) = self.0;
+            write!(f, "({item}, {count})")
+        }
+    }
+
+    impl std::fmt::Display for CountPairs {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("[")?;
+            for (i, &pair) in self.0.iter().enumerate() {
+                if i != 0 { f.write_str(", ")?; }
+                write!(f, "{}", CountPair(pair))?;
+            }
+            f.write_str("]")
+        }
+    }
+
     // Default bounds only. Follow CPython's midpoint choices even when an
     // unsorted input has no useful insertion point. Do not repair or sort it.
     pub fn bisect_int(values: Vec<i128>, target: i128, after_equals: bool) -> i128 {

@@ -184,6 +184,7 @@ def main():
             manifest = {
                 "bisect": ([], ["bisect_left", "bisect_right"]),
                 "cmath": ([], ["phase"]),
+                "collections": ([], ["Counter"]),
                 "decimal": ([], ["Decimal"]),
                 "fractions": ([], ["Fraction"]),
                 "functools": ([], ["reduce"]),
@@ -211,6 +212,9 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "collections":
+                    expected["required_result_method"] = {"Counter": "most_common(n)"}
+                    expected["required_use"] = "Counter(inline int list/tuple).most_common(positional int n)"
                 if name == "functools":
                     expected["required_use"] = (
                         "reduce(direct binary int function, inline int list/tuple, positional int initializer)"
@@ -224,6 +228,77 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("Counter ranks by frequency and breaks ties by first occurrence, not value", positive, """
+            import collections as cl
+            from collections import Counter as C
+            for n in range(-2, 8):
+                print(cl.Counter([9, 2, -4, 8, 2, 9, -4, 2, 8, 8]).most_common(n))
+                print(C((7, 6, 5, 6, 5, 7)).most_common(n))
+        """)
+        check("Counter accepts the entire signed i128 range for keys and n", positive, """
+            from collections import Counter as C
+            lo = -170141183460469231731687303715884105728
+            hi = 170141183460469231731687303715884105727
+            print(C([]).most_common(lo), C(()).most_common(hi))
+            print(C([lo, hi, 0, hi]).most_common(hi), C([lo]).most_common(lo))
+            print(C((hi,)).most_common(1), C((0,)).most_common(0))
+        """)
+        check("Counter constructs inputs left to right then evaluates n, even for empty results",
+              positive, """
+            from collections import Counter as C
+            def mark(x: int) -> int:
+                print("visit", x)
+                return x
+            def first(x: int) -> int:
+                return C((mark(9), mark(x), mark(9))).most_common(mark(2))[0][0]
+            print(C([first(8), mark(5), mark(8)]).most_common(mark(0)))
+            print(C([]).most_common(mark(-5)))
+        """)
+        check("Counter exposes actual pairs, signed indexing, length, truth and formatting", positive, """
+            from collections import Counter
+            hits = other = Counter([7, -1, 7, 5, -1, 9]).most_common(3)
+            pair = other[-1]
+            i = -2
+            print(len(hits), hits[i], len(pair), pair[i], pair[-1], hits[0][1] + hits[1][1])
+            print(bool(hits), bool(pair), str(pair), f"{hits}")
+            empty = Counter(()).most_common(1)
+            print(bool(empty), not empty, len(empty), empty or hits)
+            print(pair != hits[0], hits[0] > hits[1], hits == other, empty < hits)
+        """)
+        counter = "from collections import Counter as C\n"
+        check("Counter input error precedes evaluation of n", runtime_reject,
+              counter + "print(C([1 // 0]).most_common(\n    1 % 0))",
+              2, b"division by zero", b"ZeroDivisionError")
+        check("Counter does not skip evaluation of n with an empty source", runtime_reject,
+              counter + "print(C([]).most_common(\n    1 // 0))",
+              3, b"division by zero", b"ZeroDivisionError")
+        for expr, msg in [
+                ("C(()).most_common(5)[0]", b"IndexError: list"),
+                ("C([1]).most_common(1)[-170141183460469231731687303715884105728]", b"IndexError: list"),
+                ("C([1]).most_common(1)[0][2]", b"IndexError: tuple"),
+                ("bool(C([1]).most_common(1)[2])", b"IndexError: list"),
+        ]:
+            check(f"Counter checks out-of-range pair/list indices: {expr}", runtime_reject,
+                  counter + "print(" + expr + ")", 2, msg, b"IndexError")
+        for expr, msg in [
+                ("C([1])", "immediate .most_common"), ("C([1]).elements()", "only .most_common"),
+                ("C().most_common(1)", "one positional inline"), ("C(1, 2).most_common(1)", "one positional inline"),
+                ("C(a=2).most_common(1)", "one positional inline"), ("C(*[1]).most_common(1)", "one positional inline"),
+                ("C(data).most_common(1)", "inline list or tuple"), ("C({1: 2}).most_common(1)", "inline list or tuple"),
+                ("C('abc').most_common(1)", "inline list or tuple"), ("C(range(3)).most_common(1)", "inline list or tuple"),
+                ("C([True]).most_common(1)", "expected int"), ("C((1.5,)).most_common(1)", "expected int"),
+                ("C([*data]).most_common(1)", "Starred"), ("C([1]).most_common()", "one positional int"),
+                ("C([1]).most_common(1, 2)", "one positional int"), ("C([1]).most_common(n=2)", "only positional"),
+                ("C([1]).most_common(*[2])", "only positional"), ("C(()).most_common(None)", "expected int"),
+                ("C([1]).most_common(True)", "expected int"), ("C([]).most_common(0.5)", "expected int"),
+                ("hits[:]", "slices"), ("hits[0][0:1]", "slices"), ("hits[True]", "expected int"),
+                ("hits[0] + 1", "operand types"), ("hits[0] = 4", "simple variable names"),
+                ("hits.append(3)", "unsupported function call"), ("hits is hits", "unsupported comparison"),
+        ]:
+            check(f"Counter rejects unsupported shape: {expr}", rejection,
+                  counter + "data = [1]\nhits = C([1]).most_common(1)\n" + expr, line=4, token=msg)
+        check("Counter translator never evaluates a source expression", rejection,
+              counter + "C([open('counter-marker', 'w')]).most_common(0)", marker="counter-marker")
         check("reduce evaluates display elements, initializer, then callback from the left", positive, """
             import functools as ft
             from functools import reduce as fold
