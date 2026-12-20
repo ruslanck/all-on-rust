@@ -186,6 +186,7 @@ def main():
                 "cmath": ([], ["phase"]),
                 "decimal": ([], ["Decimal"]),
                 "fractions": ([], ["Fraction"]),
+                "heapq": ([], ["heappush", "heappop"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
                 "operator": ([], [
                     "abs", "add", "concat", "contains", "eq", "floordiv", "ge", "gt", "index",
@@ -215,6 +216,102 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("heapq aliases, push return, pop order, signed bounds and ties", positive, """
+            import heapq as q
+            from heapq import heappush as push, heappop as pop
+            h = []
+            alias = h
+            lo = -170141183460469231731687303715884105728
+            hi = 170141183460469231731687303715884105727
+            print(push(h, hi))
+            push(alias, lo)
+            q.heappush(h, 9007199254740993)
+            push(alias, 9007199254740992)
+            push(alias, lo)
+            print(h, alias, h[0], alias[-1], len(alias), bool(alias))
+            while h:
+                print(q.heappop(alias), h, len(h))
+            print(h, bool(h))
+        """)
+        check("heapq does not silently heapify arbitrary input or change tie layout", positive, """
+            from heapq import heappop, heappush
+            h = [9, 4, 4, 1, 0, 7, 5]
+            print(h, heappop(h))
+            print(h)
+            heappush(h, 2)
+            print(h)
+            while h:
+                print(heappop(h), h)
+            h = [0, 1, 1, 4, 2, 3, 5]
+            print(heappop(h), h)
+        """)
+        check("shared references, rebinding, short-circuit and nested same-heap evaluation", positive, """
+            from heapq import heappush as push, heappop as pop
+            h = same = [2, 4, 5]
+            detached = same
+            h = [20]
+            push(same, pop(same))
+            print(same, pop(detached), same, h)
+            independent = [3]
+            print(push(h, pop(independent)), independent, h)
+            print(False and bool(pop(independent)), bool(same) or bool(pop(independent)))
+            print(same, pop(detached), h, end=str(pop(h)))
+            print(f"{same}", h)
+        """)
+        check("list print snapshots only after evaluating positional and named arguments", positive, """
+            from heapq import heappop as pop, heappush as push
+            h = [1, 2, 3]
+            print(h, pop(h), h, sep=str(pop(h)))
+            print(h, push(h, 0), h)
+            print(h, h[pop(h)], str(h), f"{h}")
+            print(h == [3], [] < h, h >= [])
+        """)
+        check("list expressions run in order; one heap can be local to a typed function", positive, """
+            from heapq import heappop as pop, heappush as push
+            def tap(x: int) -> int:
+                print(x)
+                return x
+            def work(i: int) -> int:
+                h = [tap(i), tap(i+1)]
+                push(h, tap(pop(h) - 1))
+                return pop(h)
+            print(work(9), work(20))
+        """)
+        check("empty heap pop reports IndexError with source position", runtime_reject,
+              "from heapq import heappop\nh = []\nprint(heappop(h))", 3, b"IndexError: index out of range",
+              b"IndexError")
+        check("empty inner pop is not masked by the outer push", runtime_reject,
+              "import heapq as q\nh=[]\nq.heappush(h, q.heappop(h))", 3, b"IndexError", b"IndexError")
+        check("out-of-bounds list read is an IndexError", runtime_reject,
+              "import heapq\nh=[2]\nprint(h[-2])", 3, b"IndexError: list index out of range", b"IndexError")
+        for expression, error in (
+            ("q.heappop([])", "named list[int]"),
+            ("q.heappush((1,), 2)", "named list[int]"),
+            ("q.heappush(h, True)", "expected int"),
+            ("q.heappush(h, 2.5)", "expected int"),
+            ("q.heappush(h, h)", "expected int"),
+            ("q.heappop()", "1 positional"),
+            ("q.heappush(h)", "2 positional"),
+            ("q.heappush(h, 3, 4)", "2 positional"),
+            ("q.heappush(h, item=3)", "only positional"),
+            ("q.heappush(h, *[2])", "only positional"),
+            ("q.heapify(h)", "unsupported heapq call"),
+            ("q.heappushpop(h, 3)", "unsupported heapq call"),
+            ("q.heappop", "direct call"),
+            ("h.append(4)", "unsupported function call"),
+            ("h[:]", "list slices"),
+            ("q.heappush(h, open('heap-marker','w'))", "unsupported function call"),
+        ):
+            check(f"explicitly rejected heap form: {expression}", rejection,
+                  "import heapq as q\nh = [2]\n" + expression, line=3, token=error, marker="heap-marker")
+        check("heapq requires a list, not a scalar variable", rejection,
+              "from heapq import heappop\nh=7\nheappop(h)", line=3, token="expected list[int]")
+        check("list initialization does not silently convert bool", rejection,
+              "import heapq\nh=[1, False]", token="expected int")
+        check("list initialization does not silently convert float", rejection,
+              "import heapq\nh=[1, 4.0]", token="expected int")
+        check("no item assignment in list subset", rejection,
+              "import heapq\nh=[2]\nh[0]=1", line=3, token="assignment targets")
         check("bisect defaults, bounds, duplicate runs, and unsorted input", positive, """
             import bisect as b
             from bisect import bisect_right as right

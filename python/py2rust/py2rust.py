@@ -66,6 +66,7 @@ class Type(Enum):
     BOOL = ("bool", "bool")
     STR = ("str", "String")
     NONE = ("None", "()")
+    INT_LIST = ("list[int]", "py_rt::IntList")
     DECIMAL_TUPLE = ("DecimalTuple", "py_rt::DecimalTuple")
     DIGITS = ("tuple of decimal digits", "py_rt::Digits")
 
@@ -138,6 +139,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cmath": ModuleAdapter({}, {"phase": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
+    "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
     "math": ModuleAdapter(
         {
             name: Value(Type.FLOAT, f"std::f64::consts::{rust_name}")
@@ -376,6 +378,9 @@ class Compiler:
     def expr(self, node: ast.expr, scope: Scope) -> Value:
         if isinstance(node, ast.Constant):
             return self.constant(node)
+        if isinstance(node, ast.List):
+            items = [self.require(self.expr(e, scope), Type.INT, e) for e in node.elts]
+            return Value(Type.INT_LIST, f"py_rt::IntList::new(vec![{', '.join(items)}])")
         if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
                 and self.module_member(node.value.func) == ("fractions", "Fraction")):
             return self.fraction_attribute(node, scope)
@@ -398,9 +403,10 @@ class Compiler:
         if isinstance(node, ast.Subscript):
             obj = self.expr(node.value, scope)
             key = node.slice
-            if obj.kind == Type.DIGITS:
+            if obj.kind in (Type.DIGITS, Type.INT_LIST):
                 if isinstance(key, ast.Slice):
-                    self.error(node, "digit tuple slices are not supported")
+                    which = "digit tuple" if obj.kind == Type.DIGITS else "list"
+                    self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.DECIMAL_TUPLE:
@@ -478,6 +484,8 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
+        if value.kind == Type.INT_LIST:
+            return f"({s}).len() != 0"
         if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS):
             # Both are nonempty; still evaluate the expression, including errors.
             return f"{{ let _ = {s}; true }}"
@@ -492,11 +500,11 @@ class Compiler:
             return f"py_rt::fstr({value.text})"
         if value.kind == Type.COMPLEX:
             return f"({value.text}).text()"
-        if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS):
+        if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
-        return f'{{ {value.text}; String::from("None") }}'
+        return f'{{ let _ = {value.text}; String::from("None") }}'
 
     def to_float(self, value: Value, node: ast.AST) -> str:
         if value.kind == Type.INT:
@@ -610,9 +618,12 @@ class Compiler:
         return Value(Type.STR, f"[{', '.join(parts)}].concat()")
 
     def print_call(self, node: ast.Call, scope: Scope) -> Value:
-        values = [self.stringify(self.expr(arg, scope)) for arg in node.args]
+        # print(a, mutate(a), sep=...) evaluates every argument before
+        # displaying any object. Preserve mutable aliases, not snapshots.
+        args = [self.expr(arg, scope) for arg in node.args]
+        names = [self.ident("print") for _ in args]
         defaults = {"sep": 'String::from(" ")', "end": 'String::from("\\n")'}
-        code = [f"let py_values: &[String] = &[{', '.join(values)}];"]
+        code = [f"let {name} = {arg.text};" for name, arg in zip(names, args)]
         seen: set[str] = set()
         for keyword in node.keywords:
             name = keyword.arg
@@ -628,6 +639,8 @@ class Compiler:
         for name, value in defaults.items():
             if name not in seen:
                 code.append(f"let py_{name} = {value};")
+        values = [self.stringify(Value(arg.kind, name)) for name, arg in zip(names, args)]
+        code.append(f"let py_values: &[String] = &[{', '.join(values)}];")
         code.append("py_rt::print(py_values, &py_sep, &py_end);")
         return Value(Type.NONE, "{ " + " ".join(code) + " }")
 
@@ -735,6 +748,15 @@ class Compiler:
             self.error(node, f"{module}.{member} expects {count} positional argument{suffix}")
         if module == "bisect":
             return self.bisect_call(member, node, scope)
+        if module == "heapq":
+            first = node.args[0]
+            if not isinstance(first, ast.Name):
+                self.error(first, f"heapq.{member} requires a named list[int] in this subset")
+            heap = self.require(self.expr(first, scope), Type.INT_LIST, first)
+            if member == "heappush":
+                item = self.require(self.expr(node.args[1], scope), Type.INT, node.args[1])
+                return Value(Type.NONE, f"({heap}).push({item})")
+            return Value(Type.INT, f"({heap}).pop({self.location(node)})")
         if module == "statistics" and member == "median":
             return self.median_call(node, scope)
         if module == "fractions" and member == "Fraction":
@@ -754,7 +776,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")

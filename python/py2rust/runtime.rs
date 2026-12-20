@@ -266,6 +266,65 @@ mod py_rt {
         }
     }
 
+    // A name holds a shared Python list, not a copied Vec. Borrow inside
+    // each operation, after all argument expressions (possibly nested pops).
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct IntList(std::rc::Rc<std::cell::RefCell<Vec<i128>>>);
+
+    impl IntList {
+        pub fn new(items: Vec<i128>) -> Self {
+            Self(std::rc::Rc::new(std::cell::RefCell::new(items)))
+        }
+        pub fn len(&self) -> i128 { self.0.borrow().len() as i128 }
+        pub fn at(&self, index: i128, pos: Pos) -> i128 {
+            let items = self.0.borrow();
+            let n = items.len() as i128;
+            let i = if index < 0 { n + index } else { index };
+            if !(0..n).contains(&i) { fail(pos, "IndexError: list index out of range"); }
+            items[i as usize]
+        }
+        fn rise(items: &mut [i128], mut i: usize, item: i128) {
+            while i > 0 {
+                let parent = (i - 1) / 2;
+                if item >= items[parent] { break; }
+                items[i] = items[parent];
+                i = parent;
+            }
+            items[i] = item;
+        }
+        pub fn push(&self, item: i128) {
+            let mut items = self.0.borrow_mut();
+            let i = items.len();
+            items.push(item);
+            Self::rise(&mut items, i, item);
+        }
+        pub fn pop(&self, pos: Pos) -> i128 {
+            let mut items = self.0.borrow_mut();
+            let last = items.pop().unwrap_or_else(|| fail(pos, "IndexError: index out of range"));
+            let n = items.len();
+            if n == 0 { return last; }
+            let result = items[0];
+            // CPython sinks the hole to a leaf, choosing the right child on
+            // ties, before allowing the last item to rise to its final place.
+            // An early-stop heap repair differs on some non-heap inputs.
+            let mut i = 0;
+            while i < n / 2 {
+                let mut child = 2 * i + 1;
+                if child + 1 < n && items[child + 1] <= items[child] { child += 1; }
+                items[i] = items[child];
+                i = child;
+            }
+            Self::rise(&mut items, i, last);
+            result
+        }
+    }
+
+    impl std::fmt::Display for IntList {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{:?}", self.0.borrow().as_slice())
+        }
+    }
+
     // Default bounds only. Follow CPython's midpoint choices even when an
     // unsorted input has no useful insertion point. Do not repair or sort it.
     pub fn bisect_int(values: Vec<i128>, target: i128, after_equals: bool) -> i128 {
