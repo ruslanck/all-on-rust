@@ -172,6 +172,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "copy": ModuleAdapter({}, {"copy": 1}),
     "dataclasses": ModuleAdapter({}, {}, decorators=("dataclass",)),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
+    "difflib": ModuleAdapter({}, {"SequenceMatcher": 3}),
     "enum": ModuleAdapter({}, {}, ("IntEnum",)),
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
     "functools": ModuleAdapter({}, {"reduce": 3}),
@@ -232,6 +233,9 @@ def capabilities() -> dict:
                    if name == "collections" else {}),
                 **({"required_use": "copy(one positional list[int]); fresh outer storage, exact i128 elements"}
                    if name == "copy" else {}),
+                **({"required_result_method": {"SequenceMatcher": "ratio()"},
+                    "required_use": "SequenceMatcher(None, positional str a, positional str b, autojunk=False).ratio()"}
+                   if name == "difflib" else {}),
                 **({"required_result_method": {"Decimal": "as_tuple()"},
                     "as_tuple_fields": list(DECIMAL_FIELDS)} if name == "decimal" else {}),
                 **({"required_use": "reduce(direct binary int function, inline int list/tuple, positional int initializer)"}
@@ -298,6 +302,7 @@ class Compiler:
         self.source_path = source_path
         self.serial = 0
         self.needs_nfc = False
+        self.needs_matcher = False
         self.functions: dict[str, Function] = {}
         # (module, None) binds the module; (module, member) binds one symbol.
         self.imports: dict[str, tuple[str, str | None]] = {}
@@ -388,7 +393,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"copy", "numbers", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"copy", "difflib", "numbers", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1156,11 +1161,37 @@ class Compiler:
         # all native side effects and runtime errors, including those for False.
         return Value(Type.BOOL, f"{{ let _ = {value.text}; {result} }}")
 
+    def sequence_ratio(self, ctor: ast.Call, method: ast.Attribute, node: ast.Call, scope: Scope) -> Value:
+        if method.attr != "ratio":
+            self.error(method, "difflib.SequenceMatcher supports only the immediate .ratio() method")
+        if node.args or node.keywords:
+            self.error(node, "ratio() takes no arguments")
+        if len(ctor.args) != 3 or any(isinstance(arg, ast.Starred) for arg in ctor.args):
+            self.error(ctor, "SequenceMatcher requires three positional arguments: None, str a, str b")
+        junk, a, b = ctor.args
+        if not isinstance(junk, ast.Constant) or junk.value is not None:
+            self.error(junk, "SequenceMatcher requires literal None for isjunk")
+        if len(ctor.keywords) != 1 or ctor.keywords[0].arg != "autojunk":
+            self.error(ctor, "SequenceMatcher requires the explicit keyword autojunk=False")
+        option = ctor.keywords[0].value
+        if not isinstance(option, ast.Constant) or option.value is not False:
+            self.error(option, "autojunk must be the literal False")
+        # Rust evaluates its two call operands once, left to right, like Python.
+        left = self.require(self.expr(a, scope), Type.STR, a)
+        right = self.require(self.expr(b, scope), Type.STR, b)
+        self.needs_matcher = True
+        return Value(Type.FLOAT, f"py_matcher::ratio({left}, {right})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("difflib", "SequenceMatcher"):
+            self.error(node, "difflib.SequenceMatcher must be used with an immediate .ratio() call")
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("difflib", "SequenceMatcher")):
+            return self.sequence_ratio(node.func.value, node.func, node, scope)
         if binding == ("types", "SimpleNamespace"):
             return self.namespace_call(node, scope)
         if node.keywords or any(isinstance(arg, ast.Starred) for arg in node.args):
@@ -1456,6 +1487,10 @@ class Compiler:
         main_body = self.block(main_nodes, scope)
         # Keep file paths private and the result reproducible across directories.
         source_literal = rust_string(self.source_path.name.encode("utf-8", "backslashreplace").decode())
+        matcher_runtime: list[str] = []
+        if self.needs_matcher:
+            src = Path(__file__).with_name("native") / "sequence_matcher.rs"
+            matcher_runtime = ["mod py_matcher {", src.read_text(encoding="utf-8").rstrip(), "}"]
         nfc_runtime: list[str] = []
         if self.needs_nfc:
             # Inline fixed, checked-in Rust sources, never the host's Unicode
@@ -1480,6 +1515,7 @@ class Compiler:
                 *(line for function in funcs for line in function),
                 runtime.rstrip(),
                 *nfc_runtime,
+                *matcher_runtime,
                 "",
             ]
         )

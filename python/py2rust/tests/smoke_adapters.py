@@ -210,6 +210,7 @@ def main():
                 ], []),
                 "textwrap": ([], ["dedent"]),
                 "unicodedata": ([], ["normalize"]),
+                "difflib": ([], ["SequenceMatcher"]),
                 "typing": ([], ["cast"]),
                 "types": ([], ["SimpleNamespace"]),
             }
@@ -249,6 +250,9 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "difflib":
+                    expected["required_result_method"] = {"SequenceMatcher": "ratio()"}
+                    expected["required_use"] = "SequenceMatcher(None, positional str a, positional str b, autojunk=False).ratio()"
                 if name == "unicodedata":
                     expected["required_use"] = "normalize(literal 'NFC', positional str); Unicode 15.0.0 scalar strings"
                 if name == "textwrap":
@@ -266,6 +270,63 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        sm = "from difflib import SequenceMatcher as M\n"
+        pairs = [
+            ("", ""), ("é", ""), ("", "😎"), ("abc", "ABC"), ("xyz", "xxxyzxx"), ("中😺", "😺中"),
+            ("tide", "diet"), ("diet", "tide"), ("ab", "acab"), ("abbbba", "baaab"),
+            ("a ba\r\n", "ba\ra"), ("é", "e\u0301"), ("A😺B", "A😸B"), ("x\x00\U0010ffff", "y\x00\U0010ffff"),
+            ("x" + "r" * 203, "y" + "r" * 203), ("X" + "aba" * 80 + "Y", "Z" + "bab" * 80 + "Q"),
+            (" ab:ab: a", " a:ba: ab"), ("👩\u200d💻👩", "👩👩\u200d💻"),
+        ]
+        check("SequenceMatcher.ratio: Unicode scalar counts, tie order, empty and popular runs", positive,
+              sm + "def score(a: str, b: str) -> float:\n return M(None, a, b, autojunk=False).ratio()\n"
+              + "".join(f"print(score({a!r}, {b!r}))\n" for a, b in pairs), exact_floats=True)
+        check("SequenceMatcher.ratio: aliases, order, once-only evaluation and inactive branches", positive, r"""
+            import difflib as diff
+            from difflib import SequenceMatcher as Сравнить
+            from difflib import SequenceMatcher as Сравнить
+            def side(label: str) -> str:
+                print(label)
+                return label + "!"
+            q = diff.SequenceMatcher(None, side("L"), side("R"), autojunk=False).ratio()
+            print(q, False and (Сравнить(None, side("bad1"), side("bad2"), autojunk=False).ratio() > 0.0))
+            print(Сравнить(None, side("R"), side("L"), autojunk=False).ratio() == q)
+        """)
+        check("SequenceMatcher.ratio: left input fails before right input is evaluated", runtime_reject,
+              sm + 'def right() -> str:\n print("must not run")\n return "b"\n'
+              + 'print(M(None, str(1 // 0), right(), autojunk=False).ratio())',
+              5, token=b"zero", python_error=b"ZeroDivisionError")
+        check("SequenceMatcher.ratio: namespace does not capture an unrelated function", positive,
+              'import difflib as d\ndef SequenceMatcher(n: int) -> int:\n return n+1\n'
+              'print(SequenceMatcher(3), d.SequenceMatcher(None,"a","a",autojunk=False).ratio())')
+        for why, src, line in [
+            ("implicit option", 'M(None,"a","b").ratio()', 2),
+            ("enabled option", 'M(None,"a","b",autojunk=True).ratio()', 2),
+            ("int is not False", 'M(None,"a","b",autojunk=0).ratio()', 2),
+            ("variable False", 'x=False\nM(None,"a","b",autojunk=x).ratio()', 3),
+            ("positional option", 'M(None,"a","b",False).ratio()', 2),
+            ("unknown keyword", 'M(None,"a","b",autojunk=False,extra=1).ratio()', 2),
+            ("variable junk", 'x=False\nM(x,"a","b",autojunk=False).ratio()', 3),
+            ("filter", 'M(str,"a","b",autojunk=False).ratio()', 2),
+            ("int left", 'M(None,1,"",autojunk=False).ratio()', 2),
+            ("list right", 'M(None,"",[],autojunk=False).ratio()', 2),
+            ("keyword a/b", 'M(None,a="a",b="b",autojunk=False).ratio()', 2),
+            ("missing third argument", 'M(None,"a",autojunk=False).ratio()', 2),
+            ("starred constructor", 'M(None,*["a"],"b",autojunk=False).ratio()', 2),
+            ("expanded kwargs", 'M(None,"","",**{"autojunk": False}).ratio()', 2),
+            ("object stored", 'x=M(None,"a","b",autojunk=False)', 2),
+            ("bare method", 'x=M(None,"a","b",autojunk=False).ratio', 2),
+            ("ratio positional", 'M(None,"a","b",autojunk=False).ratio(1)', 2),
+            ("ratio keyword", 'M(None,"a","b",autojunk=False).ratio(x=1)', 2),
+            ("other method", 'M(None,"a","b",autojunk=False).quick_ratio()', 2),
+            ("another API", "import difflib as d\nd.get_close_matches('a',[])", 3),
+            ("star import", "from difflib import *", 2),
+            ("module as builtin", "import difflib as print", 2),
+            ("member as builtin", "from difflib import SequenceMatcher as str", 2),
+            ("lone surrogate", r'M(None,"a","\ud800",autojunk=False).ratio()', 2),
+        ]:
+            check("SequenceMatcher.ratio: atomic rejection: " + why, rejection, sm + src, line=line)
+
         # Exact byte-level goldens keep the target UCD stable when a newer
         # Python is used as the frontend. On 3.12 also compare to the oracle.
         nfc_cases = [

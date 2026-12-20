@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap и unicodedata. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata и difflib. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -76,6 +76,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [copy](https://docs.python.org/3.12/library/copy.html#copy.copy) | Только `copy.copy(xs)` для изменяемого списка целых `i128`. Получается отдельный список с теми же значениями в том же порядке. |
 | [textwrap](https://docs.python.org/3.12/library/textwrap.html#textwrap.dedent) | Только `dedent(строка)`: убирает общий отступ у строк многострочного текста. Пробел и табуляция считаются разными символами. |
 | [unicodedata](https://docs.python.org/3.12/library/unicodedata.html#unicodedata.normalize) | Только `normalize("NFC", строка)`: каноническая нормализация Unicode по базе 15.0.0. |
+| [difflib](https://docs.python.org/3.12/library/difflib.html#difflib.SequenceMatcher.ratio) | Только `SequenceMatcher(None, a, b, autojunk=False).ratio()` для двух строк. Результат: `float` от 0 до 1. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
 
 Пример: `from cmath import phase`, затем `angle = phase(3 + 4j)`. Готовая программа вычисляет угол через Rust `imag.atan2(real)`. Знак нулевой компоненты важен: `phase(complex(-1, 0.0))` даёт +π, а `phase(complex(-1, -0.0))` даёт −π. Если ненулевой угол настолько мал, что округляется до нуля, программа явно сообщает об ошибке диапазона (как CPython 3.12 на Linux/glibc); точный нулевой угол разрешён.
@@ -274,6 +275,22 @@ print(normalize("NFC", имя) == "Семён")  # True
 
 По [UAX № 15](https://www.unicode.org/reports/tr15/tr15-53.html) Rust-код выполняет каноническое разложение, устойчиво упорядочивает комбинируемые знаки и собирает допустимые пары, включая слоги хангыля. [Таблицы](native/nfc_data.rs) зафиксированы для UCD 15.0.0, как в CPython 3.12.16, и встраиваются в результат только при использовании адаптера. Версия Unicode у пользователя не меняет правила NFC в исполняемом файле. Таблицы содержат данные Unicode под [лицензией Unicode](native/UNICODE-LICENSE.txt); это уведомление включается и в сгенерированный Rust-код.
 
+Пример: замена местами двух строк может изменить оценку сходства.
+
+~~~python
+from difflib import SequenceMatcher as M
+
+def score(a: str, b: str) -> float:
+    return M(None, a, b, autojunk=False).ratio()
+
+print(score("tide", "diet"))  # 0.25
+print(score("diet", "tide"))  # 0.5
+~~~
+
+Как в [CPython 3.12.16](https://github.com/python/cpython/blob/v3.12.16/Lib/difflib.py), алгоритм находит самый длинный общий непрерывный фрагмент, затем так же сравнивает части слева и справа. При равной длине берётся самый ранний фрагмент в первой строке, затем во второй. Ответ равен `2 × число совпавших символов / (len(a) + len(b))`. Две пустые строки дают `1.0`, одна пустая и одна непустая — `0.0`. Считаются кодовые точки Unicode, а не байты или графемы: строки не нормализуются и регистр не меняется.
+
+Аргументы-строки могут быть переменными или вычисляться: сначала вычисляется `a`, затем `b`, каждый ровно раз. Нужны именно литерал `None`, явно написанное `autojunk=False` и немедленный вызов `.ratio()` без аргументов. Нельзя сохранить сам объект, передать функцию вместо `None`, включить автоматическое отбрасывание частых символов, сравнить списки/байты или использовать другие методы. При больших строках с множеством повторений работа может быть медленной; таблица всех пар символов не строится.
+
 Выполни `python3 py2rust.py --list-modules`, чтобы получить JSON с поддерживаемыми функциями, константами, базовыми классами, декораторами и допустимым типом для `isinstance`. Каждый модуль отмечен `partial`: присутствие имени в списке не означает полную совместимость. Пример с псевдонимами: [examples/adapters.py](examples/adapters.py).
 
 ### Границы и ошибки
@@ -289,6 +306,7 @@ print(normalize("NFC", имя) == "Семён")  # True
 python3 tests/smoke.py --extended --probes
 python3 tests/smoke_adapters.py
 python3 roadmap/check_inventory.py
+python3 tests/difflib_conformance.py  # независимый эталон: CPython 3.12.16
 ~~~
 
 Тесты сравнивают вывод CPython с выводом независимых Rust-программ, проверяют диагностику и то, что неудачное преобразование не затирает выход.
