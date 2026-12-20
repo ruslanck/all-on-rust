@@ -43,11 +43,11 @@ rustc --edition=2021 report.rs -o report.exe
 | Типы | int → проверяемый i128, float → f64, complex → пара конечных f64, bool, Unicode-строки. None как значение выражения и возвращаемый тип, не как тип переменной. |
 | Переменные | Простые и цепочные присваивания, аннотации переменных, += и другие расширенные присваивания в пределах допустимых операций. Тип переменной не меняется. |
 | Выражения | +, -, *, /, целочисленные //, %, ** с неотрицательной степенью; сравнения одинаковых типов, в том числе цепочки; not, and и or, условные выражения. and/or возвращают операнд, но все операнды должны быть одного типа. |
-| Управление | if/elif/else, while, for x in range(...) с 1–3 целыми аргументами, for по ограниченным repeat/islice, break, continue, pass. Циклы с else не поддерживаются. |
+| Управление | if/elif/else, while, for x in range(...) с 1–3 целыми аргументами, for по ограниченным repeat/islice, записям CSV и их полям, break, continue, pass. Циклы с else не поддерживаются. |
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep и json. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json и csv. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -79,6 +79,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [difflib](https://docs.python.org/3.12/library/difflib.html#difflib.SequenceMatcher.ratio) | Только `SequenceMatcher(None, a, b, autojunk=False).ratio()` для двух строк. Результат: `float` от 0 до 1. |
 | [pprint](https://docs.python.org/3.12/library/pprint.html#pprint.pformat) | `pformat(список)` или `pformat(список, width=ширина)`: строка с плоским списком целых i128. |
 | [stringprep](https://docs.python.org/3.12/library/stringprep.html#stringprep.in_table_a1) | `in_table_a1(символ)`: входит ли одна кодовая точка в таблицу A.1 версии Unicode 3.2.0. |
+| [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
 
@@ -341,6 +342,24 @@ print(dumps(False), dumps(None))          # false null
 
 Единственный необязательный аргумент — именованный `ensure_ascii` с литералом `True` или `False`. Словари, кортежи, вложенные и смешанные списки, списки строк и `bool`, `float`, `loads`/`load`/`dump`, `indent`, `separators` и другие параметры не реализованы. Это не полный модуль `json`. Эталон: [json.dumps в CPython 3.12](https://docs.python.org/3.12/library/json.html#json.dumps), побайтовые тесты зафиксированы на CPython 3.12.16.
 
+### Чтение CSV по строкам
+
+```python
+from csv import reader
+
+for row in reader(['имя,город', 'Тома,"Пекин, Китай"', '']):
+    if row:
+        print(row[0], row[-1], sep=': ')
+    else:
+        print('Пустая строка')
+```
+
+Ответ: `имя: город`, `Тома: Пекин, Китай`, `Пустая строка` на отдельных строках. В аргументе нужен список или кортеж, записанный прямо в вызове; его элементы могут быть любыми переводимыми выражениями типа `str`. Как в Python, все элементы вычисляются до входа в цикл, но записи CSV разбираются по одной. Если выйти через `break`, ошибка в следующей записи не возникает.
+
+Работает диалект `excel` по умолчанию: запятая разделяет поля, двойная кавычка открывает поле только в начале, две кавычки внутри дают одну. Текст в кавычках может продолжаться в следующем элементе списка. Граница элементов сама по себе **не добавляет** перенос строки; настоящие CR/LF внутри кавычек сохраняются. Пустая физическая строка даёт запись без полей, а `a,` даёт два поля. Сохранены нестрогие правила CPython и исходный лимит 131 072 символа на **одно поле**, не на запись.
+
+Для полученной записи доступны `len(row)`, проверка истинности, чтение поля по целому индексу (включая отрицательный), `==` и `!=` с другой записью, а также `for field in row:`. Можно запомнить запись в переменной, но нельзя менять её или печатать целиком: печатай отдельные поля. Сам `reader` нельзя сохранять; он поддержан только в заголовке `for`. Файлы, произвольные итераторы, параметры диалекта, `writer`, `DictReader`, настройка лимита и другие API здесь не реализованы. [Документация csv.reader](https://docs.python.org/3.12/library/csv.html#csv.reader); эталон поведения: [CPython 3.12.16](https://github.com/python/cpython/blob/v3.12.16/Modules/_csv.c).
+
 Выполни `python3 py2rust.py --list-modules`, чтобы получить JSON с поддерживаемыми функциями, константами, базовыми классами, декораторами и допустимым типом для `isinstance`. Каждый модуль отмечен `partial`: присутствие имени в списке не означает полную совместимость. Пример с псевдонимами: [examples/adapters.py](examples/adapters.py).
 
 ### Границы и ошибки
@@ -360,6 +379,7 @@ python3 tests/difflib_conformance.py  # независимый эталон: CPy
 python3 tests/pprint_conformance.py   # построчная и побайтовая сверка с CPython 3.12.16
 python3 tools/generate_stringprep_a1.py --check  # проверка зафиксированных диапазонов
 python3 tests/stringprep_a1_conformance.py       # все 1 112 064 скалярных значения, debug и -O
+python3 tests/csv_conformance.py                 # эталон CPython 3.12.16: запись, поля и ошибки чтения
 python3 tests/json_conformance.py                # все скалярные символы и строки в обоих режимах ensure_ascii
 ~~~
 

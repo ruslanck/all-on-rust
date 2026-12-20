@@ -69,6 +69,7 @@ class Type(Enum):
     STR = ("str", "String")
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
+    CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
     COUNT_PAIR = ("tuple[int, int]", "py_rt::CountPair")
     DECIMAL_TUPLE = ("DecimalTuple", "py_rt::DecimalTuple")
@@ -170,6 +171,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cmath": ModuleAdapter({}, {"phase": 1}),
     "collections": ModuleAdapter({}, {"Counter": 1}),
     "copy": ModuleAdapter({}, {"copy": 1}),
+    "csv": ModuleAdapter({}, {"reader": 1}),
     "dataclasses": ModuleAdapter({}, {}, decorators=("dataclass",)),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "difflib": ModuleAdapter({}, {"SequenceMatcher": 3}),
@@ -234,6 +236,8 @@ def capabilities() -> dict:
                 **({"required_result_method": {"Counter": "most_common(n)"},
                     "required_use": "Counter(inline int list/tuple).most_common(positional int n)"}
                    if name == "collections" else {}),
+                **({"required_use": "for row in reader(inline list/tuple of str); default excel dialect only"}
+                   if name == "csv" else {}),
                 **({"required_use": "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"}
                    if name == "json" else {}),
                 **({"required_use": "pformat(one positional flat list[int], optional keyword width of type int; default 80)"}
@@ -312,6 +316,7 @@ class Compiler:
         self.serial = 0
         self.needs_nfc = False
         self.needs_matcher = False
+        self.needs_csv = False
         self.needs_json = False
         self.needs_pprint = False
         self.needs_a1 = False
@@ -405,7 +410,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"copy", "difflib", "json", "numbers", "pprint", "stringprep", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -621,12 +626,12 @@ class Compiler:
         if isinstance(node, ast.Subscript):
             obj = self.expr(node.value, scope)
             key = node.slice
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW):
                 if isinstance(key, ast.Slice):
                     which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
-                kind = Type.COUNT_PAIR if obj.kind == Type.COUNT_PAIRS else Type.INT
+                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR}.get(obj.kind, Type.INT)
                 return Value(kind, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.DECIMAL_TUPLE:
                 # The record is heterogeneous. Choosing the field at translation
@@ -703,14 +708,16 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS):
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
             return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
 
-    def stringify(self, value: Value) -> str:
+    def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.CSV_ROW:
+            self.error(node, "a whole CSV row cannot be formatted in this subset; print its fields instead")
         if value.kind == Type.STR:
             return value.text
         if value.kind == Type.INT:
@@ -810,6 +817,8 @@ class Compiler:
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if left.kind != right.kind:
             self.error(node, "comparison operands must have the same type")
+        if left.kind == Type.CSV_ROW and not isinstance(op, (ast.Eq, ast.NotEq)):
+            self.error(node, "CSV rows support only == and != in this subset")
         if left.kind == Type.NONE and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "only == and != are supported on None")
         if left.kind == Type.COMPLEX and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -836,7 +845,7 @@ class Compiler:
             if isinstance(piece, ast.FormattedValue):
                 if piece.conversion not in (-1, ord("s")) or piece.format_spec is not None:
                     self.error(piece, "f-strings support interpolation without format specifiers")
-                parts.append(self.stringify(self.expr(piece.value, scope)))
+                parts.append(self.stringify(self.expr(piece.value, scope), piece.value))
             elif isinstance(piece, ast.Constant) and type(piece.value) is str:
                 parts.append(self.constant(piece).text)
             else:
@@ -867,7 +876,7 @@ class Compiler:
         for name, value in defaults.items():
             if name not in seen:
                 code.append(f"let py_{name} = {value};")
-        values = [self.stringify(Value(arg.kind, name)) for name, arg in zip(names, args)]
+        values = [self.stringify(Value(arg.kind, name), src) for name, arg, src in zip(names, args, node.args)]
         code.append(f"let py_values: &[String] = &[{', '.join(values)}];")
         code.append("py_rt::print(py_values, &py_sep, &py_end);")
         return Value(Type.NONE, "{ " + " ".join(code) + " }")
@@ -1125,7 +1134,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -1150,7 +1159,7 @@ class Compiler:
         if name == "bool":
             return Value(Type.BOOL, self.truth(arg))
         if name == "str":
-            return Value(Type.STR, self.stringify(arg))
+            return Value(Type.STR, self.stringify(arg, node.args[0]))
         self.error(node, f"unsupported function {name!r}")
         raise AssertionError("unreachable")
 
@@ -1243,6 +1252,8 @@ class Compiler:
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("csv", "reader"):
+            self.error(node, "csv.reader is supported only in a direct for loop header")
         if binding == ("json", "dumps"):
             return self.json_call(node, scope)
         if binding == ("pprint", "pformat"):
@@ -1394,6 +1405,13 @@ class Compiler:
             statements.append(f"{stream} = py_rt::islice_int({stream}, {limit}, {location});")
         return "{ " + " ".join(statements) + f" {stream} }}"
 
+    def csv_iterator(self, call: ast.Call, scope: Scope) -> str:
+        if (len(call.args) != 1 or call.keywords or not isinstance(call.args[0], (ast.List, ast.Tuple))):
+            self.error(call, "csv.reader requires one positional inline list/tuple of str, using the default excel dialect")
+        lines = [self.require(self.expr(item, scope), Type.STR, item) for item in call.args[0].elts]
+        self.needs_csv = True
+        return f"py_csv::Reader::new(vec![{', '.join(lines)}], {self.location(call)})"
+
     def for_loop(self, node: ast.For, scope: Scope) -> list[str]:
         if node.orelse:
             self.error(node, "for/else is not supported")
@@ -1401,7 +1419,15 @@ class Compiler:
             self.error(node.target, "loop target must be a simple variable name")
         call = node.iter
         binding = self.module_member(call.func) if isinstance(call, ast.Call) else None
-        if binding and binding[0] == "itertools":
+        kind = Type.INT
+        if binding == ("csv", "reader"):
+            iterator = self.csv_iterator(call, scope)
+            kind = Type.CSV_ROW
+        elif (isinstance(call, ast.Name) and call.id in scope.variables
+              and scope.variables[call.id].kind == Type.CSV_ROW):
+            iterator = f"({self.read_variable(call, scope).text}).cells()"
+            kind = Type.STR
+        elif binding and binding[0] == "itertools":
             iterator = self.itertools_iterator(call, binding[1], scope)
         elif (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
               and call.func.id == "range" and not call.keywords and 1 <= len(call.args) <= 3):
@@ -1413,8 +1439,8 @@ class Compiler:
             iterator = f"py_rt::range({', '.join(args)}, {self.location(call)})"
         else:
             self.error(call, "for loops require range() with one to three positional integers "
-                             "or a supported itertools.repeat/islice call")
-        variable = scope.bind(node.target, Type.INT)
+                             "or a supported itertools.repeat/islice call, csv.reader call or named CSV row")
+        variable = scope.bind(node.target, kind)
         item = self.ident("item")
         scope.loop_depth += 1
         body = self.block(node.body, scope)
@@ -1553,6 +1579,10 @@ class Compiler:
             a1_runtime = ["mod py_stringprep {", (native / "stringprep_a1.rs").read_text(encoding="utf-8").rstrip(),
                           "mod data {", (native / "stringprep_a1_data.rs").read_text(encoding="utf-8").rstrip(),
                           "}", "}"]
+        csv_runtime: list[str] = []
+        if self.needs_csv:
+            src = Path(__file__).with_name("native") / "csv_reader.rs"
+            csv_runtime = ["mod py_csv {", src.read_text(encoding="utf-8").rstrip(), "}"]
         json_runtime: list[str] = []
         if self.needs_json:
             src = Path(__file__).with_name("native") / "json.rs"
@@ -1591,6 +1621,7 @@ class Compiler:
                 *nfc_runtime,
                 *matcher_runtime,
                 *pprint_runtime,
+                *csv_runtime,
                 *json_runtime,
                 *a1_runtime,
                 "",

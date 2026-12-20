@@ -196,6 +196,7 @@ def main():
                 "functools": ([], ["reduce"]),
                 "heapq": ([], ["heappush", "heappop"]),
                 "itertools": ([], ["repeat", "islice"]),
+                "csv": ([], ["reader"]),
                 "json": ([], ["dumps"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
                 "numbers": ([], []),
@@ -253,6 +254,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "csv":
+                    expected["required_use"] = "for row in reader(inline list/tuple of str); default excel dialect only"
                 if name == "json":
                     expected["required_use"] = "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"
                 if name == "stringprep":
@@ -279,6 +282,122 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        # Default-excel reader, direct for header only.
+        csv_import = "from csv import reader as read\n"
+        check("csv: common records, blanks, trailing fields, CRLF and non-BMP", positive, csv_import + r"""
+for row in read(['city,count,', '"Мир, 雪",23,🌙\r\n', '', '\r\n', ',,']):
+    print(len(row), bool(row))
+    for field in row:
+        print(len(field), field)
+""")
+        check("csv: inline tuple, quoting across physical items, non-strict EOF", positive, r"""
+            import csv as sheet
+            for row in sheet.reader(('"ab', 'cd",x\r\n', '"a\r\n', 'b"extra,"half', '')):
+                for field in row:
+                    print(len(field), field)
+        """)
+        check("csv: empty outer tuple vs blank lines and empty quoted/unquoted fields", positive,
+              csv_import + r"""
+for row in read(()): print("unexpected")
+for row in read(('', '\n', '""', ',')):
+    print(len(row), bool(row))
+    for field in row: print(len(field))
+""", golden312=b'0 False\n0 False\n1 True\n0\n2 True\n0\n0\n')
+        check("csv: dynamic source strings evaluated before first next, later malformed row not read",
+              positive, r"""
+            from csv import reader
+            def line(s: str) -> str:
+                print("build:", len(s))
+                return s
+            for row in reader([line("a,b"), line("bad\nline"), line("end")]):
+                print(row[0], row[-1])
+                break
+        """, golden312=b'build: 3\nbuild: 8\nbuild: 3\na b\n')
+        check("csv: escapes are literal unless doubled quotes, preserve NUL and whitespace", positive,
+              csv_import + r'''
+for row in read(['a\\, b,\tq,\\x,"a""b",\x00', ' "b",a"c","q" post', '\u2028,\ufeff,\u0301']):
+    for field in row: print(len(field), field)
+''')
+        check("csv: row alias survives another record, replay and read-only equality", positive, csv_import + """
+for row in read(['a,b']):
+    old = row
+for row in read(['a,b','x,y','']):
+    if not row:
+        continue
+    print(old == row, old != row, row[-2], old[1])
+    for cell in row:
+        if cell == "a": continue
+        print(cell)
+    for cell in row: print(cell, end="|")
+    print("")
+print(old[0])
+""")
+        check("csv: nested readers and early function return before bad line", positive, r"""
+            from csv import reader as rows
+            def answer(a: str) -> str:
+                for outer in rows((a, 'invalid\nrecord')):
+                    for inner in rows([outer[-1]]):
+                        return inner[1]
+                return "missing"
+            print(answer('first,"second,third"'))
+        """, golden312=b'third\n')
+        check("csv: dynamic index evaluated once, list length truth, no reparsing earlier row", positive, """
+            import csv
+            def idx(n: int) -> int:
+                print("index")
+                return n
+            for row in csv.reader(["a,b,c"]):
+                print(row[idx(-1)], row[idx(1)], row[idx(0)])
+        """, golden312=b'index\nindex\nindex\nc b a\n')
+        check("csv: input list eagerly evaluates an error even if loop would break", runtime_reject,
+              csv_import + "def value(i:int) -> str:\n return str(1//i)\nfor row in read(['x',value(0)]): break",
+              3, token=b"integer division by zero", python_error=b"ZeroDivisionError")
+        check("csv: newline in unquoted field reports the reader call location", runtime_reject,
+              csv_import + r"for row in read(['a,b\r\nc,d']): print(row[0])", 2,
+              token=b"_csv.Error: new-line character seen in unquoted field", python_error=b"_csv.Error:")
+        check("csv: Unicode codepoint field limit (not UTF-8 bytes)", positive,
+              csv_import + "s = '🦆'\nfor _ in range(17): s = s+s\nfor row in read([s+',ok']): print(len(row[0]),row[-1])",
+              golden312=b'131072 ok\n')
+        check("csv: over field limit after different physical input", runtime_reject,
+              csv_import + "s = '🦆'\nfor _ in range(17): s=s+s\nfor row in read(['\"'+s,'x\"']): pass",
+              4, token=b"_csv.Error: field larger than field limit (131072)", python_error=b"field larger than")
+        for idx, token in [(-2, b"IndexError: list index out of range"), (1, b"IndexError: list index out of range"),
+                           (2**127-1, b"IndexError: cannot fit 'int' into an index-sized integer")]:
+            check(f"csv: signed invalid index {idx}", runtime_reject,
+                  csv_import + f"for row in read(['x']): print(row[{idx}])", 2, token=token, python_error=token)
+        for label, src, line in [
+            ("no args", "for row in read(): pass", 2),
+            ("stored reader", "obj=read(['abc'])", 2),
+            ("dynamic iterable", "data=[2]\nfor row in read(data): pass", 3),
+            ("bare string", "for row in read('abc'): pass", 2),
+            ("generator", "for row in read(str(i) for i in range(3)): pass", 2),
+            ("mixed", "for row in read(['x',2]): pass", 2),
+            ("bytes", "for row in read([b'x']): pass", 2),
+            ("star items", "for row in read([*['abc']]): pass", 2),
+            ("star args", "for row in read(*(['abc'],)): pass", 2),
+            ("explicit dialect", "for row in read(['1'], 'excel'): pass", 2),
+            ("keyword dialect", "for row in read(['1'], dialect='excel'): pass", 2),
+            ("keyword lines", "for row in read(iterable=['1']): pass", 2),
+            ("strict mode", "for row in read(['1'], strict=True): pass", 2),
+            ("delimiter", "for row in read(['1'], delimiter=';'): pass", 2),
+            ("single-pass iterator attribute", "print(read(['x']).line_num)", 2),
+            ("unpacking target", "for a,b in read(['1,2']): pass", 2),
+            ("slice", "for row in read(['a,b']): print(row[:])", 2),
+            ("row ordered comparison", "for row in read(['a']): print(row<row)", 2),
+            ("row modification", "for row in read(['a']): row[0]='b'", 2),
+            ("row list method", "for row in read(['a']): row.append('b')", 2),
+            ("row str", "for row in read(['q']): print(str(row))", 2),
+            ("row print", "for row in read(['q']): print(row)", 2),
+            ("row fstring", """for row in read(['q']): print(f'{row}')""", 2),
+            ("standalone reader name", "fn=read", 2),
+            ("builtin alias", "from csv import reader as int", 2),
+            ("special alias", "import csv as __builtins__", 2),
+            ("writer", "from csv import writer", 2),
+            ("DictReader", "import csv\nfor row in csv.DictReader(['x']): pass", 3),
+            ("surrogate input", r"for row in read(['\ud800']): pass", 2),
+        ]:
+            check("csv: atomic rejection " + label, rejection, csv_import + src, line=line)
+
         dump = "from json import dumps as d\n"
         check("json: null/bools/integers including both i128 endpoints", positive,
               dump+'print(d(None), d(True), d(False), d(0), d(-7))\n'
