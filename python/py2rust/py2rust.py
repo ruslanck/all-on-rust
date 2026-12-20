@@ -195,6 +195,7 @@ MODULES: dict[str, ModuleAdapter] = {
             "abs": 1, "truth": 1, "index": 1, "concat": 2, "contains": 2,
         },
     ),
+    "pprint": ModuleAdapter({}, {"pformat": 1}),
     "statistics": ModuleAdapter({}, {"median": 1}),
     "string": ModuleAdapter(
         {name: Value(Type.STR, f"String::from({rust_string(text)})")
@@ -231,6 +232,8 @@ def capabilities() -> dict:
                 **({"required_result_method": {"Counter": "most_common(n)"},
                     "required_use": "Counter(inline int list/tuple).most_common(positional int n)"}
                    if name == "collections" else {}),
+                **({"required_use": "pformat(one positional flat list[int], optional keyword width of type int; default 80)"}
+                   if name == "pprint" else {}),
                 **({"required_use": "copy(one positional list[int]); fresh outer storage, exact i128 elements"}
                    if name == "copy" else {}),
                 **({"required_result_method": {"SequenceMatcher": "ratio()"},
@@ -303,6 +306,7 @@ class Compiler:
         self.serial = 0
         self.needs_nfc = False
         self.needs_matcher = False
+        self.needs_pprint = False
         self.functions: dict[str, Function] = {}
         # (module, None) binds the module; (module, member) binds one symbol.
         self.imports: dict[str, tuple[str, str | None]] = {}
@@ -393,7 +397,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"copy", "difflib", "numbers", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"copy", "difflib", "numbers", "pprint", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1161,6 +1165,21 @@ class Compiler:
         # all native side effects and runtime errors, including those for False.
         return Value(Type.BOOL, f"{{ let _ = {value.text}; {result} }}")
 
+    def pprint_call(self, node: ast.Call, scope: Scope) -> Value:
+        if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
+            self.error(node, "pprint.pformat requires one positional list[int] argument")
+        if len(node.keywords) > 1 or any(k.arg != "width" for k in node.keywords):
+            self.error(node, "pprint.pformat accepts only the optional keyword width")
+        value = self.require(self.expr(node.args[0], scope), Type.INT_LIST, node.args[0])
+        width = "80_i128"
+        if node.keywords:
+            arg = node.keywords[0].value
+            width = self.require(self.expr(arg, scope), Type.INT, arg)
+        # The list operand captures its shared handle, not a snapshot. Rust
+        # evaluates width second, before the callee reads the list's contents.
+        self.needs_pprint = True
+        return Value(Type.STR, f"py_pretty::pformat({value}, {width}, {self.location(node)})")
+
     def sequence_ratio(self, ctor: ast.Call, method: ast.Attribute, node: ast.Call, scope: Scope) -> Value:
         if method.attr != "ratio":
             self.error(method, "difflib.SequenceMatcher supports only the immediate .ratio() method")
@@ -1187,6 +1206,8 @@ class Compiler:
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("pprint", "pformat"):
+            return self.pprint_call(node, scope)
         if binding == ("difflib", "SequenceMatcher"):
             self.error(node, "difflib.SequenceMatcher must be used with an immediate .ratio() call")
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
@@ -1487,6 +1508,10 @@ class Compiler:
         main_body = self.block(main_nodes, scope)
         # Keep file paths private and the result reproducible across directories.
         source_literal = rust_string(self.source_path.name.encode("utf-8", "backslashreplace").decode())
+        pprint_runtime: list[str] = []
+        if self.needs_pprint:
+            src = Path(__file__).with_name("native") / "pprint.rs"
+            pprint_runtime = ["mod py_pretty {", src.read_text(encoding="utf-8").rstrip(), "}"]
         matcher_runtime: list[str] = []
         if self.needs_matcher:
             src = Path(__file__).with_name("native") / "sequence_matcher.rs"
@@ -1516,6 +1541,7 @@ class Compiler:
                 runtime.rstrip(),
                 *nfc_runtime,
                 *matcher_runtime,
+                *pprint_runtime,
                 "",
             ]
         )

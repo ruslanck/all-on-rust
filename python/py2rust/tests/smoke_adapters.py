@@ -211,6 +211,7 @@ def main():
                 "textwrap": ([], ["dedent"]),
                 "unicodedata": ([], ["normalize"]),
                 "difflib": ([], ["SequenceMatcher"]),
+                "pprint": ([], ["pformat"]),
                 "typing": ([], ["cast"]),
                 "types": ([], ["SimpleNamespace"]),
             }
@@ -250,6 +251,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "pprint":
+                    expected["required_use"] = "pformat(one positional flat list[int], optional keyword width of type int; default 80)"
                 if name == "difflib":
                     expected["required_result_method"] = {"SequenceMatcher": "ratio()"}
                     expected["required_use"] = "SequenceMatcher(None, positional str a, positional str b, autojunk=False).ratio()"
@@ -270,6 +273,65 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        pp = "from pprint import pformat as fmt\n"
+        check("pformat: brackets, negative width, exact fit, singleton and empty goldens", positive,
+              pp + "for w in range(-1, 0):\n print(fmt([],width=w))\n print(fmt([-12],width=w))\n"
+              + "print(fmt([-12,3],width=8))\nprint(fmt([-12,3],width=7))\nprint(fmt([1,2],width=1))",
+              golden312=b"[]\n[-12]\n[-12, 3]\n[-12,\n 3]\n[1,\n 2]\n")
+        digits26 = ",".join("0" for _ in range(26))
+        # repr length 3*n for zeros: 78. Turn two zeros into 10s -> 80,
+        # three -> 81. Use aliases and compare the actual string as a string.
+        check("pformat: default width 80 and one past the closing bracket", positive,
+              "import pprint as м\nfrom pprint import pformat as п\nfrom pprint import pformat as п\n"
+              + f"a=[{digits26.replace('0','10',2)}]\nb=[{digits26.replace('0','10',3)}]\n"
+              + 'print(м.pformat(a) == str(a), п(b) == str(b), len(п(b)) - len(str(b)))',
+              golden312=b"True False 25\n")
+        check("pformat: width expression mutates same heap, arguments once, in order", positive,
+              pp + "from heapq import heappop as pop\nimport copy\n"
+              + "def logged(x: int) -> int:\n print(x)\n return x\n"
+              + "h=[1,2,3]\nother=h\nprint(fmt(h,width=pop(other)))\nprint(h)\n"
+              + "print(fmt(copy.copy(h),width=pop(h)))\nprint(h)\n"
+              + "print(fmt([logged(-2), logged(5)],width=logged(3)))\n"
+              + 'print(False and (fmt([logged(77)],width=0) == ""))',
+              golden312=b"[2,\n 3]\n[2, 3]\n[2,\n 3]\n[3]\n-2\n5\n3\n[-2,\n 5]\nFalse\n")
+        lo, hi = -(1 << 127), (1 << 127) - 1
+        check("pformat: i128 width bounds, signs, dynamic width, string operators", positive,
+              pp + f'xs=[{lo},0,{hi}]\nwide={hi}\nsmall={lo}\n'
+              + 'print(fmt(xs,width=wide))\nprint("!" + fmt(xs,width=small) + "!")\n'
+              + 'print(fmt([1, -3], width=len("python")))\nprint(xs)')
+        check("pformat: unrelated function with same member name remains callable", positive,
+              "import pprint as lib\ndef pformat(x: int) -> int:\n return x+1\n"
+              'print(pformat(8), lib.pformat([3,5], width=6))')
+        for label, src, line, msg in [
+            ("zero rejected even for empty list", "print(fmt([],width=0))", 2, b"ValueError: width must be != 0"),
+            ("dynamic zero", "x=-2\nprint(fmt([5,2],width=x+2))", 3, b"ValueError: width must be != 0"),
+            ("bad list evaluated before zero width", "print(fmt([1//0],width=0))", 2, b"ZeroDivisionError"),
+            ("width error before rendering", "print(fmt([1,2],width=2//0))", 2, b"ZeroDivisionError"),
+        ]:
+            check("pformat: runtime " + label, runtime_reject, pp+src, line,
+                  token=b"integer division by zero" if msg == b"ZeroDivisionError" else msg, python_error=msg)
+        for label, src, line in [
+            ("missing list", "fmt()", 2), ("two positional args", "fmt([1],2)", 2),
+            ("object keyword", "fmt(object=[1])", 2), ("starred list", "fmt(*[[1,2]])", 2),
+            ("expanded kwargs", "fmt([1],**{'width':1})", 2), ("unknown option", "fmt([],foo=2)", 2),
+            ("repeat option", "fmt([],width=1,width=2)", 2),
+            ("indent", "fmt([2],indent=1)", 2), ("depth", "fmt([],depth=None)", 2),
+            ("compact", "fmt([],compact=False)", 2), ("sort_dicts", "fmt([],sort_dicts=True)", 2),
+            ("underscore_numbers", "fmt([],underscore_numbers=False)", 2),
+            ("string width", "fmt([],width='3')", 2), ("float width", "fmt([],width=2.5)", 2),
+            ("bool width", "fmt([],width=True)", 2), ("big width", f"fmt([],width={hi+1})", 2),
+            ("tuple", "fmt((1,2))", 2), ("mapping", "fmt({1:2})", 2), ("none", "fmt(None)", 2),
+            ("bare int", "fmt(1)", 2), ("nested list", "fmt([[1,2]])", 2),
+            ("bool item", "fmt([1,True])", 2), ("float item", "fmt([1,2.0])", 2),
+            ("large item", f"fmt([{lo-1}])", 2), ("generator", "fmt(i for i in [1,2])", 2),
+            ("PrettyPrinter", "from pprint import PrettyPrinter", 2),
+            ("pprint routine", "import pprint as p\np.pprint([1])", 3),
+            ("module shadows a builtin", "import pprint as list", 2),
+            ("from alias shadows a builtin", "from pprint import pformat as str", 2),
+            ("as a value", "g=fmt", 2),
+        ]:
+            check("pformat: atomic rejection " + label, rejection, pp+src, line=line)
+
         sm = "from difflib import SequenceMatcher as M\n"
         pairs = [
             ("", ""), ("é", ""), ("", "😎"), ("abc", "ABC"), ("xyz", "xxxyzxx"), ("中😺", "😺中"),
