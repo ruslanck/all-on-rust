@@ -203,6 +203,7 @@ def main():
                     "ascii_letters", "ascii_lowercase", "ascii_uppercase", "digits",
                     "hexdigits", "octdigits", "printable", "punctuation", "whitespace",
                 ], []),
+                "typing": ([], ["cast"]),
             }
             assert set(report["modules"]) == set(manifest)
             for name, (constants, functions) in manifest.items():
@@ -233,6 +234,10 @@ def main():
                     )
                 if name == "itertools":
                     expected["required_use"] = "for loop header (possibly inside islice)"
+                if name == "typing":
+                    expected["required_use"] = (
+                        "cast(bare int/float/bool/str, value); preserves the actual value and its type"
+                    )
                 assert actual == expected, (name, actual)
             output = folder / "must-not-exist.rs"
             bad = run([sys.executable, converter, "--list-modules", source, "-o", output], folder)
@@ -240,6 +245,91 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("typing.cast and its import aliases preserve actual scalar types", positive, """
+            import typing
+            import typing as t
+            from typing import cast
+            from typing import cast as keep
+            from typing import cast as _keep
+            def preserve(v: int) -> int:
+                return _keep(str, v)
+            print(typing.cast(int, "7") + "0", t.cast(str, 12) + 1)
+            print(cast(bool, 0.125) + 0.5, keep(float, True), preserve(-5))
+            print(keep(int, None), keep(int, complex(1, -2)))
+            print(keep(float, -170141183460469231731687303715884105728))
+            print(f"{keep(int, 'чай')}", keep(bool, -0.0))
+        """)
+        check("typing.cast aliases an existing mutable list; mutation and rebinding differ", positive, """
+            from typing import cast
+            from heapq import heappush, heappop
+            h = [2, 5]
+            alias = cast(str, cast(bool, h))
+            print(cast(int, h), heappush(alias, 1), cast(str, h))
+            print(heappop(alias), h, cast(float, alias)[-1])
+            h = [91]
+            heappush(alias, 0)
+            print(alias, h)
+        """)
+        check("typing.cast evaluates a nested value once and only on a live branch", positive, """
+            from typing import cast as c
+            def mark(n: int) -> int:
+                print("visit", n)
+                return n
+            def observe(n: int) -> None:
+                print("observe", n)
+            print(c(str, mark(1)), c(float, c(bool, mark(2))))
+            print(False and c(int, bool(mark(3))), True or c(str, bool(mark(4))))
+            print(c(float, mark(5)) if True else c(str, mark(6)))
+            print(c(int, observe(7)))
+        """, to_stdout=True)
+        check("typing.cast preserves record and adapter result operations", positive, """
+            from typing import cast
+            from dataclasses import dataclass
+            from decimal import Decimal
+            from collections import Counter
+            @dataclass
+            class Point:
+                x: int
+            print(cast(float, Point(5)).x, cast(int, Point(5)) == Point(5))
+            print(cast(str, Counter([1, 2, 1]).most_common(1))[0][1])
+            print(cast(bool, Decimal("-2.500").as_tuple()).digits)
+        """)
+        check("typing.cast nesting remains neutral", positive,
+              "from typing import cast as c\nprint(" + "c(str," * 170 + "7" + ")" * 170 + " + 1)")
+        cast_import = "from typing import cast\n"
+        for expr, token, cls in (
+                ("cast(str, cast(bool, 1 // 0))", b"division by zero", b"ZeroDivisionError"),
+                ("cast(str, [10])[2]", b"IndexError", b"IndexError"),
+                ("cast(float, cast(int, [])[0])", b"IndexError", b"IndexError")):
+            check(f"typing.cast preserves native error and original source for {expr}",
+                  runtime_reject, cast_import + "print(\n    " + expr + ")", 3, token, cls)
+        for arg in ("'int'", "complex", "list", "tuple", "list[int]", "object", "None", "42",
+                    "missing", "1 // 0", "int(3)", "str if True else int", "t.Any"):
+            check(f"typing.cast omits no evaluated type expression: {arg}", rejection,
+                  "import typing as t\nprint(t.cast(" + arg + ", 5))", token="first argument")
+        for bad in ("cast()", "cast(int)", "cast(int, 1, 2)", "cast(int, val=2)",
+                    "cast(typ=int, val=2)", "cast(*[1, 2])", "cast(int, **{})", "cast"):
+            check(f"typing.cast rejects unsupported direct use: {bad}", rejection,
+                  cast_import + "print(" + bad + ")")
+        check("typing.cast does not execute its rejected type expression", rejection,
+              cast_import + "print(cast(open('marker', 'w'), 2))", token="first argument", marker="marker")
+        for code, line in (
+                ("from typing import Any", 1),
+                ("import typing as t\nprint(t.get_origin(int))", 2),
+                ("from typing import cast as int", 1),
+                ("from typing import cast as __annotations__\nx: int = 0", 1),
+                ("import typing as __name__", 1),
+                ("from typing import cast as complex", 1),
+                (cast_import + "str = 1\nprint(cast(str, 1))", 2),
+                (cast_import + "def f(float: int) -> int: return cast(float, 1)", 2),
+                (cast_import + "def f() -> int:\n    x = cast(int, 3)\n    int = 0\n    return x", 4),
+                (cast_import + "for bool in range(1):\n    print(cast(bool, 2))", 2),
+                (cast_import + "def f() -> int: return cast(bool, 'bad')", 2),
+                (cast_import + "x: int = cast(int, 'bad')", 2),
+                (cast_import + "cast = 1", 2)):
+            check(f"typing.cast rejects unsupported APIs, shadowing or type mismatch: {code.strip()}",
+                  rejection, code, line=line)
+
         check("dataclass import aliases, ordered representation, inference and class identity", positive, """
             import dataclasses as dc
             from dataclasses import dataclass as record

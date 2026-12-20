@@ -185,6 +185,7 @@ MODULES: dict[str, ModuleAdapter] = {
          for name, text in STRING_CONSTANTS.items()},
         {},
     ),
+    "typing": ModuleAdapter({}, {"cast": 2}),
 }
 
 
@@ -214,6 +215,8 @@ def capabilities() -> dict:
                    if name == "functools" else {}),
                 **({"required_use": "for loop header (possibly inside islice)"}
                    if name == "itertools" else {}),
+                **({"required_use": "cast(bare int/float/bool/str, value); preserves the actual value and its type"}
+                   if name == "typing" else {}),
             }
             for name, adapter in MODULES.items()
         },
@@ -343,6 +346,11 @@ class Compiler:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
             name = alias.asname or alias.name
+            if binding[0] == "typing" and (
+                    name in vars(builtins) or (name.startswith("__") and name.endswith("__"))):
+                # For example, binding __annotations__ would change the behavior
+                # of a later annotated assignment even if cast itself is erased.
+                self.error(alias, "typing imports cannot shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses"}:
                 allowed_name = self.public_record_name if binding[0] == "dataclasses" else self.public_ascii_name
                 if not allowed_name(name) or name in vars(builtins):
@@ -939,6 +947,14 @@ class Compiler:
         if len(node.args) != count:
             suffix = "" if count == 1 else "s"
             self.error(node, f"{module}.{member} expects {count} positional argument{suffix}")
+        if (module, member) == ("typing", "cast"):
+            hint, value = node.args
+            # Only erase a lookup guaranteed to be side-effect-free: the compiler
+            # reserves these four builtins in both local and module bindings.
+            if not isinstance(hint, ast.Name) or hint.id not in {"int", "float", "bool", "str"}:
+                self.error(hint, "typing.cast requires bare int, float, bool or str as its first argument")
+            # No conversion, runtime type check, copy or duplicate evaluation.
+            return self.expr(value, scope)
         if module == "functools":
             return self.reduce_call(node, scope)
         if module == "bisect":
