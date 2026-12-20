@@ -9,6 +9,7 @@ if __name__ == "__main__" and not getattr(sys.flags, "safe_path", sys.flags.isol
 
 import argparse
 import ast
+import builtins
 from dataclasses import dataclass
 from enum import Enum
 import json
@@ -134,6 +135,7 @@ class ModuleAdapter:
 
     constants: dict[str, Value]
     functions: dict[str, int]
+    class_bases: tuple[str, ...] = ()
 
 
 MODULES: dict[str, ModuleAdapter] = {
@@ -141,6 +143,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cmath": ModuleAdapter({}, {"phase": 1}),
     "collections": ModuleAdapter({}, {"Counter": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
+    "enum": ModuleAdapter({}, {}, ("IntEnum",)),
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
     "functools": ModuleAdapter({}, {"reduce": 3}),
     "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
@@ -179,6 +182,9 @@ def capabilities() -> dict:
                 "status": "partial",
                 "constants": sorted(adapter.constants),
                 "functions": sorted(adapter.functions),
+                **({"class_bases": list(adapter.class_bases),
+                    "required_use": "top-level IntEnum with signed integer literal members; Class.MEMBER.name or .value"}
+                   if adapter.class_bases else {}),
                 **({"required_result_attribute": {"Fraction": list(FRACTION_FIELDS)}}
                    if name == "fractions" else {}),
                 **({"required_result_method": {"Counter": "most_common(n)"},
@@ -244,6 +250,8 @@ class Compiler:
         self.functions: dict[str, Function] = {}
         # (module, None) binds the module; (module, member) binds one symbol.
         self.imports: dict[str, tuple[str, str | None]] = {}
+        self.enums: dict[str, dict[str, str]] = {}
+        self.enum_constants: list[str] = []
         self.main_stores_complex = False
 
     @staticmethod
@@ -271,7 +279,7 @@ class Compiler:
         return f"py_{tag}_{self.serial}" + (f"_{tail}" if tail else "")
 
     def declared(self, name: str) -> bool:
-        return name in self.functions or name in self.imports
+        return name in self.functions or name in self.imports or name in self.enums
 
     def check_bindable(self, node: ast.AST, name: str) -> None:
         if self.declared(name) or name in INTRINSICS or name == "__debug__":
@@ -308,19 +316,68 @@ class Compiler:
             module = "." * node.level + (node.module or "")
             adapter = self.validate_module(node, module)
             for alias in node.names:
-                if alias.name not in adapter.constants and alias.name not in adapter.functions:
+                if (alias.name not in adapter.constants and alias.name not in adapter.functions
+                        and alias.name not in adapter.class_bases):
                     self.error(alias, f"unsupported {module} member {alias.name!r}")
                 bindings.append((alias, (module, alias.name)))
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
             name = alias.asname or alias.name
+            if binding[0] == "enum" and (not self.public_enum_name(name) or name in vars(builtins)):
+                self.error(alias, "enum imports need a public ASCII name that does not shadow a builtin")
             if self.imports.get(name) == binding:
                 continue
             # This one import is the same operation as the reserved builtin.
             if not (name == "abs" and binding == ("operator", "abs") and not self.declared(name)):
                 self.check_bindable(alias, name)
             self.imports[name] = binding
+
+    @staticmethod
+    def public_enum_name(name: str) -> bool:
+        return re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) is not None
+
+    def register_enum(self, node: ast.ClassDef) -> None:
+        if (len(node.bases) != 1
+                or self.module_member(node.bases[0]) != ("enum", "IntEnum")
+                or node.decorator_list or node.keywords or getattr(node, "type_params", [])):
+            self.error(node, "only an undecorated top-level class with the single imported IntEnum base is supported")
+        self.check_bindable(node, node.name)
+        if not self.public_enum_name(node.name) or node.name in vars(builtins):
+            self.error(node, "IntEnum needs a public ASCII class name that does not shadow a builtin")
+        members: dict[str, str] = {}
+        canonical: dict[int, str] = {}
+        for stmt in self.strip_docstring(node.body):
+            if (not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1
+                    or not isinstance(stmt.targets[0], ast.Name)):
+                self.error(stmt, "IntEnum body requires one simple member assignment per statement")
+            target = stmt.targets[0]
+            name = target.id
+            if not self.public_enum_name(name) or name in {"mro", "name", "value"}:
+                self.error(target, f"unsupported or reserved IntEnum member name {name!r}")
+            if name in members:
+                self.error(target, f"duplicate IntEnum member name {name!r}")
+            literal = stmt.value
+            sign = 1
+            if isinstance(literal, ast.UnaryOp) and isinstance(literal.op, (ast.UAdd, ast.USub)):
+                sign = -1 if isinstance(literal.op, ast.USub) else 1
+                literal = literal.operand
+            if not isinstance(literal, ast.Constant) or type(literal.value) is not int:
+                self.error(stmt.value, "IntEnum member requires an integer literal, optionally signed")
+            value = sign * literal.value
+            if not INT_MIN <= value <= INT_MAX:
+                self.error(stmt.value, "IntEnum member is outside the signed 128-bit range")
+            if value not in canonical:
+                symbol = self.ident("member", name).upper()
+                canonical[value] = symbol
+                self.enum_constants.append(
+                    f"const {symbol}: py_rt::IntEnumMember = py_rt::IntEnumMember "
+                    f"{{ name: {rust_string(name)}, value: {value}_i128 }};"
+                )
+            members[name] = canonical[value]
+        if not members:
+            self.error(node, "IntEnum requires at least one integer literal member")
+        self.enums[node.name] = members
 
     def register_function(self, node: ast.FunctionDef) -> None:
         self.check_bindable(node, node.name)
@@ -393,6 +450,20 @@ class Compiler:
         if isinstance(node, ast.List):
             items = [self.require(self.expr(e, scope), Type.INT, e) for e in node.elts]
             return Value(Type.INT_LIST, f"py_rt::IntList::new(vec![{', '.join(items)}])")
+        if isinstance(node, ast.Attribute):
+            member = node.value
+            if (isinstance(member, ast.Attribute) and isinstance(member.value, ast.Name)
+                    and member.value.id in self.enums):
+                symbol = self.enums[member.value.id].get(member.attr)
+                if symbol is None:
+                    self.error(member, f"unknown IntEnum member {member.attr!r}")
+                if node.attr == "name":
+                    return Value(Type.STR, f"{symbol}.name.to_owned()")
+                if node.attr == "value":
+                    return Value(Type.INT, f"{symbol}.value")
+                self.error(node, "IntEnum members expose only .name and .value in this subset")
+            if isinstance(member, ast.Name) and member.id in self.enums:
+                self.error(node, "IntEnum member needs an immediate .name or .value")
         if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
                 and self.module_member(node.value.func) == ("fractions", "Fraction")):
             return self.fraction_attribute(node, scope)
@@ -404,6 +475,8 @@ class Compiler:
                 return adapter.constants[member]
             if member in adapter.functions:
                 self.error(node, f"{module}.{member} is only supported in a direct call")
+            if member in adapter.class_bases:
+                self.error(node, f"{module}.{member} is only supported as a class base")
             self.error(node, f"unsupported {module} member {member!r}")
         if isinstance(node, ast.Name):
             return self.read_variable(node, scope)
@@ -890,6 +963,8 @@ class Compiler:
         binding = self.module_member(node.func)
         if binding is not None:
             return self.adapter_call(*binding, node, scope)
+        if name in self.enums:
+            self.error(node, "IntEnum lookup by value is not supported; use Class.MEMBER.name or .value")
         if name in self.functions:
             fn = self.functions[name]
             if len(node.args) != len(fn.arguments):
@@ -1127,6 +1202,10 @@ class Compiler:
                 if main_nodes:
                     self.error(node, "place typed function definitions before executable statements")
                 self.register_function(node)
+            elif isinstance(node, ast.ClassDef):
+                if main_nodes:
+                    self.error(node, "place IntEnum declarations before executable statements")
+                self.register_enum(node)
             else:
                 main_nodes.append(node)
         self.main_stores_complex = self.stores_complex(main_nodes)
@@ -1141,6 +1220,7 @@ class Compiler:
                 "#![allow(dead_code, unused_mut, unused_assignments, unused_variables, unused_parens, unreachable_code)]",
                 "",
                 f"const PY_SOURCE: &str = {source_literal};",
+                *self.enum_constants,
                 "",
                 "fn main() {",
                 *self.indent([*scope.declarations(), *main_body]),

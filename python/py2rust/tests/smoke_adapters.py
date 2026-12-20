@@ -186,6 +186,7 @@ def main():
                 "cmath": ([], ["phase"]),
                 "collections": ([], ["Counter"]),
                 "decimal": ([], ["Decimal"]),
+                "enum": ([], []),
                 "fractions": ([], ["Fraction"]),
                 "functools": ([], ["reduce"]),
                 "heapq": ([], ["heappush", "heappop"]),
@@ -212,6 +213,11 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "enum":
+                    expected["class_bases"] = ["IntEnum"]
+                    expected["required_use"] = (
+                        "top-level IntEnum with signed integer literal members; Class.MEMBER.name or .value"
+                    )
                 if name == "collections":
                     expected["required_result_method"] = {"Counter": "most_common(n)"}
                     expected["required_use"] = "Counter(inline int list/tuple).most_common(positional int n)"
@@ -228,6 +234,99 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("IntEnum resolves aliases to the first name within each individual class", positive, """
+            import enum as en
+            from enum import IntEnum as Kind
+            class Status(en.IntEnum):
+                "Only literal assignments follow this docstring."
+                OK = 0xC8
+                ok_again = +200
+                Other = 42
+                Other2 = 0b101010
+            class Score(Kind):
+                First = 200
+                Second = 201
+                same = 0xc8
+            print(Status.ok_again.name, Status.ok_again.value, Status.Other2.name)
+            print(Score.same.name, Score.First.value, Score.Second.name)
+        """)
+        check("IntEnum signed boundaries, signed zero, numeric literal formats", positive, """
+            from enum import IntEnum
+            class Bounds(IntEnum):
+                Low = -170141183460469231731687303715884105728
+                High = 170141183460469231731687303715884105727
+                zero = -0
+                another = +0b0
+                lo_alias = -0x80000000000000000000000000000000
+                hi_alias = +0x7FFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF
+            print(Bounds.lo_alias.name, Bounds.Low.value, Bounds.High.value, Bounds.hi_alias.name)
+            print(Bounds.another.name, Bounds.zero.value, bool(Bounds.zero.value))
+        """)
+        check("IntEnum metadata produces usable str/int scalars in functions and statements", positive, """
+            import enum
+            class Colour(enum.IntEnum):
+                RED = 5
+                ALIAS = 5
+                Blue = -3
+            def label() -> str:
+                return Colour.ALIAS.name + "!"
+            def value() -> int:
+                return Colour.Blue.value + 10
+            n: int = Colour.ALIAS.value
+            s: str = Colour.Blue.name
+            print(label(), len(s), n + value(), f"{Colour.RED.name}={Colour.ALIAS.value}")
+            print(s == "Blue", bool(Colour.RED.value), [n, Colour.Blue.value][0])
+        """)
+        check("IntEnum public member identifiers in a separate namespace", positive, """
+            from enum import IntEnum as Base
+            class E(Base):
+                E = 42
+                print = 7
+                real = 8
+                from_bytes = 9
+            print(E.E.name, E.print.name, E.real.value, E.from_bytes.name)
+        """)
+        enum_import = "from enum import IntEnum\n"
+        enum_decl = enum_import + "class E(IntEnum):\n    A = 7\n"
+        check("IntEnum metadata does not hide runtime errors in subsequent scalar operations",
+              runtime_reject, enum_decl + "print(E.A.value // (E.A.value - 7))\n",
+              python_error=b"ZeroDivisionError", token=b"zero", line=4)
+        for expr in ("True", "False", "1.5", "'7'", "(7,)", "1+2", "A", "auto()", "--1",
+                     "0x80000000000000000000000000000000",
+                     "-170141183460469231731687303715884105729"):
+            check(f"IntEnum rejects nonliteral, non-int or out-of-range value {expr}", rejection,
+                  enum_decl + "    B = " + expr + "\n", line=4, token="IntEnum")
+        for target in ("_private", "__private", "__module__", "_ignore_", "mro", "name", "value",
+                       "Ж", "A", "x = y", "x, y", "x: int"):
+            check(f"IntEnum rejects special, repeated or non-simple member {target}", rejection,
+                  enum_decl + "    " + target + " = 9\n", line=4, token="IntEnum")
+        for expr in ("E", "E.A", "E.A + 1", "E.A.real", "E.B.name", "E(7).name",
+                     "E['A'].value", "E.A is E.A", "E.A.value()", "IntEnum('F', 'A B')"):
+            check(f"IntEnum excludes unimplemented general enum operations: {expr}", rejection,
+                  enum_decl + f"print({expr})\n", line=4)
+        for source, line in (
+            ("class E(IntEnum):\n    pass\n", 3),
+            ("@staticmethod\nclass E(IntEnum): A = 1\n", 3),
+            ("class E(int, IntEnum): A = 1\n", 2),
+            ("class E(IntEnum, metaclass=type): A = 1\n", 2),
+            ("class E: A = 1\n", 2),
+            ("class complex(IntEnum): A = 1\n", 2),
+            ("class _Private(IntEnum): A = 1\n", 2),
+            ("print(0)\nclass E(IntEnum): A = 1\n", 3),
+            ("if False:\n    class E(IntEnum): A = 1\n", 3),
+            ("def show() -> None:\n    class E(IntEnum): A = 1\n", 3),
+            ("class E(IntEnum): A = 1\nclass E(IntEnum): B = 2\n", 3),
+            ("class E(IntEnum): A = 1\nE = 2\n", 3),
+            ("class E(IntEnum): A = 1\nE.A = 2\n", 3),
+            ("def f(E: int) -> int: return E.A.value\nclass E(IntEnum): A = 1\n", 2),
+            ("class E(IntEnum): A = 1\ndef f() -> int:\n    if False: E = 0\n    return E.A.value\n", 4),
+            ("class E(IntEnum): A = 1\ndef E() -> int: return 4\n", 3),
+        ):
+            check(f"IntEnum rejects unsafe or unsupported declarations/bindings: {source.strip()}", rejection,
+                  enum_import + source, line=line)
+        check("IntEnum refuses executable member initializers without evaluating them", rejection,
+              enum_import + "class E(IntEnum):\n    A = open('must-not-be-created', 'w')\n",
+              marker="must-not-be-created", line=3, token="integer literal")
         check("Counter ranks by frequency and breaks ties by first occurrence, not value", positive, """
             import collections as cl
             from collections import Counter as C

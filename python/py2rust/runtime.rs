@@ -3,6 +3,13 @@ mod py_rt {
 
     pub type Pos = (usize, usize);
 
+    // The compiler emits one constant per distinct IntEnum value in each
+    // declaration. Aliases refer to that first constant, never a new name.
+    pub struct IntEnumMember {
+        pub name: &'static str,
+        pub value: i128,
+    }
+
     pub fn fail(pos: Pos, message: &str) -> ! {
         let _ = writeln!(
             io::stderr().lock(),
