@@ -78,6 +78,7 @@ class Type(Enum):
 
 HINTS = {kind.py: kind for kind in Type if kind != Type.NONE}
 NUMBER = {Type.INT, Type.FLOAT}
+FRACTION_FIELDS = {"numerator": 0, "denominator": 1}
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,7 @@ class ModuleAdapter:
 
 MODULES: dict[str, ModuleAdapter] = {
     "cmath": ModuleAdapter({}, {"phase": 1}),
+    "fractions": ModuleAdapter({}, {"Fraction": 2}),
     "math": ModuleAdapter(
         {
             name: Value(Type.FLOAT, f"std::f64::consts::{rust_name}")
@@ -164,6 +166,8 @@ def capabilities() -> dict:
                 "status": "partial",
                 "constants": sorted(adapter.constants),
                 "functions": sorted(adapter.functions),
+                **({"required_result_attribute": {"Fraction": list(FRACTION_FIELDS)}}
+                   if name == "fractions" else {}),
             }
             for name, adapter in MODULES.items()
         },
@@ -364,6 +368,9 @@ class Compiler:
     def expr(self, node: ast.expr, scope: Scope) -> Value:
         if isinstance(node, ast.Constant):
             return self.constant(node)
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
+                and self.module_member(node.value.func) == ("fractions", "Fraction")):
+            return self.fraction_attribute(node, scope)
         binding = self.module_member(node)
         if binding is not None:
             module, member = binding
@@ -654,6 +661,19 @@ class Compiler:
             return Value(Type.INT, f"py_rt::median_int_odd({data})")
         return Value(Type.FLOAT, f"py_rt::median_int_even({data})")
 
+    def fraction_attribute(self, node: ast.Attribute, scope: Scope) -> Value:
+        # Match the imported constructor, not arbitrary objects sharing its name.
+        # Only the int projection escapes; Fraction is not a first-class type.
+        call = node.value
+        if node.attr not in FRACTION_FIELDS:
+            self.error(node, "a Fraction supports only .numerator or .denominator in this subset")
+        if (len(call.args) != 2 or call.keywords
+                or any(isinstance(arg, ast.Starred) for arg in call.args)):
+            self.error(call, "fractions.Fraction expects 2 positional int arguments")
+        n, d = [self.require(self.expr(arg, scope), Type.INT, arg) for arg in call.args]
+        index = FRACTION_FIELDS[node.attr]
+        return Value(Type.INT, f"py_rt::fraction_pair({n}, {d}, {self.location(call)}).{index}")
+
     def adapter_call(self, module: str, member: str, node: ast.Call, scope: Scope) -> Value:
         count = MODULES[module].functions.get(member)
         if count is None:
@@ -663,6 +683,8 @@ class Compiler:
             self.error(node, f"{module}.{member} expects {count} positional argument{suffix}")
         if module == "statistics" and member == "median":
             return self.median_call(node, scope)
+        if module == "fractions" and member == "Fraction":
+            self.error(node, "fractions.Fraction must have an immediate .numerator or .denominator")
         values = [self.expr(arg, scope) for arg in node.args]
         if module == "math":
             return self.math_call(member, node, values[0])

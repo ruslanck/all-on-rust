@@ -131,8 +131,11 @@ def main():
                 f"expected {expected.stdout!r}; actual {executed.stdout!r}"
             )
 
-        def runtime_reject(source, line, token=b"complex components must be finite"):
+        def runtime_reject(source, line, token=b"complex components must be finite", python_error=None):
             folder, path = case(source)
+            if python_error is not None:
+                oracle = run([sys.executable, "-I", path], folder)
+                assert oracle.returncode != 0 and python_error in oracle.stderr, desc(oracle)
             rust = folder / "test.rs"
             binary = folder / ("test.exe" if os.name == "nt" else "test")
             translated = run([sys.executable, converter, path, "-o", rust], folder)
@@ -180,6 +183,7 @@ def main():
             ), desc(version)
             manifest = {
                 "cmath": ([], ["phase"]),
+                "fractions": ([], ["Fraction"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
                 "operator": ([], [
                     "abs", "add", "concat", "contains", "eq", "floordiv", "ge", "gt", "index",
@@ -195,13 +199,68 @@ def main():
             assert set(report["modules"]) == set(manifest)
             for name, (constants, functions) in manifest.items():
                 actual = report["modules"][name]
-                assert actual == {"status": "partial", "constants": sorted(constants),
-                                  "functions": sorted(functions)}, (name, actual)
+                expected = {"status": "partial", "constants": sorted(constants),
+                            "functions": sorted(functions)}
+                if name == "fractions":
+                    expected["required_result_attribute"] = {"Fraction": ["numerator", "denominator"]}
+                assert actual == expected, (name, actual)
             output = folder / "must-not-exist.rs"
             bad = run([sys.executable, converter, "--list-modules", source, "-o", output], folder)
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        check("Fraction normalizes signs, zeros and common factors under either import spelling", positive, """
+            import fractions as fr
+            from fractions import Fraction as F
+            def projected(n: int, d: int) -> int:
+                return fr.Fraction(n, d).numerator + F(n, d).denominator
+            for n in range(-8, 9):
+                for d in range(-8, 9):
+                    if d:
+                        print(F(n, d).numerator, fr.Fraction(n, d).denominator, projected(n, d))
+            print(F(F(12, -9).numerator, 10).denominator)
+        """)
+        check("Fraction evaluates operands once left-to-right and only on the chosen branch", positive, """
+            from fractions import Fraction
+            def traced(value: int) -> int:
+                print(value)
+                return value
+            result: int = Fraction(traced(14), traced(-21)).numerator
+            print(result, Fraction(1, 0).denominator if False else 9)
+        """)
+        low, high = -(1 << 127), (1 << 127) - 1
+        frac_pairs = [(low, 1), (low, low), (low, -2), (low, high),
+                      (0, low), (2, low), (high, -1), (-high, high), (low + 1, high - 2)]
+        check("Fraction reduces in unsigned magnitudes without negating i128::MIN", positive,
+              "from fractions import Fraction as F\n" + "\n".join(
+                  f"print(F({n},{d}).numerator, F({n},{d}).denominator)" for n, d in frac_pairs))
+        check("Fraction zero denominator is detected at runtime as in Python", runtime_reject,
+              "from fractions import Fraction\nx = 2\nprint(Fraction(3, x-2).numerator)",
+              3, b"ZeroDivisionError", b"ZeroDivisionError")
+        check("Fraction 0/0 is an error too", runtime_reject,
+              "from fractions import Fraction as F\nprint(F(0,0).denominator)",
+              2, b"ZeroDivisionError", b"ZeroDivisionError")
+        check("Fraction normalized numerator must fit even when reading the denominator", runtime_reject,
+              f"from fractions import Fraction as F\nprint(F({low}, -1).denominator)",
+              2, b"numerator is outside i128")
+        check("Fraction normalized denominator must fit even when reading the numerator", runtime_reject,
+              f"from fractions import Fraction as F\nprint(F(-1, {low}).numerator)",
+              2, b"denominator is outside i128")
+        for label, src, reason in [
+                ("stored fraction", "r = F(2, 3)", "immediate"),
+                ("float", "print(F(1, 2.0).numerator)", "expected int"),
+                ("bool", "print(F(True, 2).denominator)", "expected int"),
+                ("string", "print(F('1/2').numerator)", "2 positional"),
+                ("keyword", "print(F(1, denominator=2).numerator)", "2 positional"),
+                ("unpacking", "print(F(*(1, 2)).numerator)", "2 positional"),
+                ("third argument", "print(F(1, 2, 3).denominator)", "2 positional"),
+                ("other attribute", "print(F(1, 2).real)", ".numerator or .denominator"),
+                ("bare constructor", "constructor = F", "direct call")]:
+            check(f"unsupported Fraction {label} leaves output intact", rejection,
+                  "from fractions import Fraction as F\n" + src, token=reason)
+        check("Fraction arguments are parsed, never executed by the converter", rejection,
+              "from fractions import Fraction as F\nprint(F(open('frac-marker','w'),2).numerator)",
+              marker="frac-marker")
         check("median preserves result types, aliases and element evaluation order", positive, """
             import statistics as stat
             from statistics import median as middle

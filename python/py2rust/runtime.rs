@@ -68,6 +68,27 @@ mod py_rt {
     pub fn neg(a: i128, pos: Pos) -> i128 { checked(a.checked_neg(), pos) }
     pub fn abs(a: i128, pos: Pos) -> i128 { checked(a.checked_abs(), pos) }
 
+    pub fn fraction_pair(n: i128, d: i128, pos: Pos) -> (i128, i128) {
+        if d == 0 { fail(pos, "ZeroDivisionError: fractions.Fraction denominator is zero"); }
+        // MIN has no positive signed counterpart. Reduce the magnitudes first:
+        // even MIN / MIN is representable (1/1).
+        let (num, den) = (n.unsigned_abs(), d.unsigned_abs());
+        let (mut a, mut b) = (num, den);
+        while b != 0 { (a, b) = (b, a % b); }
+        let (num, den) = (num / a, den / a);
+        let negative = (n < 0) != (d < 0);
+        let numerator = if negative && num == i128::MIN.unsigned_abs() {
+            i128::MIN
+        } else {
+            let value = i128::try_from(num)
+                .unwrap_or_else(|_| fail(pos, "reduced Fraction numerator is outside i128"));
+            if negative { -value } else { value }
+        };
+        let denominator = i128::try_from(den)
+            .unwrap_or_else(|_| fail(pos, "reduced Fraction denominator is outside i128"));
+        (numerator, denominator)
+    }
+
     pub fn floor_div(a: i128, b: i128, pos: Pos) -> i128 {
         if b == 0 { fail(pos, "integer division by zero"); }
         let q = checked(a.checked_div(b), pos);
