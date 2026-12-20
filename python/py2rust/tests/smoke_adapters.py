@@ -182,6 +182,7 @@ def main():
                 "py2rust " + report["py2rust_version"]
             ), desc(version)
             manifest = {
+                "bisect": ([], ["bisect_left", "bisect_right"]),
                 "cmath": ([], ["phase"]),
                 "decimal": ([], ["Decimal"]),
                 "fractions": ([], ["Fraction"]),
@@ -214,6 +215,53 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("bisect defaults, bounds, duplicate runs, and unsorted input", positive, """
+            import bisect as b
+            from bisect import bisect_right as right
+            for x in range(-4, 8):
+                print(b.bisect_left([], x), right((), x))
+                print(b.bisect_left([2], x), right((2,), x))
+                print(b.bisect_left([-3, -1, 0, 0, 2, 2, 2, 6], x),
+                      right((-3, -1, 0, 0, 2, 2, 2, 6), x))
+                print(b.bisect_left([3, -1, 4, -2, 3], x), right((3, -1, 4, -2, 3), x))
+        """)
+        check("bisect compares full signed i128 without rounding to float", positive, """
+            from bisect import bisect_left as left, bisect_right as right
+            a = -170141183460469231731687303715884105728
+            z = 170141183460469231731687303715884105727
+            n = 9007199254740992
+            print(left([a, a, n, n+1, z, z], a), right((a, a, n, n+1, z, z), a))
+            print(left([a, a, n, n+1, z, z], n+1), right((a, a, n, n+1, z, z), n))
+            print(left([a, a, n, n+1, z, z], z), right((a, a, n, n+1, z, z), z))
+        """)
+        check("bisect evaluates every item then target once, including empty input", positive, """
+            from bisect import bisect_left as left, bisect_right as right
+            def mark(n: int) -> int:
+                print(n)
+                return n
+            print(left([mark(-1), mark(3), mark(5), mark(7)], mark(8)))
+            print(right((mark(-1), mark(3), mark(5), mark(7)), mark(-2)))
+            print(left([], mark(4)), right((), mark(6)))
+        """)
+        check("bisect does not skip an item that would fail, even if never probed", runtime_reject,
+              "from bisect import bisect_left\nprint(bisect_left([1//0, 1, 3, 5], 8))",
+              2, b"integer division by zero", b"ZeroDivisionError")
+        for expression, error in (
+            ("b.bisect_left(range(4), 2)", "list or tuple display"),
+            ("b.bisect_right([1, 2.0], 1)", "expected int"),
+            ("b.bisect_left([False], 0)", "expected int"),
+            ("b.bisect_right((), True)", "expected int"),
+            ("b.bisect_left([], 1.0)", "expected int"),
+            ("b.bisect_left([0], 1, 0)", "2 positional arguments"),
+            ("b.bisect_right((0,), 1, 0, 1)", "2 positional arguments"),
+            ("b.bisect_left([0], 1, key=None)", "only positional"),
+            ("b.bisect([], 1)", "unsupported bisect call"),
+            ("b.insort([1, 2], 2)", "unsupported bisect call"),
+            ("b.bisect_right([*[1, 2]], 2)", "Starred"),
+            ("b.bisect_left([open('bisect-marker', 'w')], 1)", "unsupported function call"),
+        ):
+            check(f"explicitly rejected bisect form: {expression}", rejection,
+                  "import bisect as b\nprint(" + expression + ")", token=error, marker="bisect-marker")
         dhead = "from decimal import Decimal as D\n"
         emax, etiny = 999_999_999_999_999_999, -1_999_999_999_999_999_997
         texts = ["0", "-0", "+0.000", "-.00", "-0E+4", "+000.10e+3", "12.",

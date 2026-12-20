@@ -134,6 +134,7 @@ class ModuleAdapter:
 
 
 MODULES: dict[str, ModuleAdapter] = {
+    "bisect": ModuleAdapter({}, {"bisect_left": 2, "bisect_right": 2}),
     "cmath": ModuleAdapter({}, {"phase": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
@@ -673,6 +674,18 @@ class Compiler:
             return Value(Type.BOOL, f"({a}).contains(({b}).as_str())")
         raise AssertionError(f"unimplemented operator adapter: {member}")
 
+    def bisect_call(self, member: str, node: ast.Call, scope: Scope) -> Value:
+        sequence, key = node.args
+        if not isinstance(sequence, (ast.List, ast.Tuple)):
+            self.error(sequence, f"bisect.{member} requires a list or tuple display in this subset")
+        # A Vec display preserves left-to-right evaluation, including elements
+        # never selected by the search. Evaluate the target only after all of it.
+        items = [self.require(self.expr(e, scope), Type.INT, e) for e in sequence.elts]
+        target = self.require(self.expr(key, scope), Type.INT, key)
+        after_equals = "true" if member == "bisect_right" else "false"
+        return Value(Type.INT,
+                     f"py_rt::bisect_int(vec![{', '.join(items)}], {target}, {after_equals})")
+
     def median_call(self, node: ast.Call, scope: Scope) -> Value:
         sequence = node.args[0]
         if not isinstance(sequence, (ast.List, ast.Tuple)):
@@ -720,6 +733,8 @@ class Compiler:
         if len(node.args) != count:
             suffix = "" if count == 1 else "s"
             self.error(node, f"{module}.{member} expects {count} positional argument{suffix}")
+        if module == "bisect":
+            return self.bisect_call(member, node, scope)
         if module == "statistics" and member == "median":
             return self.median_call(node, scope)
         if module == "fractions" and member == "Fraction":

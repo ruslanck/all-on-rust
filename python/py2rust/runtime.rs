@@ -266,6 +266,18 @@ mod py_rt {
         }
     }
 
+    // Default bounds only. Follow CPython's midpoint choices even when an
+    // unsorted input has no useful insertion point. Do not repair or sort it.
+    pub fn bisect_int(values: Vec<i128>, target: i128, after_equals: bool) -> i128 {
+        let (mut lo, mut hi) = (0, values.len());
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let go_right = if after_equals { values[mid] <= target } else { values[mid] < target };
+            if go_right { lo = mid + 1; } else { hi = mid; }
+        }
+        lo as i128
+    }
+
     // The converter selects a helper using the nonempty display's length.
     pub fn median_int_odd(mut values: Vec<i128>) -> i128 {
         values.sort_unstable();
