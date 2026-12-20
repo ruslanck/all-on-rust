@@ -186,6 +186,7 @@ def main():
                 "cmath": ([], ["phase"]),
                 "decimal": ([], ["Decimal"]),
                 "fractions": ([], ["Fraction"]),
+                "functools": ([], ["reduce"]),
                 "heapq": ([], ["heappush", "heappop"]),
                 "itertools": ([], ["repeat", "islice"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
@@ -210,6 +211,10 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "functools":
+                    expected["required_use"] = (
+                        "reduce(direct binary int function, inline int list/tuple, positional int initializer)"
+                    )
                 if name == "itertools":
                     expected["required_use"] = "for loop header (possibly inside islice)"
                 assert actual == expected, (name, actual)
@@ -219,6 +224,89 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("reduce evaluates display elements, initializer, then callback from the left", positive, """
+            import functools as ft
+            from functools import reduce as fold
+            def marked(x: int) -> int:
+                print("value", x)
+                return x
+            def digit(acc: int, n: int, /) -> int:
+                print("step", acc, n)
+                return acc * 10 + n
+            def go(x: int) -> int:
+                return ft.reduce(digit, (marked(x), marked(2), marked(3)), marked(4))
+            print(go(1), fold(digit, [8], 7))
+        """)
+        check("reduce skips callback on empty inputs and preserves full i128 initializer", positive, """
+            from functools import reduce
+            def divide(acc: int, item: int) -> int:
+                return acc // item
+            def mark(n: int) -> int:
+                print("initial", n)
+                return n
+            lo = -170141183460469231731687303715884105728
+            hi = 170141183460469231731687303715884105727
+            print(reduce(divide, [], mark(lo)), reduce(divide, (), mark(hi)))
+            print(reduce(divide, (2,), -7))
+        """)
+        check("reduce composes native adapter results and other folds", positive, """
+            from functools import reduce as fold
+            from operator import add
+            from heapq import heappop
+            def step(a: int, b: int) -> int:
+                return add(a, b)
+            h = [2, 4, 3]
+            print(fold(step, [heappop(h), fold(step, (10,), heappop(h))], heappop(h)), h)
+        """)
+        sig = "from functools import reduce as fold\ndef sub(a: int, b: int) -> int: return a - b\n"
+        deep = "1"
+        for _ in range(50):
+            deep = f"fold(sub, [{deep}], 8)"
+        check("nested reduce displays generate ordinary Rust, not nested macros", positive,
+              sig + f"print({deep})")
+        check("reduce reports a callback failure at the arithmetic operation", runtime_reject,
+              "from functools import reduce\ndef bad(a: int, b: int) -> int: return a // b\n"
+              "print(reduce(bad, [5, 0], 20))", 2, b"integer division by zero", b"ZeroDivisionError")
+        check("reduce completes the display before it evaluates the initializer", runtime_reject,
+              sig + "print(fold(sub, [1 // 0], 1 % 0))", 3, b"integer division by zero", b"ZeroDivisionError")
+        check("reduce checks overflow in intermediate callback results", runtime_reject,
+              sig + "print(fold(sub, [-1, 1], 170141183460469231731687303715884105727))",
+              2, b"outside the supported signed 128-bit range")
+        for expression, message in [
+            ("fold(sub, [5])", "3 positional"), ("fold(sub, [1], 2, 3)", "3 positional"),
+            ("fold(sub, [1], initial=2)", "only positional"), ("fold(sub, *[1], 2)", "only positional"),
+            ("fold(lambda a,b: a-b, [1], 2)", "direct name"),
+            ("fold(abs, [], 2)", "direct name"), ("fold(missing, [], 0)", "direct name"),
+            ("fold(sub, range(3), 0)", "inline list or tuple"),
+            ("fold(sub, data, 0)", "inline list or tuple"),
+            ("fold(sub, (x for x in [1]), 0)", "inline list or tuple"),
+            ("fold(sub, [True], 0)", "expected int, got bool"),
+            ("fold(sub, (2.5,), 0)", "expected int, got float"),
+            ("fold(sub, (), False)", "expected int, got bool"),
+        ]:
+            check(f"reduce rejects unsupported shape: {expression}", rejection,
+                  sig + "data = [1]\n" + expression, line=4, token=message)
+        for signature in ["x: int", "a: int, b: float", "a: int, b: int, c: int"]:
+            check(f"reduce rejects callback signature: {signature}", rejection,
+                  f"from functools import reduce\ndef f({signature}) -> int: return 0\nreduce(f, [], 0)",
+                  line=3, token="(int, int) -> int")
+        check("reduce rejects a non-integer callback result even on empty input", rejection,
+              "from functools import reduce\ndef f(a: int, b: int) -> bool: return True\nreduce(f, [], 0)",
+              line=3, token="(int, int) -> int")
+        check("reduce does not admit callbacks with default parameters", rejection,
+              "from functools import reduce\ndef f(a: int, b: int = 0) -> int: return a\nreduce(f, [], 0)",
+              token="required positional")
+        check("reduce never uses a global callback in place of a shadowing parameter", rejection,
+              sig + "def outer(sub: int) -> int: return fold(sub, [], 0)", line=3, token="already declared")
+        check("reduce rejects imported operator even under an alias", rejection,
+              "from operator import add as op\nfrom functools import reduce\nreduce(op, (), 0)",
+              line=3, token="direct name")
+        check("standalone function values are still unsupported", rejection,
+              sig + "copy = sub\nfold(copy, (1,), 2)", line=3, token="unsupported name")
+        check("unimplemented functools APIs are not exposed", rejection,
+              "import functools as ft\nft.partial(abs, 1)", token="unsupported functools")
+        check("reduce does not execute a display expression during translation", rejection,
+              sig + "fold(sub, [open('reduce-marker', 'w')], 0)", line=3, marker="reduce-marker")
         check("itertools handles empty inputs and bounds, preserves loop binding", positive, """
             from itertools import repeat as copies, islice as head
             x = 4321

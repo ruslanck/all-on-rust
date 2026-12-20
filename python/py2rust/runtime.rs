@@ -384,6 +384,12 @@ mod py_rt {
         source
     }
 
+    // The translator checks the function signature and evaluates all items and
+    // the initializer before this call. Iterator::fold does not call step on [].
+    pub fn reduce_int(step: fn(i128, i128) -> i128, items: Vec<i128>, initial: i128) -> i128 {
+        items.into_iter().fold(initial, step)
+    }
+
     // Default bounds only. Follow CPython's midpoint choices even when an
     // unsorted input has no useful insertion point. Do not repair or sort it.
     pub fn bisect_int(values: Vec<i128>, target: i128, after_equals: bool) -> i128 {

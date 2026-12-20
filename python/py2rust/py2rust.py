@@ -139,6 +139,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cmath": ModuleAdapter({}, {"phase": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
+    "functools": ModuleAdapter({}, {"reduce": 3}),
     "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "math": ModuleAdapter(
@@ -179,6 +180,8 @@ def capabilities() -> dict:
                    if name == "fractions" else {}),
                 **({"required_result_method": {"Decimal": "as_tuple()"},
                     "as_tuple_fields": list(DECIMAL_FIELDS)} if name == "decimal" else {}),
+                **({"required_use": "reduce(direct binary int function, inline int list/tuple, positional int initializer)"}
+                   if name == "functools" else {}),
                 **({"required_use": "for loop header (possibly inside islice)"}
                    if name == "itertools" else {}),
             }
@@ -742,6 +745,24 @@ class Compiler:
         index = FRACTION_FIELDS[node.attr]
         return Value(Type.INT, f"py_rt::fraction_pair({n}, {d}, {self.location(call)}).{index}")
 
+    def reduce_call(self, node: ast.Call, scope: Scope) -> Value:
+        callback, source, initial = node.args
+        fn = self.functions.get(callback.id) if isinstance(callback, ast.Name) else None
+        if fn is None or callback.id in scope.variables:
+            self.error(callback, "functools.reduce requires the direct name of a user-defined function")
+        if tuple(kind for _, kind in fn.arguments) != (Type.INT, Type.INT) or fn.result != Type.INT:
+            self.error(callback, "functools.reduce callback must have signature (int, int) -> int")
+        if not isinstance(source, (ast.List, ast.Tuple)):
+            self.error(source, "functools.reduce requires an inline list or tuple of int expressions")
+        items = [self.require(self.expr(e, scope), Type.INT, e) for e in source.elts]
+        start = self.require(self.expr(initial, scope), Type.INT, initial)
+        # Keep the display eager. Sequential pushes also avoid embedding nested
+        # reduce calls in nested vec! macro invocations or large stack arrays.
+        name = self.ident("reduce_items")
+        pushes = " ".join(f"{name}.push({item});" for item in items)
+        display = f"{{ let mut {name} = Vec::with_capacity({len(items)}); {pushes} {name} }}"
+        return Value(Type.INT, f"py_rt::reduce_int({fn.rust_name}, {display}, {start})")
+
     def adapter_call(self, module: str, member: str, node: ast.Call, scope: Scope) -> Value:
         count = MODULES[module].functions.get(member)
         if count is None:
@@ -749,6 +770,8 @@ class Compiler:
         if len(node.args) != count:
             suffix = "" if count == 1 else "s"
             self.error(node, f"{module}.{member} expects {count} positional argument{suffix}")
+        if module == "functools":
+            return self.reduce_call(node, scope)
         if module == "bisect":
             return self.bisect_call(member, node, scope)
         if module == "itertools":
