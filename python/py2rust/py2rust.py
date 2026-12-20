@@ -20,7 +20,7 @@ import tempfile
 import tokenize
 
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 INT_MIN = -(1 << 127)
 INT_MAX = (1 << 127) - 1
 INTRINSICS = {"print", "range", "abs", "len", "int", "float", "bool", "str"}
@@ -146,6 +146,7 @@ MODULES: dict[str, ModuleAdapter] = {
             "abs": 1, "truth": 1, "index": 1, "concat": 2, "contains": 2,
         },
     ),
+    "statistics": ModuleAdapter({}, {"median": 1}),
     "string": ModuleAdapter(
         {name: Value(Type.STR, f"String::from({rust_string(text)})")
          for name, text in STRING_CONSTANTS.items()},
@@ -626,6 +627,33 @@ class Compiler:
             return Value(Type.BOOL, f"({a}).contains(({b}).as_str())")
         raise AssertionError(f"unimplemented operator adapter: {member}")
 
+    def median_call(self, node: ast.Call, scope: Scope) -> Value:
+        sequence = node.args[0]
+        if not isinstance(sequence, (ast.List, ast.Tuple)):
+            self.error(sequence, "statistics.median requires a list or tuple display in this subset")
+        if not sequence.elts:
+            self.error(sequence, "statistics.median: no median for empty data")
+
+        values = []
+        element_kind = None
+        for item in sequence.elts:
+            value = self.expr(item, scope)
+            if value.kind not in NUMBER or (
+                element_kind is not None and value.kind != element_kind
+            ):
+                self.error(item, "statistics.median requires all int or all float elements")
+            element_kind = value.kind
+            values.append(value.text)
+
+        # A display has a known length; the odd int case must remain an int.
+        # Rust evaluates the Vec elements in source order before sorting.
+        data = f"vec![{', '.join(values)}]"
+        if element_kind == Type.FLOAT:
+            return Value(Type.FLOAT, f"py_rt::median_float({data}, {self.location(node)})")
+        if len(values) % 2:
+            return Value(Type.INT, f"py_rt::median_int_odd({data})")
+        return Value(Type.FLOAT, f"py_rt::median_int_even({data})")
+
     def adapter_call(self, module: str, member: str, node: ast.Call, scope: Scope) -> Value:
         count = MODULES[module].functions.get(member)
         if count is None:
@@ -633,6 +661,8 @@ class Compiler:
         if len(node.args) != count:
             suffix = "" if count == 1 else "s"
             self.error(node, f"{module}.{member} expects {count} positional argument{suffix}")
+        if module == "statistics" and member == "median":
+            return self.median_call(node, scope)
         values = [self.expr(arg, scope) for arg in node.args]
         if module == "math":
             return self.math_call(member, node, values[0])

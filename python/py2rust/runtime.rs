@@ -153,6 +153,49 @@ mod py_rt {
         }
     }
 
+    // The converter selects a helper using the nonempty display's length.
+    pub fn median_int_odd(mut values: Vec<i128>) -> i128 {
+        values.sort_unstable();
+        values[values.len() / 2]
+    }
+
+    pub fn median_int_even(mut values: Vec<i128>) -> f64 {
+        values.sort_unstable();
+        let mid = values.len() / 2;
+        let (a, b) = (values[mid - 1], values[mid]);
+        // Add exactly before rounding. Casting both operands first loses
+        // precision on cancellation and may give the wrong tie rounding.
+        // Dividing the correctly rounded sum by two changes only its exponent
+        // (a nonzero sum has magnitude at least one, so no underflow).
+        if let Some(sum) = a.checked_add(b) {
+            (sum as f64) / 2.0
+        } else if a >= 0 {
+            // Same-sign overflow. The positive sum always fits in u128.
+            ((a as u128 + b as u128) as f64) / 2.0
+        } else if let Some(magnitude) = a.unsigned_abs().checked_add(b.unsigned_abs()) {
+            -(magnitude as f64) / 2.0
+        } else {
+            // Only MIN + MIN reaches -2^128.
+            i128::MIN as f64
+        }
+    }
+
+    pub fn median_float(mut values: Vec<f64>, pos: Pos) -> f64 {
+        if values.iter().any(|x| !x.is_finite()) {
+            fail(pos, "statistics.median requires finite float elements");
+        }
+        // Stable numeric order: Python treats -0.0 and +0.0 as equal.
+        values.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let mid = values.len() / 2;
+        if values.len() % 2 == 1 {
+            values[mid]
+        } else {
+            // Match Python's addition followed by division, even if the
+            // intermediate sum of two finite values overflows to infinity.
+            (values[mid - 1] + values[mid]) / 2.0
+        }
+    }
+
     pub fn fstr(value: f64) -> String {
         if value.is_nan() { return "nan".to_owned(); }
         if value == f64::INFINITY { return "inf".to_owned(); }

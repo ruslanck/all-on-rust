@@ -85,7 +85,7 @@ def main():
             name.write_text(textwrap.dedent(source).lstrip("\n"), encoding="utf-8")
             return folder, name
 
-        def positive(source, *, to_stdout=False, angles=False):
+        def positive(source, *, to_stdout=False, angles=False, exact_floats=False):
             folder, path = case(source)
             # Force LF in the reference even on Windows, keeping every actual
             # word and control byte from string.whitespace / string.printable.
@@ -112,13 +112,17 @@ def main():
             elapsed["native"] += 1
             executed = run([binary], isolate, run_env=native_env)
             assert executed.returncode == 0, f"native binary failed: {desc(executed)}"
-            if angles:
-                # atan2 is from the platform's math library. Permit a tiny
-                # numerical difference, but never a changed sign bit at zero.
+            if angles or exact_floats:
+                # Compare the values independently of float repr differences.
                 a = list(map(float, executed.stdout.split()))
                 b = list(map(float, expected.stdout.split()))
                 assert len(a) == len(b) and b
                 for actual, ref in zip(a, b):
+                    if exact_floats:
+                        assert actual.hex() == ref.hex(), (actual.hex(), ref.hex())
+                        continue
+                    # Permit tiny differences in the platform's atan2, but
+                    # never a changed sign bit at zero.
                     assert math.isclose(actual, ref, rel_tol=2e-15, abs_tol=0.0), (actual, ref)
                     if ref == 0.0:
                         assert math.copysign(1, actual) == math.copysign(1, ref), (actual, ref)
@@ -182,11 +186,13 @@ def main():
                     "le", "lt", "mod", "mul", "ne", "neg", "not_", "pos", "pow", "sub",
                     "truediv", "truth",
                 ]),
+                "statistics": ([], ["median"]),
                 "string": ([
                     "ascii_letters", "ascii_lowercase", "ascii_uppercase", "digits",
                     "hexdigits", "octdigits", "printable", "punctuation", "whitespace",
                 ], []),
             }
+            assert set(report["modules"]) == set(manifest)
             for name, (constants, functions) in manifest.items():
                 actual = report["modules"][name]
                 assert actual == {"status": "partial", "constants": sorted(constants),
@@ -196,6 +202,89 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        check("median preserves result types, aliases and element evaluation order", positive, """
+            import statistics as stat
+            from statistics import median as middle
+            import math
+
+            def tap(value: int) -> int:
+                print(value, end=";")
+                return value
+
+            def calc(a: int, b: int) -> float:
+                return stat.median([tap(a), tap(b), tap(4), tap(20)])
+
+            odd: int = middle((9, -2, 7))
+            print(odd, middle((1,)), middle([7, 2, 7, 3, 5]))
+            even: float = middle((8, 6))
+            print(even, calc(2, 8), middle([5, 5]))
+            x: float = middle([1.5, 0.5, -2.0])
+            print(x, middle((8.5, -4.5,)), stat.median([x + 1.0, math.sqrt(4), x]))
+        """)
+        lo, hi = -(1 << 127), (1 << 127) - 1
+        edge = 1 << 53
+        pairs = [
+            (lo, lo), (hi, hi), (lo, lo + 1), (hi, hi - 1), (lo, hi),
+            (lo + 5, hi), (hi, 2), (lo, -1), (lo, 0), (hi, 0), (-1, 1),
+            (edge, edge + 2), (edge + 1, edge + 2), (edge + 1, edge + 9),
+            (-edge - 1, -edge - 2), (-edge - 1, -edge - 9),
+            ((1 << 126) + 1, -(1 << 126)),
+        ]
+        integer_grid = "from statistics import median as mid\n" + "\n".join(
+            f"print(mid([{a}, {b}]))" for a, b in pairs
+        )
+        check("even i128 median rounds the exact sum, including out-of-range intermediate sums",
+              positive, integer_grid, exact_floats=True)
+        check("odd i128 median does not round to float", positive,
+              f"from statistics import median\nprint(median([{lo}, {lo + 1}, {hi}]))\n"
+              f"print(median(({hi}, {hi - 1}, {hi}, {lo}, {lo})))")
+        samples = [
+            "-0.0", "0.0", "-5e-324", "5e-324", "-1.0", "1.0",
+            "-1.7976931348623157e308", "1.7976931348623157e308",
+        ]
+        float_grid = "from statistics import median as mid\n" + "\n".join(
+            f"print(mid([{a}, {b}]))" for a in samples for b in samples
+        )
+        float_grid += "\n" + "\n".join(
+            f"print(mid({seq!r}))"
+            for seq in (
+                [0.0, -0.0, 0.0], [-0.0, 0.0, -0.0], [-0.0],
+                [3.0, 0.0, -2.0, -0.0, 0.0], [-0.0, 0.0] * 25 + [-0.0],
+                [-0.0, 0.0] * 25 + [0.0], [-1.0] * 100 + [0.0, -0.0, 0.0] + [1.0] * 100,
+                )
+        )
+        check("float median matches exact values and zero signs, including overflow and subnormals",
+              positive, float_grid, exact_floats=True)
+        check("empty statistics.median list rejected", rejection,
+              "from statistics import median\nprint(median([]))", token="no median for empty data")
+        check("empty statistics.median tuple rejected", rejection,
+              "from statistics import median\nprint(median(()))", token="no median for empty data")
+        check("mixed statistics.median values rejected", rejection,
+              "from statistics import median\nprint(median([1, 2.0]))", token="all int or all float")
+        check("statistics.median booleans rejected", rejection,
+              "from statistics import median\nprint(median((True, False)))", token="all int or all float")
+        check("statistics.median complex values rejected", rejection,
+              "from statistics import median\nprint(median((1j,)))", token="all int or all float")
+        check("statistics.median iterative input rejected", rejection,
+              "from statistics import median\nprint(median(range(4)))", token="list or tuple display")
+        check("statistics.median argument unpacking rejected", rejection,
+              "from statistics import median\nprint(median([*(1, 2)]))", token="Starred")
+        check("statistics.median wrong arity rejected", rejection,
+              "import statistics as stat\nprint(stat.median([1], [2]))", token="expects 1")
+        check("unsupported statistics member rejected", rejection,
+              "import statistics as stat\nprint(stat.median_low([1]))", token="median_low")
+        check("unsupported statistics from-import rejected", rejection,
+              "import statistics\nfrom statistics import mean", token="mean")
+        check("statistics.median function value rejected", rejection,
+              "from statistics import median\nx = median", token="direct call")
+        check("statistics.median nonfinite literal rejected", rejection,
+              "from statistics import median\nprint(median([1e999]))", token="non-finite")
+        check("statistics.median infinity input diagnosed at runtime", runtime_reject,
+              "from statistics import median\nprint(median([1e308 * 2.0]))",
+              2, b"statistics.median requires finite float elements")
+        check("statistics.median NaN input diagnosed at runtime", runtime_reject,
+              "from statistics import median\nx = 1e308 * 2.0\nprint(median([x-x, 0.0]))",
+              3, b"statistics.median requires finite float elements")
         # All sign combinations, axes, quadrants, extremely large magnitudes,
         # and subnormals. Sources are synthetic constants, never user programs.
         vals = ("0.0", "-0.0", "1.0", "-1.0", "3.0", "-4.0", "1.79e308", "-5e-324")
