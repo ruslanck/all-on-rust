@@ -140,6 +140,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
     "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
+    "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "math": ModuleAdapter(
         {
             name: Value(Type.FLOAT, f"std::f64::consts::{rust_name}")
@@ -178,6 +179,8 @@ def capabilities() -> dict:
                    if name == "fractions" else {}),
                 **({"required_result_method": {"Decimal": "as_tuple()"},
                     "as_tuple_fields": list(DECIMAL_FIELDS)} if name == "decimal" else {}),
+                **({"required_use": "for loop header (possibly inside islice)"}
+                   if name == "itertools" else {}),
             }
             for name, adapter in MODULES.items()
         },
@@ -748,6 +751,8 @@ class Compiler:
             self.error(node, f"{module}.{member} expects {count} positional argument{suffix}")
         if module == "bisect":
             return self.bisect_call(member, node, scope)
+        if module == "itertools":
+            self.error(node, f"itertools.{member} is only supported inside a for loop header")
         if module == "heapq":
             first = node.args[0]
             if not isinstance(first, ast.Name):
@@ -887,29 +892,78 @@ class Compiler:
         variable = scope.bind(node.target, kind)
         return [f"{variable.rust_name} = Some({text});"]
 
-    def for_range(self, node: ast.For, scope: Scope) -> list[str]:
+    def itertools_source(self, node: ast.expr, scope: Scope) -> str:
+        if isinstance(node, (ast.List, ast.Tuple)):
+            # Displays evaluate all elements once, including elements past stop.
+            # The newly created sequence has no external references.
+            items = [self.require(self.expr(e, scope), Type.INT, e) for e in node.elts]
+            return f"py_rt::IntStream::from_display(vec![{', '.join(items)}])"
+        if isinstance(node, ast.Name):
+            ref = self.require(self.expr(node, scope), Type.INT_LIST, node)
+            return f"({ref}).iter_live()"
+        self.error(node, "islice source must be a named list[int], an int list/tuple display, "
+                         "or another supported itertools call")
+        raise AssertionError("unreachable")
+
+    def itertools_iterator(self, call: ast.Call, member: str, scope: Scope) -> str:
+        slices = []
+        while True:
+            if member not in MODULES["itertools"].functions:
+                self.error(call.func, f"unsupported itertools call {member!r}")
+            if (len(call.args) != 2 or call.keywords
+                    or any(isinstance(arg, ast.Starred) for arg in call.args)):
+                self.error(call, f"itertools.{member} expects 2 positional arguments in this subset")
+            first, bound = call.args
+            if member == "repeat":
+                value = self.require(self.expr(first, scope), Type.INT, first)
+                count = self.require(self.expr(bound, scope), Type.INT, bound)
+                source = f"py_rt::repeat_int({value}, {count}, {self.location(call)})"
+                break
+            slices.append((bound, self.location(call)))
+            binding = self.module_member(first.func) if isinstance(first, ast.Call) else None
+            if binding and binding[0] == "itertools":
+                call, member = first, binding[1]
+                continue
+            source = self.itertools_source(first, scope)
+            break
+        if not slices:
+            return source
+        # Lower the source and each stop in CPython evaluation order, without
+        # recursively nesting the generated Rust expressions or their types.
+        stream = self.ident("stream")
+        statements = [f"let mut {stream} = {source};"]
+        for bound, location in reversed(slices):
+            limit = self.require(self.expr(bound, scope), Type.INT, bound)
+            statements.append(f"{stream} = py_rt::islice_int({stream}, {limit}, {location});")
+        return "{ " + " ".join(statements) + f" {stream} }}"
+
+    def for_loop(self, node: ast.For, scope: Scope) -> list[str]:
         if node.orelse:
             self.error(node, "for/else is not supported")
         if not isinstance(node.target, ast.Name):
             self.error(node.target, "loop target must be a simple variable name")
         call = node.iter
-        if (
-            not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
-            or call.func.id != "range" or call.keywords or not 1 <= len(call.args) <= 3
-        ):
-            self.error(call, "for loops require range() with one to three positional integers")
-        args = [self.require(self.expr(arg, scope), Type.INT, arg) for arg in call.args]
-        if len(args) == 1:
-            args.insert(0, "0_i128")
-        if len(args) == 2:
-            args.append("1_i128")
+        binding = self.module_member(call.func) if isinstance(call, ast.Call) else None
+        if binding and binding[0] == "itertools":
+            iterator = self.itertools_iterator(call, binding[1], scope)
+        elif (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+              and call.func.id == "range" and not call.keywords and 1 <= len(call.args) <= 3):
+            args = [self.require(self.expr(arg, scope), Type.INT, arg) for arg in call.args]
+            if len(args) == 1:
+                args.insert(0, "0_i128")
+            if len(args) == 2:
+                args.append("1_i128")
+            iterator = f"py_rt::range({', '.join(args)}, {self.location(call)})"
+        else:
+            self.error(call, "for loops require range() with one to three positional integers "
+                             "or a supported itertools.repeat/islice call")
         variable = scope.bind(node.target, Type.INT)
         item = self.ident("item")
         scope.loop_depth += 1
         body = self.block(node.body, scope)
         scope.loop_depth -= 1
         return [
-            f"for {item} in py_rt::range({', '.join(args)}, {self.location(call)}) {{",
+            f"for {item} in {iterator} {{",
             *self.indent([f"{variable.rust_name} = Some({item});", *body]),
             "}",
         ]
@@ -945,7 +999,7 @@ class Compiler:
             scope.loop_depth -= 1
             return [f"while {cond} {{", *self.indent(body), "}"]
         if isinstance(node, ast.For):
-            return self.for_range(node, scope)
+            return self.for_loop(node, scope)
         if isinstance(node, (ast.Break, ast.Continue)):
             word = "break" if isinstance(node, ast.Break) else "continue"
             if not scope.loop_depth:

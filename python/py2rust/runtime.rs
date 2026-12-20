@@ -276,6 +276,9 @@ mod py_rt {
             Self(std::rc::Rc::new(std::cell::RefCell::new(items)))
         }
         pub fn len(&self) -> i128 { self.0.borrow().len() as i128 }
+        pub fn iter_live(self) -> IntStream {
+            IntStream { source: IntSource::LiveList(self, 0), remaining: i64::MAX }
+        }
         pub fn at(&self, index: i128, pos: Pos) -> i128 {
             let items = self.0.borrow();
             let n = items.len() as i128;
@@ -323,6 +326,62 @@ mod py_rt {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             write!(f, "{:?}", self.0.borrow().as_slice())
         }
+    }
+
+    enum IntSource {
+        Repeat(i128),
+        Display(std::vec::IntoIter<i128>),
+        LiveList(IntList, usize),
+    }
+
+    // One concrete state for the whole chain. Two-argument islice only stops
+    // earlier; after validating each limit in source order it can share this
+    // counter. Deep nesting does not generate deep Rust types or wrappers.
+    // The counters match signed 64-bit CPython regardless of Rust pointer width.
+    pub struct IntStream {
+        source: IntSource,
+        remaining: i64,
+    }
+
+    impl IntStream {
+        pub fn from_display(items: Vec<i128>) -> Self {
+            Self { source: IntSource::Display(items.into_iter()), remaining: i64::MAX }
+        }
+    }
+
+    impl Iterator for IntStream {
+        type Item = i128;
+
+        fn next(&mut self) -> Option<i128> {
+            if self.remaining == 0 { return None; }
+            let value = match &mut self.source {
+                IntSource::Repeat(value) => Some(*value),
+                IntSource::Display(items) => items.next(),
+                IntSource::LiveList(list, cursor) => {
+                    // Keep the original object's cursor, not a snapshot.
+                    // Release the borrow before the loop body can mutate it.
+                    let value = list.0.borrow().get(*cursor).copied();
+                    if value.is_some() { *cursor += 1; }
+                    value
+                }
+            };
+            self.remaining = if value.is_some() { self.remaining - 1 } else { 0 };
+            value
+        }
+    }
+
+    pub fn repeat_int(value: i128, times: i128, pos: Pos) -> IntStream {
+        let n = i64::try_from(times)
+            .unwrap_or_else(|_| fail(pos, "OverflowError: repeat count does not fit signed 64 bits"));
+        IntStream { source: IntSource::Repeat(value), remaining: n.max(0) }
+    }
+
+    pub fn islice_int(mut source: IntStream, stop: i128, pos: Pos) -> IntStream {
+        if !(0..=i128::from(i64::MAX)).contains(&stop) {
+            fail(pos, "ValueError: islice stop must be between zero and sys.maxsize");
+        }
+        source.remaining = source.remaining.min(stop as i64);
+        source
     }
 
     // Default bounds only. Follow CPython's midpoint choices even when an

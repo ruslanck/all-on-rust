@@ -187,6 +187,7 @@ def main():
                 "decimal": ([], ["Decimal"]),
                 "fractions": ([], ["Fraction"]),
                 "heapq": ([], ["heappush", "heappop"]),
+                "itertools": ([], ["repeat", "islice"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
                 "operator": ([], [
                     "abs", "add", "concat", "contains", "eq", "floordiv", "ge", "gt", "index",
@@ -209,6 +210,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "itertools":
+                    expected["required_use"] = "for loop header (possibly inside islice)"
                 assert actual == expected, (name, actual)
             output = folder / "must-not-exist.rs"
             bad = run([sys.executable, converter, "--list-modules", source, "-o", output], folder)
@@ -216,6 +219,101 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("itertools handles empty inputs and bounds, preserves loop binding", positive, """
+            from itertools import repeat as copies, islice as head
+            x = 4321
+            for x in copies(7, -9223372036854775808): print("unexpected")
+            for x in head((), 9223372036854775807): print("unexpected")
+            for x in head([7], 0): print("unexpected")
+            print(x)
+            for n in range(-2, 8):
+                for stop in range(7):
+                    for x in head(copies(n, n), stop): print(x, end=";")
+                    print("end", n, stop)
+            for x in head((-170141183460469231731687303715884105728, 0,
+                           170141183460469231731687303715884105727), 9223372036854775807): print(x)
+            print(x)
+        """)
+        check("huge repeats run lazily with finite islice, break and continue", positive, """
+            import itertools as streams
+            def f(value: int) -> int:
+                for x in streams.repeat(value, 9223372036854775807):
+                    return x
+                return 0
+            limit = 9223372036854775807
+            seen = 0
+            for x in streams.islice(streams.islice(streams.repeat(f(99), limit), limit), 3):
+                seen += 1
+                if seen == 1: continue
+                print(x)
+            for x in streams.repeat(-3, limit):
+                print(x)
+                break
+            print(seen, x)
+        """)
+        check("repeat/islice evaluate their arguments once in source order", positive, """
+            import itertools as it
+            def tap(value: int) -> int:
+                print(value, end=";")
+                return value
+            for item in it.islice(it.repeat(tap(40), tap(9)), tap(2)): print(item)
+            for item in it.islice([tap(4), tap(5), tap(6)], tap(0)): print("unexpected")
+            for item in it.islice((tap(3), tap(8)), tap(1)): print(item)
+        """)
+        # A wrapper type for each nested call exceeded stock rustc's query
+        # recursion limit even though this Python program was valid.
+        deep = "r(tap(77), 9223372036854775807)"
+        for i in range(190):
+            bound = "tap(2)" if i == 63 else f"tap({i + 3})" if i % 31 == 0 else "9223372036854775807"
+            deep = f"s({deep}, {bound})"
+        check("190 nested islice calls compile at stock rustc limits", positive,
+              "from itertools import repeat as r, islice as s\n"
+              "def tap(x: int) -> int:\n    print(x, end=';')\n    return x\n"
+              + f"for item in {deep}: print(item)")
+        check("named list iteration reads live values and keeps original object after rebinding", positive, """
+            from itertools import islice
+            from heapq import heappop, heappush
+            h = [2, 4, 6]
+            alias = h
+            for x in islice(h, 6):
+                print(x)
+                heappush(alias, x + 7)
+                h = []
+            print(alias, h)
+            h = [1, 2, 3, 4, 5]
+            for x in islice(h, heappop(h) + 10):
+                print(x, heappop(h))
+            print(h)
+        """)
+        for expr, tag in [
+                ("repeat(1, 9223372036854775808)", b"OverflowError"),
+                ("repeat(1, -9223372036854775809)", b"OverflowError"),
+                ("islice([9], -1)", b"ValueError"),
+                ("islice((), 9223372036854775808)", b"ValueError"),
+                ("islice(islice((), 0), -1)", b"ValueError"),
+                ("islice(repeat(4, 9223372036854775808), 0)", b"OverflowError")]:
+            check(f"itertools bounds checked when iterators are created: {expr}", runtime_reject,
+                  "from itertools import repeat, islice\nfor x in " + expr + ": pass", 2, tag, tag)
+        for expr, reason in [
+                ("r(3)", "2 positional"), ("r(3, times=2)", "2 positional"),
+                ("r(*[3, 2])", "2 positional"), ("r(True, 3)", "expected int"),
+                ("r(1, 2.0)", "expected int"), ("r('hello', 1)", "expected int"),
+                ("s([2], 0, 1)", "2 positional"), ("s([2], None)", "expected int"),
+                ("s([1.0], 1)", "expected int"), ("s([True], 1)", "expected int"),
+                ("s('hello', 2)", "islice source"), ("s(range(3), 2)", "islice source"),
+                ("s((x for x in range(5)), 2)", "islice source"),
+                ("s((), stop=0)", "2 positional"), ("s(r(1), 2)", "2 positional")]:
+            check(f"itertools refuses unsupported header: {expr}", rejection,
+                  "from itertools import islice as s, repeat as r\nfor x in " + expr + ": pass", token=reason)
+        for statement, reason in [
+                ("it = r(1, 5)", "for loop header"), ("print(s([1],2))", "for loop header"),
+                ("f = s", "direct call"), ("for x in allit.count(1): pass", "unsupported itertools")]:
+            check(f"itertools declines first-class iterators or unsupported functions: {statement}",
+                  rejection, "import itertools as allit\nfrom itertools import repeat as r, islice as s\n"
+                  + statement, line=3, token=reason)
+        check("itertools converter never executes a side effect in a bound", rejection,
+              "from itertools import repeat\nfor x in repeat(5, open('iter-marker','w')): pass",
+              marker="iter-marker")
         check("heapq aliases, push return, pop order, signed bounds and ties", positive, """
             import heapq as q
             from heapq import heappush as push, heappop as pop
