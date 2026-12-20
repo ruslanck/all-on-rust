@@ -204,6 +204,7 @@ def main():
                     "hexdigits", "octdigits", "printable", "punctuation", "whitespace",
                 ], []),
                 "typing": ([], ["cast"]),
+                "types": ([], ["SimpleNamespace"]),
             }
             assert set(report["modules"]) == set(manifest)
             for name, (constants, functions) in manifest.items():
@@ -238,6 +239,8 @@ def main():
                     expected["required_use"] = (
                         "cast(bare int/float/bool/str, value); preserves the actual value and its type"
                     )
+                if name == "types":
+                    expected["required_use"] = "SimpleNamespace() or explicit public int keyword fields; read-only"
                 assert actual == expected, (name, actual)
             output = folder / "must-not-exist.rs"
             bad = run([sys.executable, converter, "--list-modules", source, "-o", output], folder)
@@ -245,6 +248,70 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("SimpleNamespace: empty, keyword-only fields, aliases and representation", positive, """
+            import types as t
+            from types import SimpleNamespace as N
+            from operator import truth
+            e = t.SimpleNamespace()
+            obj = N(z=2, self=-9, mro=7, A1=3)
+            alias = obj
+            print(e, bool(e), not e, truth(obj), obj, str(alias), f"{alias}")
+            print(obj.z + obj.self, obj.mro * alias.A1, N(x=N(y=27).y).x)
+            print(N(lo=-170141183460469231731687303715884105728, hi=170141183460469231731687303715884105727))
+        """)
+        check("SimpleNamespace: equality by mapping, ordered prints, reassignment and typed branches", positive, """
+            from types import SimpleNamespace as N
+            from operator import eq, ne
+            p = N(y=3, x=4)
+            old = p
+            p = N(x=4, y=3)
+            print(old, p, old == p, ne(p, old), old != N(x=3, y=4))
+            print(eq(N(), N()), N() == N(x=1), N(a=9) != N(b=9))
+            for i in range(2):
+                pick = p if i else old
+                print(pick, pick.x, pick.y, pick and old, pick or p)
+        """, to_stdout=True)
+        check("SimpleNamespace: evaluate keywords once left-to-right even when shape decides equality", positive, """
+            from types import SimpleNamespace as N
+            def mark(n: int) -> int:
+                print(n)
+                return n
+            print(N(z=mark(1), a=mark(2)).z)
+            print(N(x=mark(3)) == N(y=mark(4)))
+            print(N(x=mark(5)) == N(x=mark(6)) == N(x=mark(7)))
+            print(bool(N(b=mark(8), a=mark(9))))
+        """)
+        ns_import = "from types import SimpleNamespace as N\n"
+        for expr, token, cls in (
+                ("N(a=1, b=1 // 0).a", b"division by zero", b"ZeroDivisionError"),
+                ("N(b=[][0], a=1 // 0)", b"IndexError", b"IndexError"),
+                ("N(a=1) != N(b=1 // 0)", b"division by zero", b"ZeroDivisionError"),
+                ("bool(N(x=1 // 0))", b"division by zero", b"ZeroDivisionError")):
+            check(f"SimpleNamespace: runtime error and source location in {expr}", runtime_reject,
+                  ns_import + "print(" + expr + ")", 2, token, cls)
+        for bad in ("N(1)", "N(*[])", "N(**{})", "N(x=1, **{'a': 2})",
+                    "N(x=1, x=2)", "N(x=1, ｘ=2)", "N(ｉｆ=1)", "N(_x=1)", "N(__dict__=1)",
+                    "N(имя=1)", "N(x=True)", "N(x=1.5)", "N(x='1')", "N(x=[])",
+                    "N(x=None)", "N(x=N(y=2))", "N(x=1).y", "N().__dict__", "N().__class__",
+                    "N() < N()", "N(x=1) is N(x=1)", "N() == 1", "N() == None",
+                    "len(N())", "repr(N())", "N()[0]", "N", "N(x=1).x()"):
+            check(f"SimpleNamespace rejects unsupported expression {bad}", rejection,
+                  ns_import + "print(" + bad + ")")
+        for stmt in ("obj.x = 2", "obj.x += 1", "del obj.x", "obj.y = 1",
+                     "obj = N(y=1)", "obj = 3", "print(obj.__dict__)"):
+            check(f"SimpleNamespace rejects mutation or incompatible shape: {stmt}", rejection,
+                  ns_import + "obj = N(x=1)\n" + stmt, line=3)
+        for source, line in (
+                ("from types import ModuleType", 1), ("import types\nprint(types.MappingProxyType({}))", 2),
+                ("from types import SimpleNamespace as str", 1), ("import types as __annotations__", 1),
+                ("from types import SimpleNamespace as ｉｆ", 1), (ns_import + "N = 9", 2),
+                (ns_import + "def f(N: int) -> int: return 1", 2),
+                ("def f(N: int) -> int: return 1\n" + ns_import, 1),
+                (ns_import + "def f() -> int:\n    x = N(v=1).v\n    N = 2\n    return x", 4)):
+            check("SimpleNamespace import and binding boundaries: " + source.strip(),
+                  rejection, source, line=line)
+        check("SimpleNamespace never executes unsupported keyword values during translation", rejection,
+              ns_import + "print(N(x=open('marker', 'w')))", marker="marker")
         check("typing.cast and its import aliases preserve actual scalar types", positive, """
             import typing
             import typing as t

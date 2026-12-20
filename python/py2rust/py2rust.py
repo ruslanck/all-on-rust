@@ -99,7 +99,19 @@ class RecordType:
     rs = "py_rt::IntRecord"
 
 
-Kind = Type | RecordType
+@dataclass(frozen=True)
+class NamespaceType:
+    # Field order is an instance property, not part of the type. This lets two
+    # branches build the same fields in different orders without losing either.
+    fields: frozenset[str]
+    rs = "py_rt::IntNamespace"
+
+    @property
+    def py(self) -> str:
+        return "SimpleNamespace(" + ", ".join(sorted(self.fields)) + ")"
+
+
+Kind = Type | RecordType | NamespaceType
 
 
 @dataclass(frozen=True)
@@ -185,6 +197,7 @@ MODULES: dict[str, ModuleAdapter] = {
          for name, text in STRING_CONSTANTS.items()},
         {},
     ),
+    "types": ModuleAdapter({}, {"SimpleNamespace": 0}),  # zero positional arguments
     "typing": ModuleAdapter({}, {"cast": 2}),
 }
 
@@ -215,6 +228,8 @@ def capabilities() -> dict:
                    if name == "functools" else {}),
                 **({"required_use": "for loop header (possibly inside islice)"}
                    if name == "itertools" else {}),
+                **({"required_use": "SimpleNamespace() or explicit public int keyword fields; read-only"}
+                   if name == "types" else {}),
                 **({"required_use": "cast(bare int/float/bool/str, value); preserves the actual value and its type"}
                    if name == "typing" else {}),
             }
@@ -351,8 +366,8 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses"}:
-                allowed_name = self.public_record_name if binding[0] == "dataclasses" else self.public_ascii_name
+            if binding[0] in {"enum", "dataclasses", "types"}:
+                allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
             if self.imports.get(name) == binding:
@@ -549,6 +564,10 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if isinstance(obj.kind, NamespaceType):
+                if node.attr not in obj.kind.fields:
+                    self.error(node, f"SimpleNamespace has no supported field {node.attr!r}")
+                return Value(Type.INT, f"({obj.text}).int_field({rust_string(node.attr)})")
             if isinstance(obj.kind, RecordType) and node.attr in obj.kind.fields:
                 index = obj.kind.fields.index(node.attr)
                 return Value(Type.INT, f"({obj.text}).int_at({index})")
@@ -642,7 +661,7 @@ class Compiler:
             return f"!({s}).is_empty()"
         if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS):
             return f"({s}).len() != 0"
-        if isinstance(value.kind, RecordType) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
             return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
@@ -656,7 +675,7 @@ class Compiler:
             return f"py_rt::fstr({value.text})"
         if value.kind == Type.COMPLEX:
             return f"({value.text}).text()"
-        if isinstance(value.kind, RecordType) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
@@ -736,6 +755,10 @@ class Compiler:
         token = COMPARE_RUST.get(type(op))
         if token is None:
             self.error(node, f"unsupported comparison {type(op).__name__}")
+        if isinstance(left.kind, NamespaceType) and isinstance(right.kind, NamespaceType):
+            if not isinstance(op, (ast.Eq, ast.NotEq)):
+                self.error(node, "SimpleNamespace supports == and != but not ordering")
+            return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if isinstance(left.kind, RecordType) and isinstance(right.kind, RecordType):
             if not isinstance(op, (ast.Eq, ast.NotEq)):
                 self.error(node, "these @dataclass records support equality but not ordering")
@@ -940,6 +963,26 @@ class Compiler:
                      f"{{ let mut {values} = Vec::with_capacity({len(items)}); {pushes} "
                      f"let {counts} = py_rt::counter_int({values}); {counts}.most_common({n}) }}")
 
+    def namespace_call(self, node: ast.Call, scope: Scope) -> Value:
+        if node.args:
+            self.error(node, "SimpleNamespace only accepts explicit keyword fields in this subset")
+        # Emit a statement per field, in Python evaluation order. No nested
+        # vec! macro expansion, stack-sized array, or duplicate evaluations.
+        fields: set[str] = set()
+        entries = self.ident("ns_entries")
+        lines = [f"let mut {entries} = Vec::with_capacity({len(node.keywords)});"]
+        for field in node.keywords:
+            key = field.arg
+            if key is None:
+                self.error(field, "SimpleNamespace does not support ** expansion")
+            if not self.public_record_name(key) or key in fields:
+                self.error(field, f"unsupported or repeated SimpleNamespace field {key!r}")
+            fields.add(key)
+            value = self.require(self.expr(field.value, scope), Type.INT, field.value)
+            lines.append(f"{entries}.push(({rust_string(key)}, {value}));")
+        lines.append(f"py_rt::IntNamespace::new({entries})")
+        return Value(NamespaceType(frozenset(fields)), "{ " + " ".join(lines) + " }")
+
     def adapter_call(self, module: str, member: str, node: ast.Call, scope: Scope) -> Value:
         count = MODULES[module].functions.get(member)
         if count is None:
@@ -1024,6 +1067,9 @@ class Compiler:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
             return self.print_call(node, scope)
+        binding = self.module_member(node.func)
+        if binding == ("types", "SimpleNamespace"):
+            return self.namespace_call(node, scope)
         if node.keywords or any(isinstance(arg, ast.Starred) for arg in node.args):
             self.error(node, "only positional arguments are supported for this call")
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
@@ -1043,7 +1089,6 @@ class Compiler:
             text = self.require(self.expr(arg, scope), Type.STR, arg)
             return Value(Type.DECIMAL_TUPLE,
                          f"py_rt::decimal_tuple(&({text}), {self.location(constructor)})")
-        binding = self.module_member(node.func)
         if binding is not None:
             return self.adapter_call(*binding, node, scope)
         if name in self.records:

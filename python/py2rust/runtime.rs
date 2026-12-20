@@ -43,6 +43,42 @@ mod py_rt {
         }
     }
 
+    // Namespace display follows construction order, but namespace equality
+    // compares mappings. Keep both views; clones share the read-only storage.
+    struct NamespaceFields {
+        ordered: Vec<(&'static str, i128)>,
+        by_name: std::collections::BTreeMap<&'static str, i128>,
+    }
+
+    #[derive(Clone)]
+    pub struct IntNamespace(std::rc::Rc<NamespaceFields>);
+
+    impl IntNamespace {
+        pub fn new(ordered: Vec<(&'static str, i128)>) -> Self {
+            let by_name = ordered.iter().copied().collect();
+            Self(std::rc::Rc::new(NamespaceFields { ordered, by_name }))
+        }
+
+        // The frontend statically checks that this public field exists on
+        // every accepted control-flow path; there are no field mutations.
+        pub fn int_field(&self, name: &str) -> i128 { self.0.by_name[name] }
+    }
+
+    impl PartialEq for IntNamespace {
+        fn eq(&self, other: &Self) -> bool { self.0.by_name == other.0.by_name }
+    }
+
+    impl std::fmt::Display for IntNamespace {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("namespace(")?;
+            for (i, (name, value)) in self.0.ordered.iter().enumerate() {
+                if i != 0 { f.write_str(", ")?; }
+                write!(f, "{name}={value}")?;
+            }
+            f.write_str(")")
+        }
+    }
+
     pub fn fail(pos: Pos, message: &str) -> ! {
         let _ = writeln!(
             io::stderr().lock(),
