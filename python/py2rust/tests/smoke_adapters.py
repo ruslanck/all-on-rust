@@ -193,6 +193,7 @@ def main():
                 "heapq": ([], ["heappush", "heappop"]),
                 "itertools": ([], ["repeat", "islice"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
+                "numbers": ([], []),
                 "operator": ([], [
                     "abs", "add", "concat", "contains", "eq", "floordiv", "ge", "gt", "index",
                     "le", "lt", "mod", "mul", "ne", "neg", "not_", "pos", "pow", "sub",
@@ -235,6 +236,11 @@ def main():
                     )
                 if name == "itertools":
                     expected["required_use"] = "for loop header (possibly inside islice)"
+                if name == "numbers":
+                    expected["classinfo"] = ["Integral"]
+                    expected["required_use"] = (
+                        "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
+                    )
                 if name == "typing":
                     expected["required_use"] = (
                         "cast(bare int/float/bool/str, value); preserves the actual value and its type"
@@ -248,6 +254,110 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("numbers.Integral: four scalar types, aliases and i128 endpoints", positive, """
+            import numbers
+            import numbers as ns
+            from numbers import Integral as _I
+            from numbers import Integral
+            from numbers import Integral
+            low = -170141183460469231731687303715884105728
+            high = 170141183460469231731687303715884105727
+            print(isinstance(low, numbers.Integral), isinstance(high, _I), isinstance(0, ns.Integral))
+            print(isinstance(False, Integral), isinstance(True, numbers.Integral))
+            print(isinstance(4.0, Integral), isinstance(-0.0, _I), isinstance(1e-300, ns.Integral))
+            flag: bool = isinstance("12", ns.Integral)
+            print(flag, isinstance("", _I), isinstance("壹", _I), isinstance(flag, _I))
+        """)
+        check("numbers.Integral: evaluate once in order and only on a live branch", positive, """
+            from numbers import Integral as I
+            def tap(x: int) -> int:
+                print("visit", x)
+                return x
+            def test(x: float) -> bool:
+                return isinstance(x, I)
+            print(isinstance(tap(1), I), isinstance(str(tap(2)), I), isinstance(float(tap(3)), I))
+            result = isinstance(isinstance(str(tap(4)), I), I)
+            print(result, test(0.0), False and isinstance(tap(5), I), True or isinstance(tap(6), I))
+            print(f"{isinstance(tap(7), I)}" if result else str(isinstance(tap(8), I)))
+        """, to_stdout=True)
+        check("numbers.Integral: consuming values changes the shared heap even for false tests", positive, """
+            from numbers import Integral
+            from heapq import heappop
+            h = [2, 4, 8, 6]
+            alias = h
+            while isinstance(heappop(h), Integral) and len(h) > 2:
+                print(alias)
+            print(isinstance(str(heappop(alias)), Integral), h, isinstance(bool(heappop(h)), Integral), h)
+        """)
+        check("numbers.Integral: test actual cast/former adapter values, not the written hints", positive, """
+            import numbers as n
+            from typing import cast
+            from types import SimpleNamespace
+            from enum import IntEnum
+            class Level(IntEnum):
+                HIGH = 8
+            print(isinstance(cast(int, "7"), n.Integral), isinstance(cast(str, 7), n.Integral))
+            print(isinstance(SimpleNamespace(x=3).x, n.Integral), isinstance(Level.HIGH.value, n.Integral))
+            print(isinstance(Level.HIGH.name, n.Integral), isinstance(3 > 2, n.Integral))
+        """)
+        check("numbers.Integral: 200 parenthesized tests produce a flat native expression", positive,
+              "from numbers import Integral as I\nflag = " + "isinstance(" * 200
+              + "'0'" + ", I)" * 200 + "\nprint(flag)")
+        check("isinstance remains available as an ordinary user function name", positive, """
+            import numbers
+            def isinstance(x: int, y: int) -> int:
+                return x - y
+            print(isinstance(8, 2))
+        """)
+        check("isinstance remains available as a parameter or ordinary variable", positive, """
+            def f(isinstance: int) -> int:
+                return isinstance * 2
+            isinstance = 11
+            print(f(isinstance), isinstance)
+        """)
+        check("previously supported imported callable named isinstance keeps its behavior", positive, """
+            from operator import abs as isinstance
+            print(isinstance(-42))
+        """)
+        num_import = "from numbers import Integral as I\n"
+        for expr, token, cls in (
+                ("isinstance(1 // 0, I)", b"division by zero", b"ZeroDivisionError"),
+                ("isinstance(str([][0]), I)", b"IndexError", b"IndexError"),
+                ("isinstance(isinstance(float(1 // 0), I), I)", b"division by zero", b"ZeroDivisionError")):
+            check(f"numbers.Integral preserves argument error in {expr}", runtime_reject,
+                  num_import + "print(\n    " + expr + ")", 3, token, cls)
+        for other in ("1j", "None", "[1, 2]", "I", "123_456_789_123_456_789_123_456_789_123_456_789_123_456_789"):
+            check(f"numbers.Integral rejects unsupported value {other}", rejection,
+                  num_import + "print(isinstance(" + other + ", I))")
+        for other in ("int", "bool", "I if True else I", "(I, int)", "'Integral'", "42",
+                      "1 + 2", "I | int", "I()", "None", "I.__class__", "missing"):
+            check(f"numbers.Integral rejects unsupported class information {other}", rejection,
+                  num_import + "print(isinstance(1, " + other + "))", token="explicitly imported")
+        for expr in ("isinstance()", "isinstance(1)", "isinstance(1, I, I)", "isinstance(*[1], I)",
+                     "isinstance(1, classinfo=I)", "isinstance(1, I, **{})", "I", "I(1)",
+                     "I.register(int)", "issubclass(int, I)", "isinstance"):
+            check(f"numbers.Integral rejects unsupported operation {expr}", rejection,
+                  num_import + "print(" + expr + ")")
+        for src, line in (
+                ("from numbers import Number", 1), ("from numbers import *", 1),
+                ("import numbers as int", 1), ("from numbers import Integral as isinstance", 1),
+                ("import numbers as __annotations__", 1), ("from numbers import Integral as ｉｆ", 1),
+                ("print(isinstance(1, Integral))", 1), ("import math as n\nprint(isinstance(1, n.Integral))", 2),
+                ("import numbers as n\nprint(isinstance(1, n.Real))", 2),
+                (num_import + "J = I\nprint(isinstance(1, J))", 2),
+                (num_import + "I = 3", 2), (num_import + "isinstance = 3\nprint(isinstance(1, I))", 3),
+                (num_import + "def f(isinstance: int) -> bool:\n    return isinstance(1, I)", 3),
+                (num_import + "def f() -> bool:\n    ok = isinstance(1, I)\n    isinstance = 3\n    return ok", 3),
+                (num_import + "def f() -> bool:\n    return isinstance(1, I)\nisinstance = 1", 3),
+                (num_import + "def f() -> bool:\n    return isinstance(1, I)\n__builtins__ = 1", 3),
+                (num_import + "def f(I: int) -> bool: return isinstance(1, I)", 2),
+                ("def f(I: int) -> bool: return isinstance(1, I)\n" + num_import, 1),
+                (num_import + "import math as __builtins__\ndef f() -> bool: return isinstance(1, I)", 3),
+                ("import numbers as n\nn.Integral = 1", 2),
+                (num_import + "from enum import IntEnum\nclass E(IntEnum):\n    A = 1\nprint(isinstance(E.A, I))", 5)):
+            check("numbers.Integral imports, shadowing and declarations: " + src.strip(), rejection, src, line=line)
+        check("numbers.Integral never executes an unsupported argument at translation time", rejection,
+              num_import + "print(isinstance(open('marker', 'w'), I))", marker="marker")
         check("SimpleNamespace: empty, keyword-only fields, aliases and representation", positive, """
             import types as t
             from types import SimpleNamespace as N

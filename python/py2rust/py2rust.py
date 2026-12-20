@@ -162,6 +162,7 @@ class ModuleAdapter:
     functions: dict[str, int]
     class_bases: tuple[str, ...] = ()
     decorators: tuple[str, ...] = ()
+    classinfo: tuple[str, ...] = ()
 
 
 MODULES: dict[str, ModuleAdapter] = {
@@ -182,6 +183,7 @@ MODULES: dict[str, ModuleAdapter] = {
         },
         dict.fromkeys(("sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"), 1),
     ),
+    "numbers": ModuleAdapter({}, {}, classinfo=("Integral",)),
     "operator": ModuleAdapter(
         {},
         {
@@ -217,6 +219,9 @@ def capabilities() -> dict:
                 **({"class_bases": list(adapter.class_bases),
                     "required_use": "top-level IntEnum with signed integer literal members; Class.MEMBER.name or .value"}
                    if adapter.class_bases else {}),
+                **({"classinfo": list(adapter.classinfo),
+                    "required_use": "isinstance(int/bool/float/str value, imported Integral); no ABC registration"}
+                   if adapter.classinfo else {}),
                 **({"required_result_attribute": {"Fraction": list(FRACTION_FIELDS)}}
                    if name == "fractions" else {}),
                 **({"required_result_method": {"Counter": "most_common(n)"},
@@ -246,7 +251,7 @@ class Scope:
         self.loop_depth = 0
         # Older accepted programs may bind a variable/parameter named complex.
         # Even a later assignment makes a name local throughout a Python function.
-        self.shadows_complex = bool(signature and compiler.stores_complex(signature.node.body))
+        self.builtin_stores = compiler.builtin_stores(signature.node.body) if signature else set()
         if signature:
             for index, (name, kind) in enumerate(signature.arguments):
                 self.variables[name] = Variable(
@@ -289,12 +294,18 @@ class Compiler:
         self.enums: dict[str, dict[str, str]] = {}
         self.records: dict[str, RecordType] = {}
         self.enum_constants: list[str] = []
-        self.main_stores_complex = False
+        self.main_builtin_stores: set[str] = set()
 
     @staticmethod
-    def stores_complex(body: list[ast.stmt]) -> bool:
-        return any(isinstance(n, ast.Name) and n.id == "complex" and isinstance(n.ctx, ast.Store)
-                   for stmt in body for n in ast.walk(stmt))
+    def builtin_stores(body: list[ast.stmt]) -> set[str]:
+        # complex and isinstance could be ordinary variables in older versions;
+        # a replacement module __builtins__ also makes builtin lookup ambiguous.
+        return {n.id for stmt in body for n in ast.walk(stmt) if isinstance(n, ast.Name)
+                and n.id in {"complex", "isinstance", "__builtins__"} and isinstance(n.ctx, ast.Store)}
+
+    def shadowed_builtin(self, name: str, scope: Scope) -> bool:
+        return (name in self.imports or name in scope.variables or name in scope.builtin_stores
+                or bool(scope.signature and name in self.main_builtin_stores))
 
     def position(self, node: ast.AST) -> tuple[int, int]:
         line = getattr(node, "lineno", 1)
@@ -354,7 +365,8 @@ class Compiler:
             adapter = self.validate_module(node, module)
             for alias in node.names:
                 if (alias.name not in adapter.constants and alias.name not in adapter.functions
-                        and alias.name not in adapter.class_bases and alias.name not in adapter.decorators):
+                        and alias.name not in adapter.class_bases and alias.name not in adapter.decorators
+                        and alias.name not in adapter.classinfo):
                     self.error(alias, f"unsupported {module} member {alias.name!r}")
                 bindings.append((alias, (module, alias.name)))
         if after_code:
@@ -366,6 +378,9 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
+            if binding[0] == "numbers" and (name in vars(builtins) or keyword.iskeyword(name)
+                    or (name.startswith("__") and name.endswith("__"))):
+                self.error(alias, "numbers imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
@@ -559,6 +574,8 @@ class Compiler:
                 self.error(node, f"{module}.{member} is only supported as a bare class decorator")
             if member in adapter.class_bases:
                 self.error(node, f"{module}.{member} is only supported as a class base")
+            if member in adapter.classinfo:
+                self.error(node, f"{module}.{member} is only supported as the second argument of isinstance")
             self.error(node, f"unsupported {module} member {member!r}")
         if isinstance(node, ast.Name):
             return self.read_variable(node, scope)
@@ -1063,6 +1080,30 @@ class Compiler:
         self.error(node, f"unsupported function {name!r}")
         raise AssertionError("unreachable")
 
+    def integral_test(self, node: ast.Call, scope: Scope) -> Value:
+        # A chain of Integral tests only evaluates one source expression. Every
+        # outer test receives an actual bool, which is an Integral in Python.
+        # Validate all class arguments without nesting hundreds of Rust blocks.
+        nested = False
+        while True:
+            if (node.keywords or len(node.args) != 2
+                    or any(isinstance(a, ast.Starred) for a in node.args)):
+                self.error(node, "isinstance requires exactly two positional arguments")
+            value_node, classinfo = node.args
+            if self.module_member(classinfo) != ("numbers", "Integral"):
+                self.error(classinfo, "isinstance requires an explicitly imported numbers.Integral")
+            if not (isinstance(value_node, ast.Call) and isinstance(value_node.func, ast.Name)
+                    and value_node.func.id == "isinstance"):
+                break
+            nested, node = True, value_node
+        value = self.expr(value_node, scope)
+        if value.kind not in (Type.INT, Type.BOOL, Type.FLOAT, Type.STR):
+            self.error(value_node, "numbers.Integral check supports only int, bool, float, or str values")
+        result = "true" if nested or value.kind in (Type.INT, Type.BOOL) else "false"
+        # The static type decides the answer, not whether the input runs: keep
+        # all native side effects and runtime errors, including those for False.
+        return Value(Type.BOOL, f"{{ let _ = {value.text}; {result} }}")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
@@ -1110,13 +1151,20 @@ class Compiler:
             return Value(fn.result, f"{fn.rust_name}({', '.join(values)})")
         if name == "range":
             self.error(node, "range() is supported only in the for loop header")
+        if name == "isinstance":
+            # A user function or an imported adapter function with this name
+            # has already been resolved above. Never treat a rebound name as
+            # the builtin, including function locals bound only on a later line.
+            if (self.shadowed_builtin(name, scope) or self.declared("__builtins__")
+                    or (scope.signature and "__builtins__" in self.main_builtin_stores)):
+                self.error(node, "a shadowed isinstance is not the supported builtin")
+            return self.integral_test(node, scope)
         if name == "complex":
             # Named user functions / explicitly imported functions won above.
             # Do not silently call the builtin if a module, variable or argument
             # shadows it. Calls from functions with a dynamically rebound module
             # global are deliberately outside the statically resolved subset.
-            if (name in self.imports or name in scope.variables or scope.shadows_complex
-                    or (scope.signature and self.main_stores_complex)):
+            if self.shadowed_builtin(name, scope):
                 self.error(node, "a shadowed complex constructor is not callable in this subset")
             if len(node.args) > 2:
                 self.error(node, "complex() accepts at most two positional arguments")
@@ -1350,7 +1398,7 @@ class Compiler:
                     self.register_enum(node)
             else:
                 main_nodes.append(node)
-        self.main_stores_complex = self.stores_complex(main_nodes)
+        self.main_builtin_stores = self.builtin_stores(main_nodes)
         funcs = [self.compile_function(fn) for fn in self.functions.values()]
         scope = Scope(self)
         main_body = self.block(main_nodes, scope)
