@@ -66,6 +66,8 @@ class Type(Enum):
     BOOL = ("bool", "bool")
     STR = ("str", "String")
     NONE = ("None", "()")
+    DECIMAL_TUPLE = ("DecimalTuple", "py_rt::DecimalTuple")
+    DIGITS = ("tuple of decimal digits", "py_rt::Digits")
 
     @property
     def py(self) -> str:
@@ -76,9 +78,11 @@ class Type(Enum):
         return self.value[1]
 
 
-HINTS = {kind.py: kind for kind in Type if kind != Type.NONE}
+# Decimal tuple values are inferred, not names implicitly added to Python scope.
+HINTS = {k.py: k for k in (Type.INT, Type.FLOAT, Type.COMPLEX, Type.BOOL, Type.STR)}
 NUMBER = {Type.INT, Type.FLOAT}
 FRACTION_FIELDS = {"numerator": 0, "denominator": 1}
+DECIMAL_FIELDS = {"sign": Type.INT, "digits": Type.DIGITS, "exponent": Type.INT}
 
 
 @dataclass(frozen=True)
@@ -131,6 +135,7 @@ class ModuleAdapter:
 
 MODULES: dict[str, ModuleAdapter] = {
     "cmath": ModuleAdapter({}, {"phase": 1}),
+    "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
     "math": ModuleAdapter(
         {
@@ -168,6 +173,8 @@ def capabilities() -> dict:
                 "functions": sorted(adapter.functions),
                 **({"required_result_attribute": {"Fraction": list(FRACTION_FIELDS)}}
                    if name == "fractions" else {}),
+                **({"required_result_method": {"Decimal": "as_tuple()"},
+                    "as_tuple_fields": list(DECIMAL_FIELDS)} if name == "decimal" else {}),
             }
             for name, adapter in MODULES.items()
         },
@@ -382,6 +389,33 @@ class Compiler:
             self.error(node, f"unsupported {module} member {member!r}")
         if isinstance(node, ast.Name):
             return self.read_variable(node, scope)
+        if isinstance(node, ast.Attribute):
+            obj = self.expr(node.value, scope)
+            if obj.kind == Type.DECIMAL_TUPLE and node.attr in DECIMAL_FIELDS:
+                return Value(DECIMAL_FIELDS[node.attr], f"({obj.text}).{node.attr}")
+            self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
+        if isinstance(node, ast.Subscript):
+            obj = self.expr(node.value, scope)
+            key = node.slice
+            if obj.kind == Type.DIGITS:
+                if isinstance(key, ast.Slice):
+                    self.error(node, "digit tuple slices are not supported")
+                idx = self.require(self.expr(key, scope), Type.INT, key)
+                return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind == Type.DECIMAL_TUPLE:
+                # The record is heterogeneous. Choosing the field at translation
+                # time is safe only for a plain in-range integer literal.
+                factor = 1
+                if isinstance(key, ast.UnaryOp) and isinstance(key.op, (ast.UAdd, ast.USub)):
+                    factor = -1 if isinstance(key.op, ast.USub) else 1
+                    key = key.operand
+                if isinstance(key, ast.Constant) and type(key.value) is int:
+                    idx = factor * key.value
+                    if -3 <= idx < 3:
+                        field = tuple(DECIMAL_FIELDS)[idx]
+                        return Value(DECIMAL_FIELDS[field], f"({obj.text}).{field}")
+                self.error(node, "DecimalTuple requires a literal index from -3 to 2")
+            self.error(node, f"subscripts of {obj.kind.py} are unsupported")
         if isinstance(node, ast.UnaryOp):
             if (
                 isinstance(node.op, ast.USub)
@@ -443,6 +477,9 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
+        if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS):
+            # Both are nonempty; still evaluate the expression, including errors.
+            return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value) -> str:
@@ -454,6 +491,8 @@ class Compiler:
             return f"py_rt::fstr({value.text})"
         if value.kind == Type.COMPLEX:
             return f"({value.text}).text()"
+        if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS):
+            return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
         return f'{{ {value.text}; String::from("None") }}'
@@ -685,6 +724,8 @@ class Compiler:
             return self.median_call(node, scope)
         if module == "fractions" and member == "Fraction":
             self.error(node, "fractions.Fraction must have an immediate .numerator or .denominator")
+        if module == "decimal" and member == "Decimal":
+            self.error(node, "decimal.Decimal requires an immediate .as_tuple() in this subset")
         values = [self.expr(arg, scope) for arg in node.args]
         if module == "math":
             return self.math_call(member, node, values[0])
@@ -698,6 +739,8 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS):
+                return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
         if name == "abs":
@@ -731,6 +774,20 @@ class Compiler:
             return self.print_call(node, scope)
         if node.keywords or any(isinstance(arg, ast.Starred) for arg in node.args):
             self.error(node, "only positional arguments are supported for this call")
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("decimal", "Decimal")):
+            constructor = node.func.value
+            if node.func.attr != "as_tuple":
+                self.error(node.func, "decimal.Decimal supports only .as_tuple() in this subset")
+            if node.args:
+                self.error(node, "as_tuple() takes no arguments")
+            if (len(constructor.args) != 1 or constructor.keywords
+                    or isinstance(constructor.args[0], ast.Starred)):
+                self.error(constructor, "decimal.Decimal expects one positional str argument")
+            arg = constructor.args[0]
+            text = self.require(self.expr(arg, scope), Type.STR, arg)
+            return Value(Type.DECIMAL_TUPLE,
+                         f"py_rt::decimal_tuple(&({text}), {self.location(constructor)})")
         binding = self.module_member(node.func)
         if binding is not None:
             return self.adapter_call(*binding, node, scope)

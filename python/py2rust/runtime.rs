@@ -68,6 +68,98 @@ mod py_rt {
     pub fn neg(a: i128, pos: Pos) -> i128 { checked(a.checked_neg(), pos) }
     pub fn abs(a: i128, pos: Pos) -> i128 { checked(a.checked_abs(), pos) }
 
+    // Decimal.as_tuple() returns a heterogeneous named tuple; it is not a
+    // formatted string or an approximate real number. Digits are always 0..=9.
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct Digits(Vec<u8>);
+
+    impl Digits {
+        pub fn len(&self) -> i128 { self.0.len() as i128 }
+        pub fn at(&self, index: i128, pos: Pos) -> i128 {
+            let i = if index < 0 { self.len() + index } else { index };
+            if !(0..self.len()).contains(&i) { fail(pos, "IndexError: tuple index out of range"); }
+            i128::from(self.0[i as usize])
+        }
+    }
+
+    impl std::fmt::Display for Digits {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("(")?;
+            for (i, digit) in self.0.iter().enumerate() {
+                if i > 0 { f.write_str(", ")?; }
+                write!(f, "{digit}")?;
+            }
+            if self.0.len() == 1 { f.write_str(",")?; }
+            f.write_str(")")
+        }
+    }
+
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct DecimalTuple { pub sign: i128, pub digits: Digits, pub exponent: i128 }
+
+    impl DecimalTuple { pub fn len(&self) -> i128 { 3 } }
+
+    impl std::fmt::Display for DecimalTuple {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "DecimalTuple(sign={}, digits={}, exponent={})",
+                   self.sign, self.digits, self.exponent)
+        }
+    }
+
+    pub fn decimal_tuple(text: &str, pos: Pos) -> DecimalTuple {
+        const EMAX: i128 = 999_999_999_999_999_999;    // CPython 64-bit _decimal
+        const ETINY: i128 = -1_999_999_999_999_999_997;
+        const RANGE: &str = "InvalidOperation: Decimal outside the 64-bit CPython exponent range";
+        const SYNTAX: &str = "InvalidOperation: invalid finite decimal syntax";
+        // CPython also accepts some alternate spellings; exclude them explicitly
+        // rather than treating a sign/underscore/Unicode digit as an ordinary zero.
+        if !text.is_ascii() || text.bytes().any(|b| b.is_ascii_whitespace() || b == b'_') {
+            fail(pos, "unsupported Decimal spelling: use ASCII digits without whitespace or underscores");
+        }
+        let b = text.as_bytes();
+        let negative = b.first() == Some(&b'-');
+        let mut i = usize::from(negative || b.first() == Some(&b'+'));
+        if b.get(i).is_some_and(|x| x.is_ascii_alphabetic()) {
+            let special = text[i..].to_ascii_lowercase();
+            if special == "inf" || special == "infinity"
+                || ["nan", "snan"].iter().any(|p|
+                    special.strip_prefix(p).is_some_and(|s| s.bytes().all(|c| c.is_ascii_digit()))) {
+                fail(pos, "unsupported non-finite Decimal: finite values only");
+            }
+        }
+        let (mut digits, mut frac, mut dot, mut any_digit) = (Vec::new(), 0_i128, false, false);
+        while let Some(&c) = b.get(i) {
+            if c.is_ascii_digit() {
+                any_digit = true;
+                if dot { frac += 1; }
+                if !digits.is_empty() || c != b'0' { digits.push(c - b'0'); }
+            } else if c == b'.' && !dot {
+                dot = true;
+            } else { break; }
+            i += 1;
+        }
+        if !any_digit { fail(pos, SYNTAX); }
+        if digits.is_empty() { digits.push(0); }
+        let mut explicit = 0_i128;
+        if matches!(b.get(i), Some(b'e' | b'E')) {
+            i += 1;
+            let neg_exp = b.get(i) == Some(&b'-');
+            if neg_exp || b.get(i) == Some(&b'+') { i += 1; }
+            let exp = &b[i..];
+            if exp.is_empty() || !exp.iter().all(u8::is_ascii_digit) { fail(pos, SYNTAX); }
+            for &d in exp {
+                explicit = explicit.checked_mul(10).and_then(|v| v.checked_add(i128::from(d - b'0')))
+                    .unwrap_or_else(|| fail(pos, RANGE));
+            }
+            if neg_exp { explicit = -explicit; }
+        } else if i != b.len() { fail(pos, SYNTAX); }
+        let exponent = explicit.checked_sub(frac).unwrap_or_else(|| fail(pos, RANGE));
+        // Enforce the stored exponent's lower bound and the adjusted exponent's
+        // upper bound *after* applying fractional scale, even for signed zero.
+        if exponent < ETINY || exponent > EMAX - (digits.len() as i128 - 1) { fail(pos, RANGE); }
+        DecimalTuple { sign: i128::from(negative), digits: Digits(digits), exponent }
+    }
+
     pub fn fraction_pair(n: i128, d: i128, pos: Pos) -> (i128, i128) {
         if d == 0 { fail(pos, "ZeroDivisionError: fractions.Fraction denominator is zero"); }
         // MIN has no positive signed counterpart. Reduce the magnitudes first:

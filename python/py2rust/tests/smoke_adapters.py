@@ -183,6 +183,7 @@ def main():
             ), desc(version)
             manifest = {
                 "cmath": ([], ["phase"]),
+                "decimal": ([], ["Decimal"]),
                 "fractions": ([], ["Fraction"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
                 "operator": ([], [
@@ -203,12 +204,84 @@ def main():
                             "functions": sorted(functions)}
                 if name == "fractions":
                     expected["required_result_attribute"] = {"Fraction": ["numerator", "denominator"]}
+                if name == "decimal":
+                    expected["required_result_method"] = {"Decimal": "as_tuple()"}
+                    expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
                 assert actual == expected, (name, actual)
             output = folder / "must-not-exist.rs"
             bad = run([sys.executable, converter, "--list-modules", source, "-o", output], folder)
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        # All CPython programs here are self-authored fixed fixtures, never user input.
+        dhead = "from decimal import Decimal as D\n"
+        emax, etiny = 999_999_999_999_999_999, -1_999_999_999_999_999_997
+        texts = ["0", "-0", "+0.000", "-.00", "-0E+4", "+000.10e+3", "12.",
+                 ".0500", "0.00120e-2", "000001230.45000E-02", "1e1000000",
+                 "9" * 150 + ".00100", "-000020E+" + "0" * 90 + "001",
+                 f".1e{emax + 1}", f"-0.0e{emax + 1}", f"1e{etiny}",
+                 f"100e{emax - 2}", f"0.0e{etiny + 1}"]
+        check("Decimal tuple, all fields, and both index forms match exact CPython output", positive,
+              "import decimal as dec\n" + dhead + "\n".join(
+                  f"t = dec.Decimal({s!r}).as_tuple()\n"
+                  f"print(t, D({s!r}).as_tuple().exponent, t.sign, t.digits, "
+                  "t[+0], t[1], t[2], t[-3], t[-2], t[-1], t.digits[-1])"
+                  for s in texts))
+        check("digit tuples are values with lengths, indexing, truth and lexicographic order", positive,
+              dhead + textwrap.dedent("""
+                  a = D("0.001200").as_tuple()
+                  b = D("0.0012").as_tuple()
+                  alias = digits = a.digits
+                  print(a, a == b, a != b, a < b, a >= b, b < a)
+                  print(digits, str(a), f"{alias}", digits == alias, digits > b.digits)
+                  print(len(a), bool(a), not digits, len(digits), digits and b.digits)
+                  for pos in range(-len(digits), len(digits)):
+                      print(digits[pos])
+                  a = b
+                  print(a, digits, alias, len(D("-0").as_tuple().digits))
+              """))
+        check("Decimal evaluates computed strings and index expressions once, in order", positive,
+              dhead + textwrap.dedent("""
+                  def part(s: str) -> str:
+                      print(s)
+                      return s
+                  def idx() -> int:
+                      print("index")
+                      return -1
+                  print(D(part("-0.") + part("700")).as_tuple().digits[idx()])
+                  print(bool(D(part("1")).as_tuple()), len(D(part("2")).as_tuple()))
+                  print(D("invalid").as_tuple().sign if False else 3)
+              """))
+        for value in ["", "+.", "1e+", "1.2.3", "3e2x"]:
+            check(f"invalid decimal syntax: {value!r}", runtime_reject,
+                  dhead + f"print(D({value!r}).as_tuple())", 2, b"InvalidOperation", b"InvalidOperation")
+        for value in [f"10e{emax}", f"0e{emax + 1}", f".1e{etiny}", "1e-" + "9"*50]:
+            check(f"Decimal machine range is checked: {value!r}", runtime_reject,
+                  dhead + f"print(D({value!r}).as_tuple().sign)", 2, b"exponent range", b"InvalidOperation")
+        for value in ["NaN88", "-sNaN01", "+InFiNiTy", "01_2", " 12 ", "١٢.٠"]:
+            check(f"Decimal excludes alternate valid CPython spelling {value!r}", runtime_reject,
+                  dhead + f"print(D({value!r}).as_tuple())", 2, b"unsupported")
+        for index in ("2", "-3", str(-(1 << 127))):
+            check(f"digit tuple index {index} out of range", runtime_reject,
+                  dhead + f'print(D("12").as_tuple().digits[{index}])', 2, b"IndexError", b"IndexError")
+        for src, reason in [
+                ('x = D("1")', "immediate"),
+                ('print(D(value="1").as_tuple())', "positional str"),
+                ('print(D(*(1,)).as_tuple())', "positional str"),
+                ('print(D(1).as_tuple())', "expected str"),
+                ('print(D("1").as_tuple(1))', "no arguments"),
+                ('print(D("1").sqrt())', "as_tuple()"),
+                ('print(D("1").as_tuple().other)', "attribute"),
+                ('print(D("1").as_tuple()[9])', "literal index"),
+                ('n=1; print(D("1").as_tuple()[n])', "literal index"),
+                ('print(D("1").as_tuple().digits[:1])', "slices"),
+                ('print(D("1").as_tuple().digits[1.0])', "expected int"),
+                ('D("1").as_tuple().digits[0] = 9', "assignment targets"),
+                ('print(D("1").as_tuple() + 1)', "operand types"),
+                ('print(D)', "direct call")]:
+            check(f"unsupported Decimal form {src} preserves output", rejection, dhead + src, token=reason)
+        check("Decimal source expressions are never executed at translation time", rejection,
+              dhead + "print(D(open('dec-marker','w')).as_tuple().sign)", marker="dec-marker")
         check("Fraction normalizes signs, zeros and common factors under either import spelling", positive, """
             import fractions as fr
             from fractions import Fraction as F
