@@ -200,6 +200,7 @@ MODULES: dict[str, ModuleAdapter] = {
          for name, text in STRING_CONSTANTS.items()},
         {},
     ),
+    "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "types": ModuleAdapter({}, {"SimpleNamespace": 0}),  # zero positional arguments
     "typing": ModuleAdapter({}, {"cast": 2}),
 }
@@ -236,6 +237,8 @@ def capabilities() -> dict:
                    if name == "functools" else {}),
                 **({"required_use": "for loop header (possibly inside islice)"}
                    if name == "itertools" else {}),
+                **({"required_use": "dedent(one positional str); CPython 3.12 spaces/tabs and LF rules"}
+                   if name == "textwrap" else {}),
                 **({"required_use": "SimpleNamespace() or explicit public int keyword fields; read-only"}
                    if name == "types" else {}),
                 **({"required_use": "cast(bare int/float/bool/str, value); preserves the actual value and its type"}
@@ -381,7 +384,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"copy", "numbers"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"copy", "numbers", "textwrap"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1010,6 +1013,17 @@ class Compiler:
         if len(node.args) != count:
             suffix = "" if count == 1 else "s"
             self.error(node, f"{module}.{member} expects {count} positional argument{suffix}")
+        if (module, member) == ("textwrap", "dedent"):
+            # Once the longest common indent and all horizontal-only lines have
+            # been removed, dedent is idempotent. Validate every nested call,
+            # then evaluate the original string expression exactly once.
+            arg = node.args[0]
+            while isinstance(arg, ast.Call) and self.module_member(arg.func) == ("textwrap", "dedent"):
+                if arg.keywords or len(arg.args) != 1 or isinstance(arg.args[0], ast.Starred):
+                    self.error(arg, "textwrap.dedent expects 1 positional argument")
+                arg = arg.args[0]
+            text = self.require(self.expr(arg, scope), Type.STR, arg)
+            return Value(Type.STR, f"py_rt::dedent({text})")
         if (module, member) == ("copy", "copy"):
             # Lower a chain of direct copies as a flat loop rather than building
             # a recursively nested Rust expression. Each step still allocates a

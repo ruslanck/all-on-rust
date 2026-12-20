@@ -3,6 +3,38 @@ mod py_rt {
 
     pub type Pos = (usize, usize);
 
+    // CPython 3.12 treats only literal spaces and tabs as indentation; LF
+    // starts a new line. In particular, CR is content even when followed by LF.
+    pub fn dedent(text: String) -> String {
+        let horizontal = |b: u8| b == b' ' || b == b'\t';
+        let mut margin: Option<&[u8]> = None;
+        let mut has_blank_indent = false;
+        for line in text.split('\n') {
+            let prefix = line.bytes().take_while(|&b| horizontal(b)).count();
+            if prefix == line.len() {
+                has_blank_indent |= prefix != 0;
+            } else {
+                let indent = &line.as_bytes()[..prefix];
+                margin = Some(match margin {
+                    None => indent,
+                    Some(old) => &old[..old.iter().zip(indent).take_while(|(a, b)| a == b).count()],
+                });
+            }
+        }
+        let count = margin.map_or(0, |m| m.len());
+        if count == 0 && !has_blank_indent { return text; }
+        let mut out = String::with_capacity(text.len());
+        for segment in text.split_inclusive('\n') {
+            let line = segment.strip_suffix('\n').unwrap_or(segment);
+            if !line.bytes().all(horizontal) {
+                // All removed bytes are ASCII, hence count is a UTF-8 boundary.
+                out.push_str(&line[count..]);
+            }
+            if segment.ends_with('\n') { out.push('\n'); }
+        }
+        out
+    }
+
     // The compiler emits one constant per distinct IntEnum value in each
     // declaration. Aliases refer to that first constant, never a new name.
     pub struct IntEnumMember {

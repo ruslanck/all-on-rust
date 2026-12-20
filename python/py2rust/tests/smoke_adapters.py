@@ -85,7 +85,7 @@ def main():
             name.write_text(textwrap.dedent(source).lstrip("\n"), encoding="utf-8")
             return folder, name
 
-        def positive(source, *, to_stdout=False, angles=False, exact_floats=False):
+        def positive(source, *, to_stdout=False, angles=False, exact_floats=False, golden312=None):
             folder, path = case(source)
             # Force LF in the reference even on Windows, keeping every actual
             # word and control byte from string.whitespace / string.printable.
@@ -127,9 +127,12 @@ def main():
                     if ref == 0.0:
                         assert math.copysign(1, actual) == math.copysign(1, ref), (actual, ref)
                 return
-            assert executed.stdout == expected.stdout, (
-                f"expected {expected.stdout!r}; actual {executed.stdout!r}"
-            )
+            # For version-sensitive vectors, an installation with newer stdlib
+            # behavior must not silently change the target (CPython 3.12).
+            if golden312 is not None and sys.version_info[:2] == (3, 12):
+                assert expected.stdout == golden312, "fixture disagrees with reference CPython 3.12"
+            want = expected.stdout if golden312 is None else golden312
+            assert executed.stdout == want, f"expected {want!r}; actual {executed.stdout!r}"
 
         def runtime_reject(source, line, token=b"complex components must be finite", python_error=None):
             folder, path = case(source)
@@ -205,6 +208,7 @@ def main():
                     "ascii_letters", "ascii_lowercase", "ascii_uppercase", "digits",
                     "hexdigits", "octdigits", "printable", "punctuation", "whitespace",
                 ], []),
+                "textwrap": ([], ["dedent"]),
                 "typing": ([], ["cast"]),
                 "types": ([], ["SimpleNamespace"]),
             }
@@ -244,6 +248,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "textwrap":
+                    expected["required_use"] = "dedent(one positional str); CPython 3.12 spaces/tabs and LF rules"
                 if name == "typing":
                     expected["required_use"] = (
                         "cast(bare int/float/bool/str, value); preserves the actual value and its type"
@@ -257,6 +263,83 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        # These byte-level golden vectors pin the 3.12 rules even on Python
+        # 3.14+, which changed the meaning of whitespace-only lines.
+        vectors = [
+            ("", ""), (" \t", ""), ("\t\n \n\t ", "\n\n"), ("\n\n", "\n\n"),
+            ("\t\n  a\n  b", "\na\nb"), ("  a\n\n    b\n", "a\n\n  b\n"),
+            ("  a\n\tb\n", "  a\n\tb\n"), (" \ta\n  b", "\ta\n b"),
+            ("\t  a\n\t b\n\t", " a\nb\n"), ("x\n \t\n  y", "x\n\n  y"),
+            ("  x\r\n  \r\n  y\r\n", "x\r\n\r\ny\r\n"),
+            ("  a\r\n\r\n  b", "  a\r\n\r\n  b"), ("  x\r  y", "x\r  y"),
+            ("  x\n\v\n  y", "  x\n\v\n  y"), ("  x\n\f\n  y", "  x\n\f\n  y"),
+            ("  a\n\u00a0\n  b", "  a\n\u00a0\n  b"), ("  x\u2028  y", "x\u2028  y"),
+            ("  天\n  e\u0301\n   🙂 ", "天\ne\u0301\n 🙂 "),
+            ("\tx \r\n\t\x00 \t", "x \r\n\x00 \t"),
+        ]
+        check("textwrap.dedent: byte-exact CPython 3.12 whitespace, LF/EOF and Unicode goldens", positive,
+              "from textwrap import dedent as d\n" + "".join(
+                  f"print(d({sample!r}))\n" for sample, _ in vectors),
+              golden312="".join(result + "\n" for _, result in vectors).encode("utf-8"))
+        check("textwrap.dedent: local/qualified/direct imports, composed strings and ordinary str result", positive,
+              r"""
+            import textwrap as tw
+            from textwrap import dedent
+            from textwrap import dedent as _d
+            from textwrap import dedent as _d
+            from typing import cast
+            def clean(msg: str) -> str:
+                return _d(msg)
+            raw = "  пирог\n    чай"
+            print(tw.dedent(raw) == clean(raw), len(dedent(raw)), bool(_d("  ")))
+            prefix = "\t "
+            print(clean(cast(int, prefix + "я\n" + prefix + "ты")), raw, sep="|")
+            print(f"итог: {_d('  привет')}")
+        """)
+        check("textwrap.dedent: evaluate a source exactly once and only on a live branch", positive, r"""
+            from textwrap import dedent as d
+            def get(x: int) -> str:
+                print(x)
+                return "  " + str(x)
+            first = d(d(get(1)))
+            print(first, d(get(2)) if first else d(get(3)))
+        """)
+        check("textwrap.dedent: no implicit global dedent, legal unrelated function of same name", positive, """
+            import textwrap as tw
+            def dedent(x: str) -> str:
+                return "user:" + x
+            print(dedent("  x"), tw.dedent("  x"))
+        """)
+        deep = "'  x'"
+        for level in range(200):
+            deep = ("cli.dedent(" if level % 2 else "strip_indent(") + deep + ")"
+        check("textwrap.dedent: 200 direct or aliased calls do not overflow the Rust parser", positive,
+              "import textwrap as cli\nfrom textwrap import dedent as strip_indent\nx=" + deep + "\nprint(x)")
+        lead = "from textwrap import dedent as d\n"
+        check("textwrap.dedent: runtime error from the single evaluated source is not swallowed", runtime_reject,
+              lead + "from heapq import heappop\nempty=[]\nx=d(str(heappop(empty)))", 4, b"IndexError", b"IndexError")
+        check("textwrap.dedent: invalid input code is never executed while translating", rejection,
+              lead + "d(open('dedent-marker','w'))", marker="dedent-marker")
+        for label, expr in [
+                ("integer", "2"), ("float", "1.5"), ("bool", "True"), ("None", "None"),
+                ("complex", "2j"), ("bytes", "b' x'"), ("list", "[2]"), ("tuple", "(1,2)"),
+                ("object", "{}"), ("stored callable", "d"), ("lone surrogate", r"'\ud800'")]:
+            check("textwrap.dedent: rejects " + label, rejection, lead + f"res=d({expr})")
+        for label, src, line in [
+                ("missing argument", "d()", 2), ("two arguments", "d('x', 'y')", 2),
+                ("keyword", "d(text=' x')", 2), ("unpacking", "d(*[' x'])", 2),
+                ("mapping unpack", "d(**{'text':' x'})", 2), ("nested keyword", "d(d(text='x'))", 2),
+                ("nested arity", "d(d())", 2), ("nested unpack", "d(d(*['x']))", 2),
+                ("module as callable", "import textwrap as tw\nx=tw('x')", 3),
+                ("stored function", "saved=d", 2), ("another function", "import textwrap as tw\ntw.wrap('x')", 3),
+                ("unimplemented API", "from textwrap import indent", 2), ("star import", "from textwrap import *", 2),
+                ("relative import", "from .textwrap import dedent", 2), ("late import", "x=1\nimport textwrap", 3),
+                ("reused variable", "d=7", 2), ("reused as parameter", "def fun(d:str)->str:\n    return d", 2),
+                ("reused as function", "def d(x:str)->str:\n    return x", 2),
+                ("incompatible import", "import math as d", 2), ("module attr write", "import textwrap\ntextwrap.dedent=2", 3),
+                ("builtin alias", "from textwrap import dedent as bytes", 2), ("special alias", "import textwrap as __name__", 2),
+                ("normalized keyword alias", "from textwrap import dedent as ｉｆ", 2)]:
+            check("textwrap.dedent: atomically rejects " + label, rejection, lead + src, line=line)
         check("copy.copy: detached list versus normal assignment aliases, both mutation directions", positive, """
             import copy
             from heapq import heappush, heappop
