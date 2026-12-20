@@ -208,6 +208,7 @@ def main():
                     "ascii_letters", "ascii_lowercase", "ascii_uppercase", "digits",
                     "hexdigits", "octdigits", "printable", "punctuation", "whitespace",
                 ], []),
+                "stringprep": ([], ["in_table_a1"]),
                 "textwrap": ([], ["dedent"]),
                 "unicodedata": ([], ["normalize"]),
                 "difflib": ([], ["SequenceMatcher"]),
@@ -251,6 +252,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "stringprep":
+                    expected["required_use"] = "in_table_a1(one positional str containing one Unicode scalar); Unicode 3.2.0"
                 if name == "pprint":
                     expected["required_use"] = "pformat(one positional flat list[int], optional keyword width of type int; default 80)"
                 if name == "difflib":
@@ -273,6 +276,50 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        # Table A.1 is fixed to Unicode 3.2, not Python's default modern UCD.
+        a1 = "from stringprep import in_table_a1 as q\n"
+        check("stringprep A.1: assigned, newly assigned, unassigned, noncharacters, private use and null", positive,
+              a1 + 'print(q("A"),q("😀"),q("\\u0221"),q("\\u0378"),q("\\ue000"),q("\\x00"))\n'
+              + 'print(q("\\ufdcf"),q("\\ufdd0"),q("\\ufdef"),q("\\ufdf0"),q("\\ufffe"),q("\\U0010ffff"))',
+              golden312=b"False True True True False False\nTrue False False False False False\n")
+        check("stringprep A.1: Unicode aliases, repeated import, dynamic str; bool reuse and evaluation order", positive,
+              'import stringprep as с\nfrom stringprep import in_table_a1 as ч\nfrom stringprep import in_table_a1 as ч\n'
+              'def echo(s: str) -> str:\n print("once")\n return s\n'
+              'x = ч(echo("😀"))\nprint(x, not x, с.in_table_a1("A"), str(x))\n'
+              'print(False and ч(echo("")),True or ч(echo("xy")))',
+              golden312=b"once\nTrue False False True\nFalse True\n")
+        check("stringprep A.1: user function with same member name stays distinct", positive,
+              'import stringprep as u\ndef in_table_a1(s: str) -> bool:\n return not u.in_table_a1(s)\n'
+              'print(in_table_a1("A"), u.in_table_a1("A"))', golden312=b"True False\n")
+        check("stringprep A.1: scalar after independent NFC composition", positive,
+              a1+'from unicodedata import normalize\nprint(q(normalize("NFC", "e\\u0301")))')
+        a1_type_error = b"TypeError: category() argument must be a unicode character, not str"
+        for label, src, line in [
+            ("empty", 'print(q(""))', 2),
+            ("two ASCII scalars", 'print(q("ab"))', 2),
+            ("emoji plus modifier", 'print(q("👍🏻"))', 2),
+            ("decomposed text", 'print(q("e\\u0301"))', 2),
+            ("two computed scalars", 's = "😀"\nprint(q(s+s))', 3),
+        ]:
+            check("stringprep A.1: runtime " + label, runtime_reject, a1+src, line,
+                  token=a1_type_error, python_error=a1_type_error)
+        for label, src, line in [
+            ("zero arguments", "q()", 2), ("two arguments", "q('a','b')", 2),
+            ("keyword", "q(code='A')", 2), ("keyword spread", "q(**{'code':'A'})", 2),
+            ("starred", "q(*['A'])", 2), ("wrong int", "q(65)", 2), ("wrong bool", "q(True)", 2),
+            ("wrong bytes", "q(b'A')", 2), ("wrong none", "q(None)", 2), ("wrong list", "q([65])", 2),
+            ("wrong float", "q(65.0)", 2), ("result passed as str", "q(q('A'))", 2),
+            ("lone high surrogate", r'q("\ud800")', 2), ("lone low surrogate", r'q("\udfff")', 2),
+            ("explicit surrogate pair", r'q("\ud83d\ude00")', 2), ("first-class function", "g=q", 2),
+            ("unavailable member", "from stringprep import in_table_b1", 2),
+            ("no other mapping", "import stringprep as s\ns.map_table_b2('a')", 3),
+            ("builtin alias", "import stringprep as len", 2),
+            ("special alias", "from stringprep import in_table_a1 as __name__", 2),
+            ("module reassignment", "import stringprep as p\np='A'", 3),
+            ("parameter shadows alias", "def only(q: str) -> str:\n return q\nprint(only('a'))", 2),
+        ]:
+            check("stringprep A.1: atomic rejection " + label, rejection, a1+src, line=line)
+
         pp = "from pprint import pformat as fmt\n"
         check("pformat: brackets, negative width, exact fit, singleton and empty goldens", positive,
               pp + "for w in range(-1, 0):\n print(fmt([],width=w))\n print(fmt([-12],width=w))\n"

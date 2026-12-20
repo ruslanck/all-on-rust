@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib и pprint. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint и stringprep. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -78,6 +78,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [unicodedata](https://docs.python.org/3.12/library/unicodedata.html#unicodedata.normalize) | Только `normalize("NFC", строка)`: каноническая нормализация Unicode по базе 15.0.0. |
 | [difflib](https://docs.python.org/3.12/library/difflib.html#difflib.SequenceMatcher.ratio) | Только `SequenceMatcher(None, a, b, autojunk=False).ratio()` для двух строк. Результат: `float` от 0 до 1. |
 | [pprint](https://docs.python.org/3.12/library/pprint.html#pprint.pformat) | `pformat(список)` или `pformat(список, width=ширина)`: строка с плоским списком целых i128. |
+| [stringprep](https://docs.python.org/3.12/library/stringprep.html#stringprep.in_table_a1) | `in_table_a1(символ)`: входит ли одна кодовая точка в таблицу A.1 версии Unicode 3.2.0. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
 
 Пример: `from cmath import phase`, затем `angle = phase(3 + 4j)`. Готовая программа вычисляет угол через Rust `imag.atan2(real)`. Знак нулевой компоненты важен: `phase(complex(-1, 0.0))` даёт +π, а `phase(complex(-1, -0.0))` даёт −π. Если ненулевой угол настолько мал, что округляется до нуля, программа явно сообщает об ошибке диапазона (как CPython 3.12 на Linux/glibc); точный нулевой угол разрешён.
@@ -309,6 +310,19 @@ print(pformat(xs, width=10))
 
 Первый аргумент позиционный: пустой или непустой плоский `list[int]` с элементами i128. Ширину можно передать только по имени `width=`, как целое i128 (не `bool`). Сначала вычисляется аргумент-список, затем ширина; сам форматтер список не меняет. Кортежи, словари, смешанные и вложенные списки, `PrettyPrinter`, `pprint.pprint` и прочие параметры не поддерживаются, даже если явно передать `compact=False` или `indent=1`. Эталон: [CPython 3.12.16](https://github.com/python/cpython/blob/v3.12.16/Lib/pprint.py).
 
+### Символы в таблице A.1
+
+~~~python
+from stringprep import in_table_a1
+
+print(in_table_a1("A"))  # False: буква была назначена в Unicode 3.2
+print(in_table_a1("😀"))  # True: этот эмодзи появился позже
+~~~
+
+`in_table_a1(s)` принимает один позиционный аргумент типа `str` и возвращает `bool`. Строка должна содержать ровно одну кодовую точку Unicode, а не один видимый знак: например, `"e\u0301"` состоит из двух точек и даёт `TypeError`, как и пустая строка. Отдельные суррогаты не представимы в Rust и отклоняются при переводе. Таблица исключает зарезервированные «несимволы» (U+FDD0…U+FDEF и последние две точки каждой плоскости) и не меняется вместе с Unicode текущей ОС. Остальные функции и таблицы модуля не реализованы.
+
+Диапазоны выделены из [Unicode Character Database 3.2.0](https://www.unicode.org/Public/3.2-Update/UnicodeData-3.2.0.txt) через `unicodedata.ucd_3_2_0` в CPython 3.12.16; [условия использования данных](https://www.unicode.org/Public/3.2-Update/UnicodeCharacterDatabase-3.2.0.html) и источник указаны также в генерируемом Rust. База Unicode и Python не требуются при запуске полученной программы.
+
 Выполни `python3 py2rust.py --list-modules`, чтобы получить JSON с поддерживаемыми функциями, константами, базовыми классами, декораторами и допустимым типом для `isinstance`. Каждый модуль отмечен `partial`: присутствие имени в списке не означает полную совместимость. Пример с псевдонимами: [examples/adapters.py](examples/adapters.py).
 
 ### Границы и ошибки
@@ -326,6 +340,8 @@ python3 tests/smoke_adapters.py
 python3 roadmap/check_inventory.py
 python3 tests/difflib_conformance.py  # независимый эталон: CPython 3.12.16
 python3 tests/pprint_conformance.py   # построчная и побайтовая сверка с CPython 3.12.16
+python3 tools/generate_stringprep_a1.py --check  # проверка зафиксированных диапазонов
+python3 tests/stringprep_a1_conformance.py       # все 1 112 064 скалярных значения, debug и -O
 ~~~
 
 Тесты сравнивают вывод CPython с выводом независимых Rust-программ, проверяют диагностику и то, что неудачное преобразование не затирает выход.

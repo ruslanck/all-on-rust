@@ -202,6 +202,7 @@ MODULES: dict[str, ModuleAdapter] = {
          for name, text in STRING_CONSTANTS.items()},
         {},
     ),
+    "stringprep": ModuleAdapter({}, {"in_table_a1": 1}),
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "types": ModuleAdapter({}, {"SimpleNamespace": 0}),  # zero positional arguments
     "typing": ModuleAdapter({}, {"cast": 2}),
@@ -245,6 +246,8 @@ def capabilities() -> dict:
                    if name == "functools" else {}),
                 **({"required_use": "for loop header (possibly inside islice)"}
                    if name == "itertools" else {}),
+                **({"required_use": "in_table_a1(one positional str containing one Unicode scalar); Unicode 3.2.0"}
+                   if name == "stringprep" else {}),
                 **({"required_use": "dedent(one positional str); CPython 3.12 spaces/tabs and LF rules"}
                    if name == "textwrap" else {}),
                 **({"required_use": "SimpleNamespace() or explicit public int keyword fields; read-only"}
@@ -307,6 +310,7 @@ class Compiler:
         self.needs_nfc = False
         self.needs_matcher = False
         self.needs_pprint = False
+        self.needs_a1 = False
         self.functions: dict[str, Function] = {}
         # (module, None) binds the module; (module, member) binds one symbol.
         self.imports: dict[str, tuple[str, str | None]] = {}
@@ -397,7 +401,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"copy", "difflib", "numbers", "pprint", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"copy", "difflib", "numbers", "pprint", "stringprep", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1041,6 +1045,11 @@ class Compiler:
             value = self.require(self.expr(arg, scope), Type.STR, arg)
             self.needs_nfc = True
             return Value(Type.STR, f"py_nfc::normalize({value})")
+        if (module, member) == ("stringprep", "in_table_a1"):
+            arg = node.args[0]
+            text = self.require(self.expr(arg, scope), Type.STR, arg)
+            self.needs_a1 = True
+            return Value(Type.BOOL, f"py_stringprep::in_table_a1(&({text}), {self.location(node)})")
         if (module, member) == ("textwrap", "dedent"):
             # Once the longest common indent and all horizontal-only lines have
             # been removed, dedent is idempotent. Validate every nested call,
@@ -1508,6 +1517,12 @@ class Compiler:
         main_body = self.block(main_nodes, scope)
         # Keep file paths private and the result reproducible across directories.
         source_literal = rust_string(self.source_path.name.encode("utf-8", "backslashreplace").decode())
+        a1_runtime: list[str] = []
+        if self.needs_a1:
+            native = Path(__file__).with_name("native")
+            a1_runtime = ["mod py_stringprep {", (native / "stringprep_a1.rs").read_text(encoding="utf-8").rstrip(),
+                          "mod data {", (native / "stringprep_a1_data.rs").read_text(encoding="utf-8").rstrip(),
+                          "}", "}"]
         pprint_runtime: list[str] = []
         if self.needs_pprint:
             src = Path(__file__).with_name("native") / "pprint.rs"
@@ -1542,6 +1557,7 @@ class Compiler:
                 *nfc_runtime,
                 *matcher_runtime,
                 *pprint_runtime,
+                *a1_runtime,
                 "",
             ]
         )
