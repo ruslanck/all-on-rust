@@ -185,6 +185,7 @@ def main():
                 "bisect": ([], ["bisect_left", "bisect_right"]),
                 "cmath": ([], ["phase"]),
                 "collections": ([], ["Counter"]),
+                "copy": ([], ["copy"]),
                 "dataclasses": ([], []),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -230,6 +231,8 @@ def main():
                 if name == "collections":
                     expected["required_result_method"] = {"Counter": "most_common(n)"}
                     expected["required_use"] = "Counter(inline int list/tuple).most_common(positional int n)"
+                if name == "copy":
+                    expected["required_use"] = "copy(one positional list[int]); fresh outer storage, exact i128 elements"
                 if name == "functools":
                     expected["required_use"] = (
                         "reduce(direct binary int function, inline int list/tuple, positional int initializer)"
@@ -254,6 +257,130 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("copy.copy: detached list versus normal assignment aliases, both mutation directions", positive, """
+            import copy
+            from heapq import heappush, heappop
+            source = [1, 6, 3, 10]
+            alias = source
+            result = copy.copy(source)
+            peer = result
+            print(source == result, result[-1], str(result), len(result))
+            heappush(alias, -3)
+            print(source, alias, result, peer)
+            heappush(peer, 0)
+            print(source, alias, result, peer)
+            print(heappop(source), heappop(result))
+            print(source, alias, result, peer)
+        """)
+        check("copy.copy: aliases, rebinding a source, chain assignment, snapshots of snapshots", positive, """
+            import copy as cm
+            from copy import copy as clone
+            from copy import copy as clone
+            from heapq import heappush
+            primary = []
+            previous = primary
+            primary = clone(primary)
+            lhs = rhs = cm.copy(primary)
+            fork = clone(clone(lhs))
+            heappush(previous, 7)
+            heappush(primary, 11)
+            heappush(lhs, -4)
+            heappush(fork, 1)
+            print(previous, primary, lhs, rhs, fork, bool(clone([])))
+        """, to_stdout=True)
+        check("copy.copy: preserves exact integer bounds, duplicates and non-heap order", positive, """
+            from copy import copy
+            import heapq
+            unsorted = [7, -170141183460469231731687303715884105728, 0, 7, 170141183460469231731687303715884105727]
+            snapshot = copy(unsorted)
+            print(snapshot, snapshot == unsorted)
+            print(heapq.heappop(snapshot))
+            print(snapshot, unsorted, f"{copy([3,3,2,1])}")
+        """)
+        check("copy.copy: evaluate list elements once in source order, preserving chosen branches", positive, """
+            import copy as mod
+            from copy import copy as snapshot
+            from heapq import heappop, heappush
+            from typing import cast
+            h = [2, 4, 8, 6]
+            empty = []
+            xs = snapshot([heappop(h), heappop(h)] if True else [heappop(empty)])
+            print(xs, h)
+            ys = mod.copy(cast(int, xs))
+            heappush(ys, -2)
+            print(xs, ys)
+            print(snapshot(h), heappop(h), h)
+            print(False and bool(snapshot([heappop(empty)])), True or bool(snapshot([heappop(empty)])))
+        """)
+        check("copy.copy: inside a function and loop; independent storage on every evaluation", positive, """
+            from copy import copy
+            from heapq import heappush, heappop
+            def f(x: int) -> int:
+                a = [x, x + 1]
+                b = copy(a)
+                total = 0
+                for n in range(5):
+                    c = copy(b)
+                    heappush(c, -n - 1)
+                    total = total + heappop(c)
+                    print(a, b, c)
+                return total
+            print(f(2))
+        """)
+        check("copy.copy: iterating a stored snapshot is unaffected by mutations of its source", positive, """
+            from copy import copy
+            from itertools import islice
+            from heapq import heappop
+            source = [1, 3, 5]
+            snapshot = copy(source)
+            for item in islice(snapshot, 3):
+                print(item, heappop(source))
+            print(source, snapshot)
+        """)
+        check("copy is not an implicit builtin and remains available as a user function name", positive, """
+            def copy(x: int) -> int:
+                return x + 3
+            print(copy(7))
+        """)
+        chain = "a"
+        for i in range(200):
+            chain = ("clone(" if i % 2 else "cp.copy(") + chain + ")"
+        check("copy.copy: 200 nested native snapshots do not overflow compiler expression depth", positive,
+              "from copy import copy as clone\nimport copy as cp\nfrom heapq import heappush\n"
+              f"a=[9,7,5]\nb={chain}\nheappush(b,-100)\nprint(a,b)\n")
+        head = "from copy import copy as clone\n"
+        check("copy.copy: operand failures remain observable at their source", runtime_reject,
+              head + "from heapq import heappop\nempty=[]\nxs=clone([heappop(empty)])",
+              4, b"IndexError", b"IndexError")
+        check("copy.copy: empty copied list index retains normal runtime error", runtime_reject,
+              head + "i=0\nprint(clone([])[i])", 3, b"IndexError", b"IndexError")
+        check("copy.copy: unsupported operand code is never executed during translation", rejection,
+              head + "x=clone([open('copy-marker','w')])", marker="copy-marker")
+        for label, expr in [
+                ("dict", "{1:2}"), ("empty dict", "{}"), ("tuple", "(1,2)"), ("empty tuple", "()"),
+                ("str", "'x'"), ("bool", "True"), ("int", "1"), ("None", "None"),
+                ("float", "1.5"), ("complex", "1j"), ("nested list", "[[1]]"), ("bool in list", "[False]"),
+                ("mixed list", "[1, 2.]"), ("out-of-range int", "[170141183460469231731687303715884105728]"),
+                ("generator", "(i for i in range(2))"), ("stored callable", "clone")]:
+            check(f"copy.copy: rejects {label}, atomically", rejection, head + f"res=clone({expr})")
+        for label, src, line in [
+                ("missing operand", "x=clone()", 2), ("two arguments", "x=clone([],[])", 2),
+                ("keyword", "x=clone(x=[1])", 2), ("unpacking", "x=clone(*[[1]])", 2),
+                ("nested keyword", "x=clone(clone(x=[]))", 2), ("nested arity", "x=clone(clone())", 2),
+                ("nested unpack", "x=clone(clone(*[[1]]))", 2),
+                ("assignment to import", "clone=4", 2), ("param shadows import", "def f(clone:int)->int:\n    return clone", 2),
+                ("function shadows import", "def clone()->int:\n    return 3", 2),
+                ("changing module alias", "import math as clone", 2),
+                ("module as callable", "import copy as cp\nx=cp([])", 3),
+                ("namespace instance", "from types import SimpleNamespace as N\nx=clone(N(a=2))", 3),
+                ("non-int result list", "from collections import Counter as C\nx=clone(C([1]).most_common(1))", 3),
+                ("decimal digits", "from decimal import Decimal as D\nx=clone(D('2').as_tuple().digits)", 3),
+                ("deepcopy", "import copy\nx=copy.deepcopy([1])", 3),
+                ("deepcopy import", "from copy import deepcopy", 2),
+                ("star import", "from copy import *", 2),
+                ("dunder alias", "from copy import copy as __name__", 2),
+                ("builtin alias", "import copy as bytes", 2)]:
+            check(f"copy.copy: rejects {label} without producing Rust", rejection, head + src, line=line)
         check("numbers.Integral: four scalar types, aliases and i128 endpoints", positive, """
             import numbers
             import numbers as ns

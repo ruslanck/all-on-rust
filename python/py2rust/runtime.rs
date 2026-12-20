@@ -351,6 +351,12 @@ mod py_rt {
         pub fn new(items: Vec<i128>) -> Self {
             Self(std::rc::Rc::new(std::cell::RefCell::new(items)))
         }
+        // Ordinary assignment clones the Rc (an alias). copy.copy instead
+        // snapshots the Vec in its existing order and wraps it in a fresh Rc.
+        // All supported elements are immutable exact integers.
+        pub fn shallow_copy(&self) -> Self {
+            Self::new(self.0.borrow().as_slice().to_vec())
+        }
         pub fn len(&self) -> i128 { self.0.borrow().len() as i128 }
         pub fn iter_live(self) -> IntStream {
             IntStream { source: IntSource::LiveList(self, 0), remaining: i64::MAX }

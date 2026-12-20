@@ -169,6 +169,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "bisect": ModuleAdapter({}, {"bisect_left": 2, "bisect_right": 2}),
     "cmath": ModuleAdapter({}, {"phase": 1}),
     "collections": ModuleAdapter({}, {"Counter": 1}),
+    "copy": ModuleAdapter({}, {"copy": 1}),
     "dataclasses": ModuleAdapter({}, {}, decorators=("dataclass",)),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "enum": ModuleAdapter({}, {}, ("IntEnum",)),
@@ -227,6 +228,8 @@ def capabilities() -> dict:
                 **({"required_result_method": {"Counter": "most_common(n)"},
                     "required_use": "Counter(inline int list/tuple).most_common(positional int n)"}
                    if name == "collections" else {}),
+                **({"required_use": "copy(one positional list[int]); fresh outer storage, exact i128 elements"}
+                   if name == "copy" else {}),
                 **({"required_result_method": {"Decimal": "as_tuple()"},
                     "as_tuple_fields": list(DECIMAL_FIELDS)} if name == "decimal" else {}),
                 **({"required_use": "reduce(direct binary int function, inline int list/tuple, positional int initializer)"}
@@ -378,9 +381,9 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] == "numbers" and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"copy", "numbers"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
-                self.error(alias, "numbers imports cannot use keywords or shadow builtin or special module names")
+                self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
@@ -1007,6 +1010,22 @@ class Compiler:
         if len(node.args) != count:
             suffix = "" if count == 1 else "s"
             self.error(node, f"{module}.{member} expects {count} positional argument{suffix}")
+        if (module, member) == ("copy", "copy"):
+            # Lower a chain of direct copies as a flat loop rather than building
+            # a recursively nested Rust expression. Each step still allocates a
+            # new outer list, and the innermost source is evaluated only once.
+            arg, depth = node.args[0], 1
+            while isinstance(arg, ast.Call) and self.module_member(arg.func) == ("copy", "copy"):
+                if arg.keywords or len(arg.args) != 1 or isinstance(arg.args[0], ast.Starred):
+                    self.error(arg, "copy.copy expects 1 positional argument")
+                arg, depth = arg.args[0], depth + 1
+            source = self.require(self.expr(arg, scope), Type.INT_LIST, arg)
+            first = f"({source}).shallow_copy()"
+            if depth == 1:
+                return Value(Type.INT_LIST, first)
+            temp = self.ident("copy")
+            return Value(Type.INT_LIST, f"{{ let mut {temp} = {first}; "
+                         f"for _ in 1..{depth} {{ {temp} = {temp}.shallow_copy(); }} {temp} }}")
         if (module, member) == ("typing", "cast"):
             hint, value = node.args
             # Only erase a lookup guaranteed to be side-effect-free: the compiler
