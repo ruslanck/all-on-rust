@@ -209,6 +209,7 @@ def main():
                     "hexdigits", "octdigits", "printable", "punctuation", "whitespace",
                 ], []),
                 "textwrap": ([], ["dedent"]),
+                "unicodedata": ([], ["normalize"]),
                 "typing": ([], ["cast"]),
                 "types": ([], ["SimpleNamespace"]),
             }
@@ -248,6 +249,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "unicodedata":
+                    expected["required_use"] = "normalize(literal 'NFC', positional str); Unicode 15.0.0 scalar strings"
                 if name == "textwrap":
                     expected["required_use"] = "dedent(one positional str); CPython 3.12 spaces/tabs and LF rules"
                 if name == "typing":
@@ -263,6 +266,94 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        # Exact byte-level goldens keep the target UCD stable when a newer
+        # Python is used as the frontend. On 3.12 also compare to the oracle.
+        nfc_cases = [
+            ("", ""), ("ascii\r\n\x00", "ascii\r\n\x00"),
+            ("Cafe\u0301", "Café"), ("е\u0308", "ё"), ("и\u0306", "й"),
+            ("A\u030a\u0301", "\u01fa"), ("\u212b", "Å"), ("\u2126", "Ω"),
+            ("A\u030b\u030a", "A\u030b\u030a"),  # equal CCC blocks composition
+            ("A\u0316\u030a", "Å\u0316"),       # lower CCC does not block it
+            ("\u0301\u0316\u0300", "\u0316\u0301\u0300"),
+            ("\u0958", "\u0915\u093c"), ("\u0344", "\u0308\u0301"),
+            ("\u0f73", "\u0f71\u0f72"), ("\u09c7\u09be", "\u09cb"),
+            ("\u1100\u1161", "가"), ("\u1100\u1161\u11a8", "각"),
+            ("가\u11a8", "각"), ("\u1112\u1175\u11c2", "힣"),
+            ("\u1100\u0316\u1161", "\u1100\u0316\u1161"),
+            ("Ａﬁ①", "Ａﬁ①"), ("👩\u200d💻✈\ufe0f", "👩\u200d💻✈\ufe0f"),
+            ("a\U0001e4ec\u0323", "ạ\U0001e4ec"),  # CCC 232 since 15.0
+            ("\U000105d2\u0307", "\U000105d2\u0307"),  # unassigned in 15.0
+            ("\U0010ffffA\u0301\x00", "\U0010ffffÁ\x00"),
+        ]
+        nfc_lead = "from unicodedata import normalize as n\n"
+        check("unicodedata.normalize: NFC 15.0 ordering, blocking, Hangul, exclusions, UTF-8/EOF", positive,
+              nfc_lead + "".join(f'print(n("NFC", {src!r}))\n' for src, _ in nfc_cases),
+              golden312="".join(dst + "\n" for _, dst in nfc_cases).encode("utf-8"))
+        check("unicodedata.normalize: explicit imports, Unicode aliases, dynamic str results", positive, r"""
+            import unicodedata as ud
+            from unicodedata import normalize
+            from unicodedata import normalize as склеить
+            from unicodedata import normalize as склеить
+            def word(s: str) -> str:
+                return удлинить(s) + "\u0301"
+            def удлинить(s: str) -> str:
+                return s + "е"
+            x = word("мор")
+            y = склеить("NFC", x)
+            print(y == ud.normalize("NFC", x), len(normalize("NFC", x)), x)
+            print(склеить("NFC", "A" + "\u0300"), normalize("NFC", y), sep="!")
+        """)
+        check("unicodedata.normalize: dynamic argument evaluated once and only on a live branch", positive, r"""
+            import unicodedata as ud
+            from unicodedata import normalize as n
+            def mark(i: int) -> str:
+                print(i)
+                return "e\u0301" + str(i)
+            print(n("NFC", ud.normalize("NFC", mark(1))))
+            print(n("NFC", mark(2)) if False else mark(3))
+        """)
+        check("unicodedata.normalize: an unrelated function named normalize remains callable", positive, r"""
+            import unicodedata as u
+            def normalize(s: str) -> str:
+                return s + "!"
+            print(normalize("e\u0301"), u.normalize("NFC", "e\u0301"))
+        """)
+        deep = "word"
+        for level in range(200):
+            deep = ("u.normalize('NFC', " if level % 2 else "n('NFC', ") + deep + ")"
+        check("unicodedata.normalize: 200 checked nested NFC operations collapse", positive,
+              nfc_lead + "import unicodedata as u\nword='и\\u0306'\nx=" + deep + "\nprint(x)")
+        check("unicodedata.normalize: dynamic input error is not swallowed", runtime_reject,
+              nfc_lead + "from heapq import heappop\nempty=[]\nx=n('NFC',str(heappop(empty)))",
+              4, b"IndexError", b"IndexError")
+        check("unicodedata.normalize: never execute input to discover a form", rejection,
+              nfc_lead + "n(open('nfc-marker','w'), 'hello')", marker="nfc-marker")
+        for label, src, line in [
+            ("NFD", "n('NFD','x')", 2), ("NFKC", "n('NFKC','Ａ')", 2), ("NFKD", "n('NFKD','')", 2),
+            ("empty form and empty text", "n('', '')", 2), ("lowercase", "n('nfc','')", 2),
+            ("computed form", "n('NF' + 'C','')", 2), ("variable form", "form='NFC'\nn(form,'e')", 3),
+            ("bytes form", "n(b'NFC','')", 2), ("bool input", "n('NFC',True)", 2),
+            ("int input", "n('NFC',5)", 2), ("bytes input", "n('NFC',b'x')", 2),
+            ("list input", "n('NFC',[3])", 2), ("none input", "n('NFC',None)", 2),
+            ("surrogate", r"n('NFC','\ud800')", 2), ("one argument", "n('NFC')", 2),
+            ("extra argument", "n('NFC','x','y')", 2), ("keyword", "n('NFC', unistr='x')", 2),
+            ("unpack", "n(*('NFC','x'))", 2), ("kwargs", "n(**{})", 2),
+            ("inner form", "n('NFC',n('NFKD','s'))", 2), ("inner arity", "n('NFC',n())", 2),
+            ("inner keyword", "n('NFC',n(form='NFC', unistr='x'))", 2),
+            ("inner unpack", "n('NFC',n('NFC',*['x']))", 2),
+            ("other API", "import unicodedata as u\nu.name('a')", 3),
+            ("other import", "from unicodedata import ucd_3_2_0", 2),
+            ("version attr", "import unicodedata as u\nprint(u.unidata_version)", 3),
+            ("star import", "from unicodedata import *", 2),
+            ("relative import", "from .unicodedata import normalize", 2),
+            ("late import", "x=1\nimport unicodedata", 3), ("stored callable", "f=n", 2),
+            ("builtin alias", "import unicodedata as print", 2), ("special alias", "import unicodedata as __doc__", 2),
+            ("normalized keyword alias", "from unicodedata import normalize as ｉｆ", 2),
+            ("shadow parameter", "def f(n:str)->str:\n    return n", 2),
+            ("shadow binding", "n='x'", 2), ("different import alias", "import math as n", 2),
+        ]:
+            check("unicodedata.normalize: atomically rejects " + label, rejection, nfc_lead + src, line=line)
+
         # These byte-level golden vectors pin the 3.12 rules even on Python
         # 3.14+, which changed the meaning of whitespace-only lines.
         vectors = [
