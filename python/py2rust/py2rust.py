@@ -13,6 +13,7 @@ import builtins
 from dataclasses import dataclass
 from enum import Enum
 import json
+import keyword
 import math
 import os
 from pathlib import Path
@@ -90,15 +91,27 @@ DECIMAL_FIELDS = {"sign": Type.INT, "digits": Type.DIGITS, "exponent": Type.INT}
 
 
 @dataclass(frozen=True)
+class RecordType:
+    """One declaration's static shape; native values carry their exact schema."""
+    py: str
+    fields: tuple[str, ...]
+    symbol: str
+    rs = "py_rt::IntRecord"
+
+
+Kind = Type | RecordType
+
+
+@dataclass(frozen=True)
 class Value:
-    kind: Type
+    kind: Kind
     text: str
 
 
 @dataclass(frozen=True)
 class Variable:
     rust_name: str
-    kind: Type
+    kind: Kind
     param_name: str | None = None
 
 
@@ -136,12 +149,14 @@ class ModuleAdapter:
     constants: dict[str, Value]
     functions: dict[str, int]
     class_bases: tuple[str, ...] = ()
+    decorators: tuple[str, ...] = ()
 
 
 MODULES: dict[str, ModuleAdapter] = {
     "bisect": ModuleAdapter({}, {"bisect_left": 2, "bisect_right": 2}),
     "cmath": ModuleAdapter({}, {"phase": 1}),
     "collections": ModuleAdapter({}, {"Counter": 1}),
+    "dataclasses": ModuleAdapter({}, {}, decorators=("dataclass",)),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "enum": ModuleAdapter({}, {}, ("IntEnum",)),
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
@@ -182,6 +197,9 @@ def capabilities() -> dict:
                 "status": "partial",
                 "constants": sorted(adapter.constants),
                 "functions": sorted(adapter.functions),
+                **({"decorators": list(adapter.decorators),
+                    "required_use": "bare @dataclass; required int fields, positional int construction, read-only records"}
+                   if adapter.decorators else {}),
                 **({"class_bases": list(adapter.class_bases),
                     "required_use": "top-level IntEnum with signed integer literal members; Class.MEMBER.name or .value"}
                    if adapter.class_bases else {}),
@@ -217,7 +235,7 @@ class Scope:
                     compiler.ident("v", name), kind, f"arg_{index}"
                 )
 
-    def bind(self, name: ast.Name, kind: Type) -> Variable:
+    def bind(self, name: ast.Name, kind: Kind) -> Variable:
         self.compiler.check_bindable(name, name.id)
         if kind == Type.NONE:
             self.compiler.error(name, "None cannot be stored in a variable")
@@ -251,6 +269,7 @@ class Compiler:
         # (module, None) binds the module; (module, member) binds one symbol.
         self.imports: dict[str, tuple[str, str | None]] = {}
         self.enums: dict[str, dict[str, str]] = {}
+        self.records: dict[str, RecordType] = {}
         self.enum_constants: list[str] = []
         self.main_stores_complex = False
 
@@ -279,13 +298,13 @@ class Compiler:
         return f"py_{tag}_{self.serial}" + (f"_{tail}" if tail else "")
 
     def declared(self, name: str) -> bool:
-        return name in self.functions or name in self.imports or name in self.enums
+        return name in self.functions or name in self.imports or name in self.enums or name in self.records
 
     def check_bindable(self, node: ast.AST, name: str) -> None:
         if self.declared(name) or name in INTRINSICS or name == "__debug__":
             self.error(node, f"{name!r} is reserved or already declared in this subset")
 
-    def require(self, value: Value, want: Type, node: ast.AST) -> str:
+    def require(self, value: Value, want: Kind, node: ast.AST) -> str:
         if value.kind != want:
             self.error(node, f"expected {want.py}, got {value.kind.py}")
         return value.text
@@ -317,15 +336,17 @@ class Compiler:
             adapter = self.validate_module(node, module)
             for alias in node.names:
                 if (alias.name not in adapter.constants and alias.name not in adapter.functions
-                        and alias.name not in adapter.class_bases):
+                        and alias.name not in adapter.class_bases and alias.name not in adapter.decorators):
                     self.error(alias, f"unsupported {module} member {alias.name!r}")
                 bindings.append((alias, (module, alias.name)))
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
             name = alias.asname or alias.name
-            if binding[0] == "enum" and (not self.public_enum_name(name) or name in vars(builtins)):
-                self.error(alias, "enum imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] in {"enum", "dataclasses"}:
+                allowed_name = self.public_record_name if binding[0] == "dataclasses" else self.public_ascii_name
+                if not allowed_name(name) or name in vars(builtins):
+                    self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
             if self.imports.get(name) == binding:
                 continue
             # This one import is the same operation as the reserved builtin.
@@ -334,16 +355,52 @@ class Compiler:
             self.imports[name] = binding
 
     @staticmethod
-    def public_enum_name(name: str) -> bool:
+    def public_ascii_name(name: str) -> bool:
         return re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) is not None
+
+    @classmethod
+    def public_record_name(cls, name: str) -> bool:
+        # The parser normalizes identifiers (e.g. full-width ｉｆ becomes "if").
+        # CPython cannot generate a dataclass initializer with a keyword parameter.
+        return cls.public_ascii_name(name) and not keyword.iskeyword(name)
+
+    def register_dataclass(self, node: ast.ClassDef) -> None:
+        if node.bases or node.keywords or getattr(node, "type_params", []):
+            self.error(node, "this @dataclass accepts no bases, class options or type parameters")
+        self.check_bindable(node, node.name)
+        if not self.public_record_name(node.name) or node.name in vars(builtins):
+            self.error(node, "@dataclass needs a public ASCII class name that does not shadow a builtin")
+        fields: dict[str, None] = {}
+        for stmt in self.strip_docstring(node.body):
+            if (not isinstance(stmt, ast.AnnAssign) or not stmt.simple
+                    or not isinstance(stmt.target, ast.Name) or stmt.value is not None
+                    or not isinstance(stmt.annotation, ast.Name) or stmt.annotation.id != "int"):
+                self.error(stmt, "@dataclass fields must be simple 'field: int' declarations without defaults")
+            name = stmt.target.id
+            # E.g. mro resolves on the metaclass and may become an inherited
+            # default in CPython; don't claim such fields are required.
+            if not self.public_record_name(name) or hasattr(type, name):
+                self.error(stmt.target, f"unsupported or inherited @dataclass field name {name!r}")
+            if name in fields:
+                self.error(stmt.target, f"duplicate @dataclass field {name!r}")
+            fields[name] = None
+        if not fields:
+            self.error(node, "@dataclass requires at least one annotated int field")
+        self.records[node.name] = RecordType(node.name, tuple(fields), self.ident("schema", node.name).upper())
+
+    @staticmethod
+    def record_schema(record: RecordType) -> str:
+        labels = ", ".join(map(rust_string, record.fields))
+        return (f"static {record.symbol}: py_rt::IntRecordSchema = py_rt::IntRecordSchema "
+                f"{{ name: {rust_string(record.py)}, fields: &[{labels}] }};")
 
     def register_enum(self, node: ast.ClassDef) -> None:
         if (len(node.bases) != 1
                 or self.module_member(node.bases[0]) != ("enum", "IntEnum")
                 or node.decorator_list or node.keywords or getattr(node, "type_params", [])):
-            self.error(node, "only an undecorated top-level class with the single imported IntEnum base is supported")
+            self.error(node, "class needs the single imported IntEnum base without decorators or a bare imported @dataclass")
         self.check_bindable(node, node.name)
-        if not self.public_enum_name(node.name) or node.name in vars(builtins):
+        if not self.public_ascii_name(node.name) or node.name in vars(builtins):
             self.error(node, "IntEnum needs a public ASCII class name that does not shadow a builtin")
         members: dict[str, str] = {}
         canonical: dict[int, str] = {}
@@ -353,7 +410,7 @@ class Compiler:
                 self.error(stmt, "IntEnum body requires one simple member assignment per statement")
             target = stmt.targets[0]
             name = target.id
-            if not self.public_enum_name(name) or name in {"mro", "name", "value"}:
+            if not self.public_ascii_name(name) or name in {"mro", "name", "value"}:
                 self.error(target, f"unsupported or reserved IntEnum member name {name!r}")
             if name in members:
                 self.error(target, f"duplicate IntEnum member name {name!r}")
@@ -475,6 +532,8 @@ class Compiler:
                 return adapter.constants[member]
             if member in adapter.functions:
                 self.error(node, f"{module}.{member} is only supported in a direct call")
+            if member in adapter.decorators:
+                self.error(node, f"{module}.{member} is only supported as a bare class decorator")
             if member in adapter.class_bases:
                 self.error(node, f"{module}.{member} is only supported as a class base")
             self.error(node, f"unsupported {module} member {member!r}")
@@ -482,6 +541,9 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if isinstance(obj.kind, RecordType) and node.attr in obj.kind.fields:
+                index = obj.kind.fields.index(node.attr)
+                return Value(Type.INT, f"({obj.text}).int_at({index})")
             if obj.kind == Type.DECIMAL_TUPLE and node.attr in DECIMAL_FIELDS:
                 return Value(DECIMAL_FIELDS[node.attr], f"({obj.text}).{node.attr}")
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
@@ -572,8 +634,8 @@ class Compiler:
             return f"!({s}).is_empty()"
         if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS):
             return f"({s}).len() != 0"
-        if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR):
-            # Always nonempty; still evaluate the expression, including errors.
+        if isinstance(value.kind, RecordType) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR):
+            # These tuples are nonempty; records have default object truth. Evaluate even if always true.
             return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
 
@@ -586,7 +648,7 @@ class Compiler:
             return f"py_rt::fstr({value.text})"
         if value.kind == Type.COMPLEX:
             return f"({value.text}).text()"
-        if value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR):
+        if isinstance(value.kind, RecordType) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
@@ -666,6 +728,11 @@ class Compiler:
         token = COMPARE_RUST.get(type(op))
         if token is None:
             self.error(node, f"unsupported comparison {type(op).__name__}")
+        if isinstance(left.kind, RecordType) and isinstance(right.kind, RecordType):
+            if not isinstance(op, (ast.Eq, ast.NotEq)):
+                self.error(node, "these @dataclass records support equality but not ordering")
+            # No short-cut based on class alone: both expressions must run.
+            return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if left.kind != right.kind:
             self.error(node, "comparison operands must have the same type")
         if left.kind == Type.NONE and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -963,6 +1030,12 @@ class Compiler:
         binding = self.module_member(node.func)
         if binding is not None:
             return self.adapter_call(*binding, node, scope)
+        if name in self.records:
+            record = self.records[name]
+            if len(node.args) != len(record.fields):
+                self.error(node, f"{name!r} expects {len(record.fields)} positional int fields")
+            values = [self.require(self.expr(arg, scope), Type.INT, arg) for arg in node.args]
+            return Value(record, f"py_rt::IntRecord::new(&{record.symbol}, [{', '.join(values)}])")
         if name in self.enums:
             self.error(node, "IntEnum lookup by value is not supported; use Class.MEMBER.name or .value")
         if name in self.functions:
@@ -1204,8 +1277,16 @@ class Compiler:
                 self.register_function(node)
             elif isinstance(node, ast.ClassDef):
                 if main_nodes:
-                    self.error(node, "place IntEnum declarations before executable statements")
-                self.register_enum(node)
+                    self.error(node, "place class declarations before executable statements")
+                decorators = node.decorator_list
+                is_dataclass = ("dataclasses", "dataclass")
+                if len(decorators) == 1 and self.module_member(decorators[0]) == is_dataclass:
+                    self.register_dataclass(node)
+                elif any(self.module_member(d.func if isinstance(d, ast.Call) else d) == is_dataclass
+                         for d in decorators):
+                    self.error(node, "use @dataclass alone, with no parentheses or decorator options")
+                else:
+                    self.register_enum(node)
             else:
                 main_nodes.append(node)
         self.main_stores_complex = self.stores_complex(main_nodes)
@@ -1221,6 +1302,7 @@ class Compiler:
                 "",
                 f"const PY_SOURCE: &str = {source_literal};",
                 *self.enum_constants,
+                *(self.record_schema(r) for r in self.records.values()),
                 "",
                 "fn main() {",
                 *self.indent([*scope.declarations(), *main_body]),

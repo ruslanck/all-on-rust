@@ -185,6 +185,7 @@ def main():
                 "bisect": ([], ["bisect_left", "bisect_right"]),
                 "cmath": ([], ["phase"]),
                 "collections": ([], ["Counter"]),
+                "dataclasses": ([], []),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
                 "fractions": ([], ["Fraction"]),
@@ -213,6 +214,11 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "dataclasses":
+                    expected["decorators"] = ["dataclass"]
+                    expected["required_use"] = (
+                        "bare @dataclass; required int fields, positional int construction, read-only records"
+                    )
                 if name == "enum":
                     expected["class_bases"] = ["IntEnum"]
                     expected["required_use"] = (
@@ -234,6 +240,108 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        check("dataclass import aliases, ordered representation, inference and class identity", positive, """
+            import dataclasses as dc
+            from dataclasses import dataclass as record
+            import operator as op
+            @dc.dataclass
+            class Point:
+                "A static two-field record."
+                y: int
+                x: int
+            @record
+            class Other:
+                y: int
+                x: int
+            p = sibling = Point(-9, 3)
+            print(p, str(sibling), f"p={p}", p.x, p.y, Point(10, -5).y)
+            print(p == sibling, p == Point(-9, 3), p != Point(3, -9), p == Other(-9, 3))
+            print(op.ne(p, Other(-9, 3)), op.eq(sibling, p), op.truth(p), not p)
+            p = Point(0, 0)
+            print(sibling, p, (sibling and p).x, (p or sibling).y, len(str(p)))
+        """, to_stdout=True)
+        check("dataclass declaration and field namespaces, signed i128 range and nesting", positive, """
+            from dataclasses import dataclass
+            @dataclass
+            class Marker:
+                int: int
+                self: int
+                print: int
+                match: int
+            def score(v: int) -> int:
+                k = Marker(-170141183460469231731687303715884105728, v, v, 3)
+                return k.self + Marker(1, 2, k.match, 4).print
+            print(score(7))
+            print(Marker(170141183460469231731687303715884105727, -7, 0, 1))
+        """)
+        check("dataclass constructors evaluate every argument once and left-to-right", positive, """
+            from dataclasses import dataclass
+            @dataclass
+            class Pair:
+                a: int
+                b: int
+            @dataclass
+            class Tag:
+                x: int
+            def mark(n: int) -> int:
+                print("visit", n)
+                return n
+            print(Pair(mark(1), mark(2)).a, bool(Tag(mark(3))))
+            print(Tag(mark(4)) == Pair(mark(5), mark(6)))
+            print(Tag(mark(7)) == Tag(mark(8)) == Tag(mark(9)))
+        """)
+        dc_import = "from dataclasses import dataclass\n"
+        dc_decl = dc_import + "@dataclass\nclass Pair:\n    x: int\n    y: int\n"
+        for use in ("Pair(1, 1 // 0).x", "bool(Pair(1, 1 // 0))",
+                    "Pair(1, 2) != Pair(1 // 0, 2)"):
+            check(f"dataclass propagates construction errors before {use}", runtime_reject,
+                  dc_decl + f"print({use})", 6, b"division by zero", b"ZeroDivisionError")
+        for bad in ("Pair()", "Pair(1)", "Pair(1, 2, 3)", "Pair(x=1, y=2)",
+                    "Pair(*[1, 2])", "Pair(True, 0)", "Pair(1, 2.0)", "Pair(1, '1')",
+                    "Pair(1, [])", "Pair(1, 2).z", "Pair.x", "Pair", "bool(Pair)",
+                    "Pair(1, 2) < Pair(1, 2)", "Pair(1, 2) is Pair(1, 2)",
+                    "repr(Pair(1, 2))", "Pair(1, 2) == 1", "dataclass(Pair)"):
+            check(f"dataclass rejects unsupported use: {bad}", rejection,
+                  dc_decl + f"print({bad})\n", line=6)
+        for stmt in ("p.x = 2", "p.x += 1", "del p.x", "print(p.__dict__)",
+                     "print(p.__class__)", "print(p[0])", "p = 3"):
+            check(f"dataclass excludes field writes, dynamic use and type changes: {stmt}",
+                  rejection, dc_decl + "p = Pair(1, 2)\n" + stmt + "\n", line=7)
+        for body in ("x: int = 0", "x: bool", "x: 'int'", "x = 0", "x: list[int]",
+                     "_x: int", "mro: int", "ｉｆ: int", "Ｔｒｕｅ: int", "x: int\n    x: int",
+                     "def __post_init__(self): pass", "pass"):
+            # A class containing only "pass" is rejected at the pass statement.
+            line = 5 if body.endswith("\n    x: int") else 4
+            check(f"dataclass rejects out-of-scope field/body: {body!r}", rejection,
+                  dc_import + "@dataclass\nclass P:\n    " + body + "\n", line=line)
+        for source, line in (
+            ("@dataclass()\nclass P: x: int", 3),
+            ("@dataclass(frozen=True)\nclass P: x: int", 3),
+            ("@dataclass\n@dataclass\nclass P: x: int", 4),
+            ("@dataclass\nclass P(object): x: int", 3),
+            ("@dataclass\nclass P(metaclass=type): x: int", 3),
+            ("@dataclass\nclass _P: x: int", 3),
+            ("@dataclass\nclass ｉｆ: x: int", 3),
+            ("@dataclass\nclass float: x: int", 3),
+            ("def int(x: int) -> int: return x\n@dataclass\nclass P: x: int", 2),
+            ("@unbound\nclass P: x: int", 3),
+            ("print(0)\n@dataclass\nclass P: x: int", 4),
+            ("if False:\n    @dataclass\n    class P: x: int", 4),
+            ("@dataclass\nclass P: x: int\nP = 1", 4),
+            ("@dataclass\nclass P: x: int\ndataclass = 1", 4),
+            ("def f(P: int) -> int: return P\n@dataclass\nclass P: x: int", 2),
+            ("@dataclass\nclass P: x: int\ndef f() -> int:\n    if False: P = 0\n    return P(1).x", 5),
+            ("@dataclass\nclass P: x: int\n@dataclass\nclass P: y: int", 5),
+        ):
+            check(f"dataclass rejects unsupported declarations or bindings: {source.strip()}",
+                  rejection, dc_import + source + "\n", line=line)
+        check("dataclass rejects executable defaults without evaluating them", rejection,
+              dc_import + "@dataclass\nclass P:\n    x: int = open('must-not-be-created', 'w')",
+              marker="must-not-be-created", line=4)
+        check("dataclass import name cannot normalize to a reserved keyword", rejection,
+              "from dataclasses import dataclass as ｉｆ", line=1)
+        check("from dataclasses import field is not implemented", rejection,
+              "from dataclasses import field", line=1, token="unsupported")
         check("IntEnum resolves aliases to the first name within each individual class", positive, """
             import enum as en
             from enum import IntEnum as Kind

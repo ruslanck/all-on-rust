@@ -10,6 +10,39 @@ mod py_rt {
         pub value: i128,
     }
 
+    // Top-level dataclass declarations have unique names in this subset. The
+    // translator resolves field indexes statically; values are read-only and
+    // cheap to alias. No dynamic Python class or dictionary is involved.
+    #[derive(PartialEq)]
+    pub struct IntRecordSchema {
+        pub name: &'static str,
+        pub fields: &'static [&'static str],
+    }
+
+    #[derive(Clone, PartialEq)]
+    pub struct IntRecord {
+        schema: &'static IntRecordSchema,
+        values: std::rc::Rc<[i128]>,
+    }
+
+    impl IntRecord {
+        pub fn new<const N: usize>(schema: &'static IntRecordSchema, values: [i128; N]) -> Self {
+            Self { schema, values: std::rc::Rc::from(values) }
+        }
+        pub fn int_at(&self, index: usize) -> i128 { self.values[index] }
+    }
+
+    impl std::fmt::Display for IntRecord {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{}(", self.schema.name)?;
+            for (i, (name, value)) in self.schema.fields.iter().zip(self.values.iter()).enumerate() {
+                if i != 0 { f.write_str(", ")?; }
+                write!(f, "{name}={value}")?;
+            }
+            f.write_str(")")
+        }
+    }
+
     pub fn fail(pos: Pos, message: &str) -> ! {
         let _ = writeln!(
             io::stderr().lock(),
