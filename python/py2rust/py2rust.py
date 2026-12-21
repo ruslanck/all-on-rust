@@ -206,6 +206,7 @@ MODULES: dict[str, ModuleAdapter] = {
         },
     ),
     "pprint": ModuleAdapter({}, {"pformat": 1}),
+    "re": ModuleAdapter({}, {"fullmatch": 2}),
     "struct": ModuleAdapter({}, {"pack": 2, "unpack": 2}),
     "statistics": ModuleAdapter({}, {"median": 1}),
     "string": ModuleAdapter(
@@ -257,6 +258,8 @@ def capabilities() -> dict:
                    if name == "struct" else {}),
                 **({"required_use": "decode(positional bytes, literal 'utf-8', literal 'strict'); no other encodings or error handlers"}
                    if name == "codecs" else {}),
+                **({"required_use": "fullmatch(literal ASCII pattern <=1024, str); literal atoms, positive ASCII classes/ranges, ?, *, +; direct truth tests or identity with None only"}
+                   if name == "re" else {}),
                 **({"required_use": "hexlify(one positional bytes); unhexlify(one positional bytes); no separators or whitespace"}
                    if name == "binascii" else {}),
                 **({"required_use": "for row in reader(inline list/tuple of str); default excel dialect only"}
@@ -349,6 +352,7 @@ class Compiler:
         self.needs_bytes = False
         self.needs_array = False
         self.needs_codecs = False
+        self.needs_re = False
         self.needs_struct = False
         self.used_byte_codecs: set[str] = set()
         self.needs_json = False
@@ -449,7 +453,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "codecs", "copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "codecs", "copy", "csv", "difflib", "json", "numbers", "pprint", "re", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -699,6 +703,8 @@ class Compiler:
                 and node.operand.value == -INT_MIN
             ):
                 return Value(Type.INT, "i128::MIN")
+            if isinstance(node.op, ast.Not) and self.is_fullmatch(node.operand):
+                return Value(Type.BOOL, f"!({self.re_test(node.operand, scope)})")
             return self.unary(node.op, self.expr(node.operand, scope), node)
         if isinstance(node, ast.BinOp):
             if isinstance(node.op, ast.Pow) and isinstance(node.right, ast.UnaryOp):
@@ -728,7 +734,7 @@ class Compiler:
                 )
             return result
         if isinstance(node, ast.IfExp):
-            condition = self.truth(self.expr(node.test, scope))
+            condition = self.condition(node.test, scope)
             yes = self.expr(node.body, scope)
             no = self.expr(node.orelse, scope)
             self.require(no, yes.kind, node.orelse)
@@ -878,6 +884,13 @@ class Compiler:
         return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
 
     def compare(self, node: ast.Compare, scope: Scope) -> Value:
+        # Match objects are never represented as bool values in user code.
+        if len(node.ops) == 1 and isinstance(node.ops[0], (ast.Is, ast.IsNot)):
+            a, b = node.left, node.comparators[0]
+            for result, other in ((a, b), (b, a)):
+                if self.is_fullmatch(result) and isinstance(other, ast.Constant) and other.value is None:
+                    test = self.re_test(result, scope)
+                    return Value(Type.BOOL, test if isinstance(node.ops[0], ast.IsNot) else f"!({test})")
         values = [self.expr(item, scope) for item in [node.left, *node.comparators]]
         names = [self.ident("cmp") for _ in values]
         result = "true"
@@ -1342,11 +1355,71 @@ class Compiler:
         return Value(Type.BYTES if packing else Type.STRUCT_ONE,
                      f"py_struct::Format::{formats[fmt.value]}.{name}({value}, {self.location(node)})")
 
+    def is_fullmatch(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("re", "fullmatch")
+
+    def condition(self, node: ast.AST, scope: Scope) -> str:
+        if self.is_fullmatch(node):
+            return self.re_test(node, scope)
+        return self.truth(self.expr(node, scope))
+
+    def re_test(self, node: ast.Call, scope: Scope) -> str:
+        if len(node.args) != 2 or node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
+            self.error(node, "re.fullmatch requires two positional arguments: literal ASCII pattern, str")
+        expr, subject = node.args
+        if not (isinstance(expr, ast.Constant) and type(expr.value) is str
+                and expr.value.isascii() and len(expr.value) <= 1024):
+            self.error(expr, "re.fullmatch requires a literal ASCII pattern of at most 1024 characters")
+        pattern = expr.value
+        repeats = {"?": "Opt", "*": "Star", "+": "Plus"}
+        def class_member(ch: str) -> bool:
+            return ch.isalnum() or ch in "_ "  # pattern is already ASCII
+        def invalid():
+            self.error(expr, "unsupported re.fullmatch pattern; use ASCII literals, positive [a-z] classes, ?, * or +")
+        pos = 0
+        atoms = []
+        while pos < len(pattern):
+            c = pattern[pos]
+            pos += 1
+            if c == "[":
+                mask = 0
+                while pos < len(pattern) and pattern[pos] != "]":
+                    lo = hi = ord(pattern[pos])
+                    if not class_member(pattern[pos]):
+                        invalid()
+                    pos += 1
+                    if pos < len(pattern) and pattern[pos] == "-":
+                        pos += 1
+                        if pos >= len(pattern) or not class_member(pattern[pos]):
+                            invalid()
+                        hi = ord(pattern[pos])
+                        pos += 1
+                        if hi < lo:
+                            invalid()
+                    mask |= ((1 << (hi - lo + 1)) - 1) << lo
+                if not mask or pos == len(pattern):
+                    invalid()
+                pos += 1
+            else:
+                if c in r".^$*+?{}[]\|()":
+                    invalid()
+                mask = 1 << ord(c)
+            quantifier = "One"
+            if pos < len(pattern) and pattern[pos] in repeats:
+                quantifier = repeats[pattern[pos]]
+                pos += 1
+            atoms.append(f"(0x{mask:x}u128, py_re::Repeat::{quantifier})")
+        value = self.require(self.expr(subject, scope), Type.STR, subject)
+        self.needs_re = True
+        return f"py_re::fullmatch(&[{', '.join(atoms)}], &({value}))"
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("re", "fullmatch"):
+            self.error(node, "re.fullmatch is supported only in direct truth tests or an identity test with None")
         if binding == ("codecs", "decode"):
             if len(node.args) != 3 or node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
                 self.error(node, "codecs.decode requires three positional arguments: bytes, 'utf-8', 'strict'")
@@ -1462,6 +1535,10 @@ class Compiler:
         if name in INTRINSICS:
             if len(node.args) != 1:
                 self.error(node, f"{name!r} expects exactly one positional argument")
+            if name == "bool" and self.is_fullmatch(node.args[0]):
+                if self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores:
+                    self.error(node, "bool(re.fullmatch(...)) requires an unshadowed bool builtin")
+                return Value(Type.BOOL, self.re_test(node.args[0], scope))
             return self.single_builtin(name, node, self.expr(node.args[0], scope))
         self.error(node, "unsupported function call")
         raise AssertionError("unreachable")
@@ -1499,6 +1576,8 @@ class Compiler:
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
             if any(mod == "struct" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with struct require an unshadowed __annotations__")
+            if any(mod == "re" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with re require an unshadowed __annotations__")
             if any(mod == "codecs" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with codecs require an unshadowed __annotations__")
             if any(mod == "array" for mod, _ in self.imports.values()):
@@ -1622,7 +1701,7 @@ class Compiler:
             value = self.expr(node.value, scope)
             return [f"let _ = {value.text};"]
         if isinstance(node, ast.If):
-            cond = self.truth(self.expr(node.test, scope))
+            cond = self.condition(node.test, scope)
             yes = self.block(node.body, scope)
             lines = [f"if {cond} {{", *self.indent(yes)]
             if node.orelse:
@@ -1631,7 +1710,7 @@ class Compiler:
         if isinstance(node, ast.While):
             if node.orelse:
                 self.error(node, "while/else is not supported")
-            cond = self.truth(self.expr(node.test, scope))
+            cond = self.condition(node.test, scope)
             scope.loop_depth += 1
             body = self.block(node.body, scope)
             scope.loop_depth -= 1
@@ -1738,6 +1817,7 @@ class Compiler:
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
+                                         (self.needs_re, "py_re", "re.rs"),
                                          ("base64" in self.used_byte_codecs, "py_base64", "base64.rs"),
                                          ("binascii" in self.used_byte_codecs, "py_binascii", "binascii.rs"),
                                          (self.needs_struct, "py_struct", "struct.rs")):

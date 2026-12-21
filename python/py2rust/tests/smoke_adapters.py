@@ -187,6 +187,7 @@ def main():
             manifest = {
                 "array": ([], ["array"]),
                 "codecs": ([], ["decode"]),
+                "re": ([], ["fullmatch"]),
                 "base64": ([], ["b64decode", "b64encode"]),
                 "binascii": ([], ["hexlify", "unhexlify"]),
                 "struct": ([], ["pack", "unpack"]),
@@ -259,6 +260,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "re":
+                    expected["required_use"] = "fullmatch(literal ASCII pattern <=1024, str); literal atoms, positive ASCII classes/ranges, ?, *, +; direct truth tests or identity with None only"
                 if name == "codecs":
                     expected["required_use"] = "decode(positional bytes, literal 'utf-8', literal 'strict'); no other encodings or error handlers"
                 if name == "array":
@@ -296,6 +299,69 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        # Fixed, self-authored programs. The bool is the test of match existence,
+        # not a replacement for Python's Match object in expressions.
+        check("re: anchored to the entire string and case-sensitive", positive, """
+            import re
+            print(bool(re.fullmatch('[A-Z]+[0-9]?', 'AB7')))
+            print(bool(re.fullmatch('[A-Z]+[0-9]?', 'xAB7')))
+            print(bool(re.fullmatch('[A-Z]+[0-9]?', 'AB77')))
+            print(bool(re.fullmatch('[A-Z]+[0-9]?', 'AB')))
+        """)
+        check("re: empty, optional and overlapping greedy atoms", positive, """
+            from re import fullmatch as f
+            print(f('', '') is not None, f('', 'x') is None)
+            print(f('[ab]*a?b+', 'ababbb') is not None, f('a*ab', 'ab') is not None)
+            print(None is f('a+a', 'a'), None is not f('a+a', 'aaa'))
+            print(f('z*[A-Za-z0-9_ ]?', '') is not None)
+        """)
+        check("re: truth contexts, while and ternary", positive, """
+            import re as rx
+            value = "a"
+            if rx.fullmatch("a", value):
+                print("yes")
+            while rx.fullmatch("a+", value):
+                value = value + "!"
+            print("if" if rx.fullmatch("a+!", value) else "else")
+            print(not rx.fullmatch("a", value), not rx.fullmatch("a!", value))
+        """)
+        check("re: text evaluated once, nested under short-circuit", positive, """
+            from re import fullmatch
+            def emit(s: str) -> str:
+                print(s)
+                return s
+            print(bool(fullmatch('a?', emit('a'))))
+            print(fullmatch('z', emit('b')) is None)
+            print(False and bool(fullmatch('a', emit('not evaluated'))))
+            print(True or bool(fullmatch('a', emit('not evaluated'))))
+        """)
+        check("re: Unicode subjects cannot match ASCII; binary control literals", positive,
+              "import re\nprint(bool(re.fullmatch('a*', 'é')), bool(re.fullmatch('[A-z]', '_')),"
+              " bool(re.fullmatch('\\x00\\n', '\\x00\\n')), bool(re.fullmatch('\\x7f', '\\x7f')))\n")
+        check("re: maximum validated pattern length", positive,
+              f"from re import fullmatch as f\nprint(bool(f({'a'*1024!r}, {'a'*1024!r})))\n")
+        for idx, pattern in enumerate(("[a", "[]", "[^a]", "[z-a]", "[a-]", "[-a]", "[ab!]",
+                                       "a++", "a??", "a+*", "*a", "(a)", "a|b", "a{2}", ".",
+                                       "^", "$", "\\d", "[\\d]", "é", "a"*1025, "[[ab]]")):
+            check(f"re: reject pattern {idx:02d}", rejection,
+                  f"import re\nprint(bool(re.fullmatch({pattern!r}, 'a')))\n", token="re.fullmatch")
+        for idx, expr in enumerate(("re.fullmatch('a', 'a')",
+                                    "str(re.fullmatch('a','a'))", "re.fullmatch('a','a') == None",
+                                    "bool(re.fullmatch('a', 1))", "bool(re.fullmatch('a', b'a'))",
+                                    "bool(re.fullmatch('a', 'a', 0))", "bool(re.fullmatch('a', string='a'))",
+                                    "bool(re.fullmatch(pattern='a', string='a'))", "bool(re.fullmatch('a'))",
+                                    "bool(re.fullmatch('a' + 'b', 'ab'))", "bool(re.search('a', 'a'))",
+                                    "re.fullmatch('a', 'a').group()", "re.fullmatch('a', 'a') is True",
+                                    "None is re.fullmatch('a', 'a') is None")):
+            check(f"re: reject result or call shape {idx:02d}", rejection,
+                  f"import re\nresult = {expr}\n")
+        for alias in ("int", "__builtins__", "__annotations__"):
+            check(f"re: reject reserved import alias {alias}", rejection,
+                  f"from re import fullmatch as {alias}\n", line=1)
+        check("re: reject nonliteral pattern variable", rejection,
+              "import re\np='ab'\nprint(bool(re.fullmatch(p,'ab')))\n", line=3)
+        check("re: reject module-level rebound annotation mapping", rejection,
+              "import re\n__annotations__=False\nok:bool=bool(re.fullmatch('x','x'))\n", line=3)
         # All CPython programs here are self-authored fixed fixtures, never user input.
         # Hex represents data, not text: keep input, output and intermediate types bytes.
         # CPython reference programs are compared with separately generated

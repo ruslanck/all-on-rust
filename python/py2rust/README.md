@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array и codecs. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs и re. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -84,6 +84,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [struct](https://docs.python.org/3.12/library/struct.html) | Одно целое в форматах `<I`, `>I`, `<h`: упаковка в байты и распаковка в одноэлементный кортеж. |
 | [array](https://docs.python.org/3.12/library/array.html) | Пустой `array('B')`, добавление байтов по одному и независимый снимок `bytes`. |
 | [codecs](https://docs.python.org/3.12/library/codecs.html#codecs.decode) | Строгое декодирование байтов UTF-8 в строку с указанием позиции ошибки. |
+| [re](https://docs.python.org/3.12/library/re.html#re.fullmatch) | Проверка, совпадает ли вся строка с ограниченным ASCII-шаблоном. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -453,6 +454,21 @@ print(text, len(text))  # 🌍! 2
 
 Кодировки и режимы с другими именами (включая `'utf8'`, `'utf-8-sig'` и `'replace'`), аргументы по умолчанию или по имени, `bytearray`, `bytes.decode()`, обработка исключений и остальные функции модуля не входят в это подмножество. [Справка CPython](https://docs.python.org/3.12/library/codecs.html#codecs.decode).
 
+### Проверить строку целиком по шаблону
+
+~~~python
+import re
+
+def valid_label(label: str) -> bool:
+    return re.fullmatch('[A-Z]+[0-9]?', label) is not None
+
+print(valid_label('AB7'), valid_label('AB77'))  # True False
+~~~
+
+Первый аргумент `fullmatch` должен быть строковым ASCII-литералом не длиннее 1024 символов, второй — строкой. Оба аргумента позиционные. Весь текст должен совпасть, с учётом регистра. Допустимы обычные ASCII-символы, положительные классы (например, `[ab]`, `[a-zA-Z0-9_ ]`) и один квантификатор `?`, `*` или `+` после каждого элемента. В классах можно перечислять латинские буквы, цифры, `_`, пробел и задавать ими границы возрастающего диапазона. Пустой шаблон совпадает только с пустой строкой. Текст с символом вне ASCII не совпадает.
+
+Поддерживаются только непосредственные условия `if`, `while`, условного выражения, `bool(...)`, `not` и одиночные проверки `is None` или `is not None` в любом порядке. Не сохраняй результат как объект: `Match`, `.group()`, флаги, экранирование, точка, якоря, группы, альтернативы, отрицательные классы, повторы в фигурных скобках и остальные функции `re` не поддерживаются и отклоняются при переводе. Маски для символов строятся во время перевода. Rust проверяет строку без рекурсии и перебора вариантов: для P элементов и N байтов время O((P+1)(N+1)), дополнительная память O(P+1).
+
 Выполни `python3 py2rust.py --list-modules`, чтобы получить JSON с поддерживаемыми функциями, константами, базовыми классами, декораторами и допустимым типом для `isinstance`. Каждый модуль отмечен `partial`: присутствие имени в списке не означает полную совместимость. Пример с псевдонимами: [examples/adapters.py](examples/adapters.py).
 
 ### Границы и ошибки
@@ -477,6 +493,7 @@ python3 tests/binascii_conformance.py            # hex: результат и т
 python3 tests/struct_conformance.py              # форматы целых: оба порядка байтов, границы и диагностика
 python3 tests/array_conformance.py               # пары байтов, снимки, общие ссылки и границы C long
 python3 tests/codecs_conformance.py              # все Unicode-скаляры и ошибки UTF-8, debug и -O
+python3 tests/re_conformance.py                  # совпадение целой строки, debug и -O
 python3 tests/csv_conformance.py                 # эталон CPython 3.12.16: запись, поля и ошибки чтения
 python3 tests/json_conformance.py                # все скалярные символы и строки в обоих режимах ensure_ascii
 ~~~
