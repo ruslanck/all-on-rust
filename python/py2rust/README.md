@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch и shlex. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch, shlex и configparser. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -87,6 +87,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [re](https://docs.python.org/3.12/library/re.html#re.fullmatch) | Проверка, совпадает ли вся строка с ограниченным ASCII-шаблоном. |
 | [fnmatch](https://docs.python.org/3.12/library/fnmatch.html#fnmatch.fnmatchcase) | Проверка строки по маске без учёта правил файловой системы; регистр букв важен. |
 | [shlex](https://docs.python.org/3.12/library/shlex.html#shlex.split) | Разбиение текста на слова с учётом кавычек и экранирования, без выполнения команд. |
+| [configparser](https://docs.python.org/3.12/library/configparser.html#configparser.ConfigParser) | Чтение простого INI из строкового литерала, секции с наследованием DEFAULT и поиск значений. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -503,6 +504,21 @@ print(words[1])   # морская волна
 
 Готовый список можно напечатать, преобразовать в строку, обойти в `for`, проверить на пустоту, сравнить с другим результатом через `==` или `!=`, взять длину и элемент по целому индексу. Добавление и замена элементов, срезы, другие режимы, а также `shlex.quote`, `join` и потоковый лексер не поддерживаются. Оболочка не запускается: результат — только строки. Вывод согласован с таблицей печатаемых символов CPython 3.12.16 (Unicode 15.0.0). Один проход по входу, без рекурсии.
 
+### Прочитать настройки из строки
+
+~~~python
+from configparser import ConfigParser
+
+settings = ConfigParser(interpolation=None)
+settings.read_string("[DEFAULT]\nunit=см\n[Room]\nLabel: окно")
+print(settings.get("Room", "UNIT"))    # см
+print(settings.get("Room", "label"))   # окно
+~~~
+
+Поддерживается только явный `interpolation=None`. Метод `read_string` принимает один строковый литерал до 65 536 байт UTF-8, не путь к файлу. В тексте допустимы пустые строки, строки-комментарии с `#` или `;`, заголовки `[раздел]` и параметры `ключ=значение` или `ключ:значение`. Заголовки и параметры начинаются без отступа; в именах допустимы латинские буквы, цифры, точка, дефис и подчёркивание. Значения однострочные, из печатаемых символов и табуляции; пробелы и табуляция вокруг значения отбрасываются. Внутри значения `#`, `;`, кавычки и `%` остаются текстом. Переводы строк: LF или CRLF. Литерал попадает в программу без шифрования: пример рассчитан на обычные настройки, не на хранение секретов.
+
+Метод `get` принимает два позиционных литерала: имя раздела с учётом регистра и имя параметра без учёта регистра ASCII. Настройка раздела имеет приоритет над `DEFAULT`, даже если её значение пусто. Повторный `read_string` обновляет те же данные, в том числе через другую переменную, указывающую на этот объект. Дубли внутри одного документа и отсутствие раздела или параметра приводят к ошибке во время работы; неподдерживаемый синтаксис отвергается при переводе. `len(settings)` учитывает раздел `DEFAULT`, даже если он пуст. Нет чтения файлов, интерполяции, многострочных значений, именованных аргументов у методов, `fallback`, динамических имён, доступа по индексу, вывода или сравнения самого объекта.
+
 ### Границы и ошибки
 
 - Целые ограничены диапазоном −2¹²⁷ … 2¹²⁷ − 1. Слишком большая константа отклоняется при преобразовании. Переполнение при вычислении выдаёт ошибку из готовой программы, а не неверный результат. Для // и % знак учитывается по правилам Python.
@@ -526,6 +542,7 @@ python3 tests/struct_conformance.py              # форматы целых: о
 python3 tests/array_conformance.py               # пары байтов, снимки, общие ссылки и границы C long
 python3 tests/codecs_conformance.py              # все Unicode-скаляры и ошибки UTF-8, debug и -O
 python3 tests/re_conformance.py                  # совпадение целой строки, debug и -O
+python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O
 python3 tests/csv_conformance.py                 # эталон CPython 3.12.16: запись, поля и ошибки чтения

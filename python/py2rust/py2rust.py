@@ -72,6 +72,7 @@ class Type(Enum):
     BYTES = ("bytes", "py_bytes::Bytes")
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
+    CONFIG = ("ConfigParser", "py_config::Parser")
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -208,6 +209,7 @@ MODULES: dict[str, ModuleAdapter] = {
     ),
     "pprint": ModuleAdapter({}, {"pformat": 1}),
     "re": ModuleAdapter({}, {"fullmatch": 2}),
+    "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
     "fnmatch": ModuleAdapter({}, {"fnmatchcase": 2}),
     "struct": ModuleAdapter({}, {"pack": 2, "unpack": 2}),
@@ -261,6 +263,8 @@ def capabilities() -> dict:
                    if name == "struct" else {}),
                 **({"required_use": "decode(positional bytes, literal 'utf-8', literal 'strict'); no other encodings or error handlers"}
                    if name == "codecs" else {}),
+                **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
+                   if name == "configparser" else {}),
                 **({"required_use": "split(positional str[, literal False][, literal True]); literal default comments/posix may be named; read-only list[str], no shell execution"}
                    if name == "shlex" else {}),
                 **({"required_use": "fnmatchcase(positional str, literal str <=1024 Unicode scalars); *, ?, positive ASCII classes/ranges only; case-sensitive, no path normalization"}
@@ -319,6 +323,8 @@ class Scope:
 
     def bind(self, name: ast.Name, kind: Kind) -> Variable:
         self.compiler.check_bindable(name, name.id)
+        if self.signature is None and name.id == "__annotations__" and kind == Type.CONFIG:
+            self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind == Type.STRUCT_ONE:
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
         if self.signature is None and name.id == "__annotations__" and kind == Type.BYTE_ARRAY:
@@ -360,6 +366,7 @@ class Compiler:
         self.needs_array = False
         self.needs_codecs = False
         self.needs_re = False
+        self.needs_config = False
         self.needs_shlex = False
         self.needs_fnmatch = False
         self.needs_struct = False
@@ -462,7 +469,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "codecs", "copy", "csv", "difflib", "fnmatch", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "difflib", "fnmatch", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -767,7 +774,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.BYTE_ARRAY):
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
@@ -775,6 +782,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.CONFIG:
+            self.error(node, "a ConfigParser cannot be formatted in this subset; use .get()")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
         if value.kind in (Type.BYTES, Type.TOKENS):
@@ -880,6 +889,8 @@ class Compiler:
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if left.kind != right.kind:
             self.error(node, "comparison operands must have the same type")
+        if left.kind == Type.CONFIG:
+            self.error(node, "comparing ConfigParser objects is unsupported")
         if left.kind == Type.BYTE_ARRAY:
             self.error(node, "whole-array comparisons are not supported; compare .tobytes() snapshots")
         if left.kind == Type.BYTES and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -1210,7 +1221,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.BYTE_ARRAY):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.BYTE_ARRAY, Type.CONFIG):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -1475,11 +1486,50 @@ class Compiler:
         self.needs_fnmatch = True
         return Value(Type.BOOL, f"py_fnmatch::fnmatchcase(&({value}), &[{', '.join(atoms)}])")
 
+    def config_literal(self, node: ast.expr, *, document: bool) -> str:
+        # Validate a deliberately small INI grammar; actual parsing, state and
+        # duplicate/missing lookup diagnostics belong to the standalone binary.
+        if not (isinstance(node, ast.Constant) and type(node.value) is str):
+            self.error(node, "configparser requires a string literal, not a computed value")
+        text = node.value
+        name = r"[A-Za-z0-9_.-]+"
+        if not document:
+            if not re.fullmatch(name, text):
+                self.error(node, "configparser names must match [A-Za-z0-9_.-]+")
+            return rust_string(text)
+        if len(text) > 65536 or len(text.encode("utf-8", "surrogatepass")) > 65536:
+            self.error(node, "read_string literal exceeds 65536 UTF-8 bytes")
+        section = False
+        for line_num, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+            # Reject bare CR, surrogate code points, controls and exotic whitespace.
+            # Otherwise Python/Rust whitespace classifications need not agree.
+            if not all(c == "\t" or c.isprintable() for c in line):
+                self.error(node, f"unsupported character on INI line {line_num}")
+            clean = line.strip(" \t")
+            if not clean or clean[0] in "#;":
+                continue
+            if line[0] not in " \t":
+                if re.fullmatch(r"\[" + name + r"\]", clean):
+                    section = True
+                    continue
+                if section and re.fullmatch(name + r"[ \t]*[=:].*", clean):
+                    continue
+            self.error(node, f"unsupported INI line {line_num}; use unindented sections and key=value options")
+        return rust_string(text)
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("configparser", "ConfigParser"):
+            if not (not node.args and len(node.keywords) == 1
+                    and node.keywords[0].arg == "interpolation"
+                    and isinstance(node.keywords[0].value, ast.Constant)
+                    and node.keywords[0].value.value is None):
+                self.error(node, "use ConfigParser(interpolation=None), without other arguments")
+            self.needs_config = True
+            return Value(Type.CONFIG, "py_config::Parser::new()")
         if binding == ("shlex", "split"):
             if not 1 <= len(node.args) <= 3 or any(isinstance(a, ast.Starred) for a in node.args):
                 self.error(node, "shlex.split requires a positional str and optional literal default flags")
@@ -1556,6 +1606,18 @@ class Compiler:
                          f"py_rt::decimal_tuple(&({text}), {self.location(constructor)})")
         if binding is not None:
             return self.adapter_call(*binding, node, scope)
+        if (isinstance(node.func, ast.Attribute) and node.func.attr in {"read_string", "get"}
+                and any(mod == "configparser" for mod, _ in self.imports.values())):
+            receiver = self.expr(node.func.value, scope)
+            if receiver.kind != Type.CONFIG:
+                self.error(node, "this receiver is not a ConfigParser")
+            if node.func.attr == "read_string" and len(node.args) == 1:
+                doc = self.config_literal(node.args[0], document=True)
+                return Value(Type.NONE, f"({receiver.text}).read_string({doc}, {self.location(node)})")
+            if node.func.attr == "get" and len(node.args) == 2:
+                sect, key = (self.config_literal(arg, document=False) for arg in node.args)
+                return Value(Type.STR, f"({receiver.text}).get({sect}, {key}, {self.location(node)})")
+            self.error(node, "expected read_string(literal) or get(literal section, literal option)")
         if (isinstance(node.func, ast.Attribute) and node.func.attr in {"append", "tobytes"}
                 and any(mod == "array" for mod, _ in self.imports.values())):
             receiver = self.expr(node.func.value, scope)
@@ -1656,6 +1718,8 @@ class Compiler:
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
             if any(mod == "struct" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with struct require an unshadowed __annotations__")
+            if any(mod == "configparser" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with configparser require an unshadowed __annotations__")
             if any(mod == "shlex" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with shlex require an unshadowed __annotations__")
             if any(mod == "fnmatch" for mod, _ in self.imports.values()):
@@ -1904,6 +1968,7 @@ class Compiler:
         bytes_runtime: list[str] = []
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
+                                         (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),
                                          (self.needs_fnmatch, "py_fnmatch", "fnmatch.rs"),

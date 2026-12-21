@@ -188,6 +188,7 @@ def main():
                 "array": ([], ["array"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
+                "configparser": ([], ["ConfigParser"]),
                 "shlex": ([], ["split"]),
                 "fnmatch": ([], ["fnmatchcase"]),
                 "base64": ([], ["b64decode", "b64encode"]),
@@ -262,6 +263,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "configparser":
+                    expected["required_use"] = "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"
                 if name == "shlex":
                     expected["required_use"] = "split(positional str[, literal False][, literal True]); literal default comments/posix may be named; read-only list[str], no shell execution"
                 if name == "fnmatch":
@@ -305,6 +308,54 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        cfg = "from configparser import ConfigParser as Parser\np = Parser(interpolation=None)\n"
+        check("configparser: imports, inheritance, empty values, alias mutation and rebinding", positive, cfg + """
+p.read_string('[DEFAULT]\\nTitle=раньше\\nempty=default\\n[theme]\\nempty=\\n[Theme]\\nk=before')
+alias = p
+print(p.get('theme', 'TITLE'), p.get('theme', 'Empty'), len(p), bool(p))
+print(alias.read_string('[DEFAULT]\\nTITLE: позже\\n[Theme]\\nk:after'))
+print(p.get('theme', 'TITLE'), p.get('Theme','K'), p.get('DEFAULT', 'title'))
+p = Parser(interpolation=None)
+print(len(p), len(alias), alias.get('theme','title'))
+""")
+        check("configparser: explicit defaults, no interpolation, optional whitespace and literal punctuation", positive,
+              cfg + "p.read_string(" + repr("\t; comment\r\n[DEFAULT]\t\r\nKey \t: \t %(other)s 100% #x ;y =: 🦆 \t\r\n[DEFAULT]\r\nother=!\r\n") +
+              ")\nprint(p.get('DEFAULT','key'),len(p),bool(p))\n")
+        check("configparser: independent objects, repeated source in loop and empty documents", positive, cfg + """
+for i in range(3):
+    p.read_string('[A]\\nname=value')
+p.read_string('  # blank document')
+print(len(p), p.get('A','name'), len(Parser(interpolation=None)))
+""")
+        for idx, (action, err) in enumerate((
+                ("p.get('absent','X')", "configparser.NoSectionError: No section: 'absent'"),
+                ("p.get('DEFAULT','X')", "configparser.NoOptionError: No option 'x' in section: 'DEFAULT'"),
+                ("p.read_string('[A]\\n# ignored\\n[A]')", "configparser.DuplicateSectionError: While reading from '<string>' [line  3]: section 'A' already exists"),
+                ("p.read_string('[A]\\nKEY=a\\nkey: b')", "configparser.DuplicateOptionError: While reading from '<string>' [line  3]: option 'key' in section 'A' already exists"),
+                ("p.read_string('[DEFAULT]\\nKey=a\\n[DEFAULT]\\nkey=b')", "configparser.DuplicateOptionError: While reading from '<string>' [line  4]: option 'key' in section 'DEFAULT' already exists"))):
+            check(f"configparser: runtime failure {idx}", runtime_reject, cfg + action + "\n",
+                  line=3, token=err.encode(), python_error=err.encode())
+        for i, body in enumerate((
+                "Parser()", "Parser(None)", "Parser(interpolation=False)", "Parser(interpolation=None, strict=False)",
+                "p.read_string()", "p.read_string('x', 'src')", "p.read_string(9)", "p.read_string(source='')",
+                "p.get('A')", "p.get('A','B', fallback='c')", "p.get(section='A', option='B')",
+                "p.get('','x')", "p.get('A', 'x y')", "p.get('A','я')", "p.read('/tmp/synthetic.ini')",
+                "p.add_section('a')", "p.set('a','b','c')", "print(p)", "print(str(p))", "print(f'{p}')",
+                "print(p == p)", "print(p['A'])", "p['A'] = 'B'", "p.optionxform = str",
+                "for section in p:\n    print(section)", "p.getint('A','n')", "p.items()",
+                "p.get('A', 'n' + 'a')", "p.read_string('[' + 'A]')", "p.read_string(*[''])")):
+            check(f"configparser: reject out-of-scope use {i}", rejection, cfg + body + "\n", line=3)
+        for i, doc in enumerate(("key=value", "[A]\n k=v", "[A]\nk=v\n  continued", "[A]\rX=1",
+                                 "[]", "[not A]", "[A] junk", " [A]", "[a]\na b=x", "[a]\nno_value",
+                                 "[A]\nα=v", "[a]\nx=a\x00b", "[A]\nx=a\u00a0b", "[a]\nx=\ud800",
+                                 "#comment\nпривет", "[A]\nx=" + "а" * 32766)):
+            check(f"configparser: reject unvalidated INI {i}", rejection, cfg + "p.read_string(" + repr(doc) + ")\n", line=3)
+        for name in ("len", "__annotations__", "__builtins__", "__class__", "True"):
+            check(f"configparser: reserved alias {name}", rejection,
+                  f"from configparser import ConfigParser as {name}\n", line=1)
+        check("configparser: rejected shadowed module annotations", rejection,
+              "import configparser\n__annotations__=False\nok:bool=True\n", line=3)
+
         check("shlex: defaults, positional and keyword flags", positive, """
             import shlex as s
             from shlex import split as words
