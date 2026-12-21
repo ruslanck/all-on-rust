@@ -10,6 +10,7 @@ if __name__ == "__main__" and not getattr(sys.flags, "safe_path", sys.flags.isol
 import argparse
 import ast
 import builtins
+from bisect import bisect_left
 from dataclasses import dataclass
 from enum import Enum
 import json
@@ -93,6 +94,20 @@ class Type(Enum):
 HINTS = {k.py: k for k in (Type.INT, Type.FLOAT, Type.COMPLEX, Type.BOOL, Type.STR)}
 NUMBER = {Type.INT, Type.FLOAT}
 FRACTION_FIELDS = {"numerator": 0, "denominator": 1}
+_TOML_NAME = r"[A-Za-z0-9_-]+"
+_TOML_LEAD = r"[ \t]*"
+_TOML_TAIL = r"[ \t]*(?:#.*)?"
+_TOML_ESCAPE = r'\\(?:[btnfr"\\]|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})'
+_TOML_BLANK = re.compile(_TOML_TAIL)
+_TOML_TABLE = re.compile(rf"{_TOML_LEAD}\[[ \t]*({_TOML_NAME})[ \t]*\]{_TOML_TAIL}")
+_TOML_FORBIDDEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_TOML_ESCAPES = re.compile(_TOML_ESCAPE)
+_TOML_QUOTED = r'"(?:[^"\\]|' + _TOML_ESCAPE + r')*"|\'[^\']*\''
+_TOML_PAIR = re.compile(
+    rf"{_TOML_LEAD}(?P<key>{_TOML_NAME})[ \t]*=[ \t]*"
+    rf"(?:(?P<flag>true|false)|(?P<num>[+-]?(?:0|[1-9](?:_?[0-9])*))"
+    rf"|(?P<string>{_TOML_QUOTED})){_TOML_TAIL}"
+)
 DECIMAL_FIELDS = {"sign": Type.INT, "digits": Type.DIGITS, "exponent": Type.INT}
 
 
@@ -117,7 +132,22 @@ class NamespaceType:
         return "SimpleNamespace(" + ", ".join(sorted(self.fields)) + ")"
 
 
-Kind = Type | RecordType | NamespaceType
+@dataclass(frozen=True)
+class TomlTableType:
+    """Immutable schema, independent of declaration order and value contents."""
+
+    fields: tuple[tuple[str, "Type | TomlTableType"], ...]
+    py = "TOML table"
+    rs = "py_toml::Table"
+
+    def field(self, name: str) -> "Type | TomlTableType | None":
+        index = bisect_left(self.fields, name, key=lambda pair: pair[0])
+        if index < len(self.fields) and self.fields[index][0] == name:
+            return self.fields[index][1]
+        return None
+
+
+Kind = Type | RecordType | NamespaceType | TomlTableType
 
 
 @dataclass(frozen=True)
@@ -209,6 +239,7 @@ MODULES: dict[str, ModuleAdapter] = {
     ),
     "pprint": ModuleAdapter({}, {"pformat": 1}),
     "re": ModuleAdapter({}, {"fullmatch": 2}),
+    "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
     "fnmatch": ModuleAdapter({}, {"fnmatchcase": 2}),
@@ -263,6 +294,8 @@ def capabilities() -> dict:
                    if name == "struct" else {}),
                 **({"required_use": "decode(positional bytes, literal 'utf-8', literal 'strict'); no other encodings or error handlers"}
                    if name == "codecs" else {}),
+                **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
+                   if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
                    if name == "configparser" else {}),
                 **({"required_use": "split(positional str[, literal False][, literal True]); literal default comments/posix may be named; read-only list[str], no shell execution"}
@@ -323,6 +356,9 @@ class Scope:
 
     def bind(self, name: ast.Name, kind: Kind) -> Variable:
         self.compiler.check_bindable(name, name.id)
+        if (self.signature is None and name.id in {"__annotations__", "__builtins__"}
+                and isinstance(kind, TomlTableType)):
+            self.compiler.error(name, "cannot use a TOML table as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.CONFIG:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind == Type.STRUCT_ONE:
@@ -366,6 +402,7 @@ class Compiler:
         self.needs_array = False
         self.needs_codecs = False
         self.needs_re = False
+        self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
         self.needs_fnmatch = False
@@ -469,7 +506,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "difflib", "fnmatch", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "difflib", "fnmatch", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -690,6 +727,16 @@ class Compiler:
         if isinstance(node, ast.Subscript):
             obj = self.expr(node.value, scope)
             key = node.slice
+            if isinstance(obj.kind, TomlTableType):
+                if not (isinstance(key, ast.Constant) and type(key.value) is str
+                        and re.fullmatch(_TOML_NAME, key.value)):
+                    self.error(key, "TOML subscript requires a literal bare key [A-Za-z0-9_-]+")
+                field = obj.kind.field(key.value)
+                if field is None:
+                    self.error(key, f"TOML key {key.value!r} is absent from the literal schema")
+                method = ("table" if isinstance(field, TomlTableType) else
+                          {Type.INT: "int", Type.BOOL: "boolean", Type.STR: "string"}[field])
+                return Value(field, f"({obj.text}).{method}({rust_string(key.value)})")
             if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE):
                 if isinstance(key, ast.Slice):
                     which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple"}.get(obj.kind, "list")
@@ -776,12 +823,16 @@ class Compiler:
             return f"!({s}).is_empty()"
         if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
+        if isinstance(value.kind, TomlTableType):
+            return f"({s}).len() != 0"
         if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
             return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if isinstance(value.kind, TomlTableType):
+            self.error(node, "a whole TOML table cannot be formatted in this subset; print its fields")
         if value.kind == Type.CONFIG:
             self.error(node, "a ConfigParser cannot be formatted in this subset; use .get()")
         if value.kind == Type.BYTE_ARRAY:
@@ -889,6 +940,8 @@ class Compiler:
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if left.kind != right.kind:
             self.error(node, "comparison operands must have the same type")
+        if isinstance(left.kind, TomlTableType):
+            self.error(node, "comparing TOML tables is unsupported")
         if left.kind == Type.CONFIG:
             self.error(node, "comparing ConfigParser objects is unsupported")
         if left.kind == Type.BYTE_ARRAY:
@@ -1221,6 +1274,8 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if isinstance(arg.kind, TomlTableType):
+                return Value(Type.INT, f"({arg.text}).len()")
             if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.BYTE_ARRAY, Type.CONFIG):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
@@ -1486,6 +1541,63 @@ class Compiler:
         self.needs_fnmatch = True
         return Value(Type.BOOL, f"py_fnmatch::fnmatchcase(&({value}), &[{', '.join(atoms)}])")
 
+    def toml_loads(self, node: ast.Call) -> Value:
+        if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+            self.error(node, "tomllib.loads needs one positional TOML string literal")
+        arg = node.args[0]
+        if not isinstance(arg, ast.Constant) or type(arg.value) is not str:
+            self.error(arg, "tomllib.loads needs a TOML string literal, not a computed value")
+        doc = arg.value
+        if len(doc) > 65536 or len(doc.encode("utf-8", "surrogatepass")) > 65536:
+            self.error(arg, "TOML string exceeds 65536 UTF-8 bytes")
+        if any(0xd800 <= ord(c) <= 0xdfff for c in doc):
+            self.error(arg, "TOML text must contain only Unicode scalars")
+
+        # Validate the lexical subset and infer heterogeneous access types.
+        # Nothing here evaluates the user's Python or converts valid TOML
+        # values into Rust expressions; the generated binary parses the source.
+        root: dict[str, Type] = {}
+        nested: dict[str, dict[str, Type]] = {}
+        current = root
+        for line_no, line in enumerate(doc.replace("\r\n", "\n").split("\n"), 1):
+            if _TOML_FORBIDDEN.search(line):
+                self.error(arg, f"unsupported control character on TOML line {line_no}")
+            if _TOML_BLANK.fullmatch(line):
+                continue
+            table = _TOML_TABLE.fullmatch(line)
+            if table is not None:
+                current = nested.setdefault(table[1], {})
+                continue
+            pair = _TOML_PAIR.fullmatch(line)
+            if pair is None:
+                self.error(arg, f"unsupported TOML line {line_no}; need bare keys, one-level tables and scalar values")
+            if pair["flag"] is not None:
+                field = Type.BOOL
+            elif pair["num"] is not None:
+                raw = pair["num"].replace("_", "")
+                if len(raw) > 40 or not INT_MIN <= int(raw) <= INT_MAX:
+                    self.error(arg, f"TOML integer on line {line_no} is outside signed i128 range")
+                field = Type.INT
+            else:
+                token = pair["string"]
+                if token.startswith('"'):
+                    for escape in _TOML_ESCAPES.finditer(token):
+                        if escape[0][1] in "uU":
+                            cp = int(escape[0][2:], 16)
+                            if cp > 0x10ffff or 0xd800 <= cp <= 0xdfff:
+                                self.error(arg, f"invalid Unicode scalar escape on TOML line {line_no}")
+                field = Type.STR
+            # Keep the first known type, even in a document with duplicates.
+            # The Rust parser, not the translator, diagnoses each conflict on
+            # the executed path (and also reports its exact source coordinate).
+            current.setdefault(pair["key"], field)
+        fields: dict[str, Type | TomlTableType] = dict(root)
+        for key, items in nested.items():
+            fields.setdefault(key, TomlTableType(tuple(sorted(items.items()))))
+        self.needs_toml = True
+        return Value(TomlTableType(tuple(sorted(fields.items()))),
+                     f"py_toml::loads({rust_string(doc)}, {self.location(node)})")
+
     def config_literal(self, node: ast.expr, *, document: bool) -> str:
         # Validate a deliberately small INI grammar; actual parsing, state and
         # duplicate/missing lookup diagnostics belong to the standalone binary.
@@ -1522,6 +1634,8 @@ class Compiler:
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("tomllib", "loads"):
+            return self.toml_loads(node)
         if binding == ("configparser", "ConfigParser"):
             if not (not node.args and len(node.keywords) == 1
                     and node.keywords[0].arg == "interpolation"
@@ -1718,6 +1832,8 @@ class Compiler:
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
             if any(mod == "struct" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with struct require an unshadowed __annotations__")
+            if any(mod == "tomllib" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
             if any(mod == "configparser" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with configparser require an unshadowed __annotations__")
             if any(mod == "shlex" for mod, _ in self.imports.values()):
@@ -1968,6 +2084,7 @@ class Compiler:
         bytes_runtime: list[str] = []
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
+                                         (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),

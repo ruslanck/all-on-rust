@@ -188,6 +188,7 @@ def main():
                 "array": ([], ["array"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
+                "tomllib": ([], ["loads"]),
                 "configparser": ([], ["ConfigParser"]),
                 "shlex": ([], ["split"]),
                 "fnmatch": ([], ["fnmatchcase"]),
@@ -263,6 +264,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "tomllib":
+                    expected["required_use"] = "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"
                 if name == "configparser":
                     expected["required_use"] = "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"
                 if name == "shlex":
@@ -308,6 +311,86 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        tl = "from tomllib import loads as parse\n"
+        check("tomllib: look up typed root and table keys with alias", positive, tl + """
+x = parse('color="blue"\\n[room]\\nChecked=true\\nlevel=+1_000')
+alias = x
+room = alias['room']
+print(x['color'], room['Checked'], room['level']+21, len(alias), len(room), bool(room))
+""")
+        check("tomllib: same schema different order, same names and types", positive, tl + """
+x = parse('n=-22\\nb=true\\n[a]\\nx="old"\\ny=1\\n[z]')
+alias = x
+x = parse('b=false\\nn=36\\n[z]\\n[a]\\ny=3\\nx="new"')
+print(x['a']['x'], alias['a']['x'], x['n'], x['b'], len(x), not x['z'])
+""")
+        check("tomllib: root and empty table truth, case, loops and inline subscript", positive, tl + """
+empty = parse('  # whitespace only')
+print(len(empty),bool(empty))
+x = parse('[A]\\n[ a ]\\nnumber=5\\nflag=false\\n')
+print(len(x), bool(x['A']), x['a']['flag'])
+for i in range(parse('n=3')['n']):
+    print(i)
+""")
+        check("tomllib: escaped control/Unicode and non-escaped punctuation, CRLF", positive,
+              tl + "x = parse(" + repr(
+                  ' \t# comment 🦆\r\n[ \tA-\t ]#é\r\ny= "\\b\\t\\n\\f\\r\\"\\\\\\u0041\\U0001f986"\r\n'
+                  "k = 'a\tb \u0085\u2028\u2029 #=\\x' # literal\r\n"
+                  'm="\\\\uD800" # not a scalar escape\r\n') +
+              ")\nprint(x['A-']['y'], x['A-']['k'], x['A-']['m'], len(x['A-']))\n")
+        check("tomllib: short circuit does not evaluate duplicate file", positive, tl + """
+print(False and bool(parse('x=1\\nx=2')))
+print(True or bool(parse('[x]\\n[x]')))
+q = parse('x=1') if 2 == 2 else parse('x=1\\nx=2')
+print(q['x'])
+""")
+        for i, (doc, diag) in enumerate((
+                ('a=1\na=2', "Cannot overwrite a value (at end of document)"),
+                ('a=1\r\na=2 # hi', "Cannot overwrite a value (at line 2, column 4)"),
+                ('[r]\nx="🦆"\nx="🦆"\r\n', "Cannot overwrite a value (at line 3, column 6)"),
+                ('[a]\n [ a \t ]#suffix', "Cannot declare ('a',) twice (at line 2, column 8)"),
+                ('x=true\n[x]', "Cannot overwrite a value (at line 2, column 3)"),
+                ('[x]\na=false\na=true\n[x]', "Cannot overwrite a value (at line 3, column 7)"),
+        )):
+            error = ("tomllib.TOMLDecodeError: " + diag).encode()
+            check(f"tomllib: exact native duplicate diagnostic {i}", runtime_reject,
+                  tl + f"parse({doc!r})\n", line=2, token=error, python_error=error)
+        for i, stmt in enumerate((
+                "parse()", "parse('a=1', float)", "parse('a=1', parse_float=float)",
+                "parse(s='a=1')", "parse(*['a=1'])", "parse(b'a=1')", "parse(80)",
+                "parse('a=' + '1')", "parse(f'a=1')", "print(parse('x=1'))",
+                "print(str(parse('x=1')))", "print(f\"{parse('x=1')}\")",
+                "print(parse('a=1') == parse('a=1'))", "print(parse('a=1')['A'])",
+                "print(parse('a=1')[1])", "print(parse('a=1')['a':])",
+                "print(parse('a=1')['a'+''])", "print(parse('a=1')['a']['z'])",
+                "parse('a=1')['a']=2", "parse('a=1').get('a')", "parse('a=1').keys()",
+                "for k in parse('a=1'):\n    print(k)", "for k in parse('[a]')['a']:\n    print(k)",
+                "__builtins__=parse('a=1')", "__annotations__=parse('a=1')",
+        )):
+            check(f"tomllib: reject unsupported API/use {i}", rejection, tl + stmt + "\n", line=2)
+        for i, doc in enumerate((
+                'a=+9223372036854775808123456789012345678901234567890123456789',
+                'a=170141183460469231731687303715884105728', 'a=-170141183460469231731687303715884105729',
+                'a=012', 'a=1_', 'a=0_1', 'a=1__2', 'a=0x40', 'a=0o40', 'a=0b10',
+                'a=1.5', 'a=2e6', 'a=nan', 'a=True', 'a=2026-01-03', 'a=[1,2]',
+                'a={ x=2 }', 'a.b=2', '[a.b]', '[[a]]', '["a"]', '"a"=1', "'a'=1",
+                'é=1', '[]=1', 'a:1', 'a=', '[]', 'a=1 z=3', 'a="missing',
+                'a="""no"""', "a='''x'''", 'a="\\e"', 'a="\\U0000DFFF"', 'a="\\U00110000"',
+                'a="\\uD800"', 'a="\\u000"', 'a="x\ud800y"', 'a="x\x00y"', 'a="x\x7fy"',
+                'a="x\ry"', 'a=1\r# no', '# \x01control', 'a = \u00a01', '\ufeffa=1',
+                'a="' + 'я' * 32767 + '"',
+        )):
+            check(f"tomllib: reject unsupported literal grammar {i}", rejection,
+                  tl + f"parse({doc!r})\n", line=2)
+        for alias in ("len", "__annotations__", "__builtins__", "__class__", "True"):
+            check(f"tomllib: reserved alias {alias}", rejection,
+                  f"from tomllib import loads as {alias}\n", line=1)
+        check("tomllib: reject unsupported load", rejection, "from tomllib import load\n", line=1)
+        check("tomllib: reject variable shape/type change", rejection,
+              tl + "x = parse('a=1')\nx = parse('a=true')\n", line=3)
+        check("tomllib: reject shadowed annotation mapping", rejection,
+              "import tomllib\n__annotations__=False\nok:bool=True\n", line=3)
+
         cfg = "from configparser import ConfigParser as Parser\np = Parser(interpolation=None)\n"
         check("configparser: imports, inheritance, empty values, alias mutation and rebinding", positive, cfg + """
 p.read_string('[DEFAULT]\\nTitle=раньше\\nempty=default\\n[theme]\\nempty=\\n[Theme]\\nk=before')
