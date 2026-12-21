@@ -185,6 +185,7 @@ def main():
                 "py2rust " + report["py2rust_version"]
             ), desc(version)
             manifest = {
+                "array": ([], ["array"]),
                 "base64": ([], ["b64decode", "b64encode"]),
                 "binascii": ([], ["hexlify", "unhexlify"]),
                 "struct": ([], ["pack", "unpack"]),
@@ -257,6 +258,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "array":
+                    expected["required_use"] = "empty array(literal 'B'); append(positional int), tobytes(), len and truth; no other typecodes or initializers"
                 if name == "struct":
                     expected["required_use"] = "pack(literal format, int) or unpack(literal format, bytes); <I, >I, <h only; unpack returns a singleton int tuple"
                 if name == "binascii":
@@ -294,6 +297,93 @@ def main():
         # Hex represents data, not text: keep input, output and intermediate types bytes.
         # CPython reference programs are compared with separately generated
         # binaries, with the input Python file deleted and PATH empty at runtime.
+        array_import = "from array import array as A\n"
+        check("array: empty plus all 256 octets and natural truth", positive, array_import + """
+a = A('B')
+empty = a.tobytes()
+print(len(a), bool(a), not a, a.tobytes())
+for i in range(256):
+    a.append(i)
+print(empty, a.tobytes(), len(a), bool(a), a.tobytes()[-1])
+""")
+        check("array: assignment shares storage, rebinding does not mutate prior handles", positive, """
+            import array as buffers
+            from array import array as New
+            a = b = buffers.array('B')
+            c = New('B')
+            old = a.tobytes()
+            b.append(19)
+            frozen = a.tobytes()
+            b = c
+            b.append(23)
+            print(old, frozen, a.tobytes(), b.tobytes(), c.tobytes())
+            b = a
+            print(b.append(255), frozen, c.tobytes(), a.tobytes())
+        """)
+        check("array: expression order, argument evaluated once, result is None", positive, array_import + """
+def tick(n: int) -> int:
+    print(n)
+    return n
+a = A('B')
+print(a.tobytes(), a.append(tick(52)), a.tobytes(), a.append(len(a.tobytes())), a.tobytes())
+print(A('B').append(4), A('B').tobytes())
+""")
+        check("array: conditional selects the original handle and loops retain snapshots", positive, array_import + """
+a = A('B')
+b = A('B')
+for i in range(5):
+    (a if i % 2 == 0 else b).append(i)
+c = a or b
+c.append(6)
+print(a.tobytes(), b.tobytes(), (a and b).tobytes())
+""")
+        check("array: annotation of snapshots, typed helper and dead branch", positive, array_import + """
+def sample(n: int) -> bytes:
+    a = A('B')
+    a.append(n)
+    if n < 0:
+        a.append(1000)
+    return a.tobytes()
+b: bytes = sample(88)
+print(b)
+""")
+        for n in (-1, 256, 511, -(1 << 127), (1 << 127) - 1):
+            err = (b"Python int too large to convert to C long" if abs(n).bit_length() > 100 else
+                   b"unsigned byte integer is less than minimum" if n < 0 else b"unsigned byte integer is greater than maximum")
+            check(f"array: CLI CPython bounds error {n}", runtime_reject,
+                  array_import + f"a=A('B')\na.append({n})", 3, b"OverflowError: " + err, b"OverflowError: " + err)
+        for title, source, line in [
+            ("empty code list", "A()", 2), ("other type", "A('b')", 2),
+            ("computed type", "t='B'\nA(t)", 3), ("bytes type code", "A(b'B')", 2),
+            ("initializer", "A('B',[1, 2])", 2), ("bytes initializer", "A('B', b'x')", 2),
+            ("constructor keyword", "A(typecode='B')", 2), ("star in ctor", "A(*['B'])", 2),
+            ("append missing", "A('B').append()", 2), ("append extra", "A('B').append(1,2)", 2),
+            ("bool value", "A('B').append(True)", 2), ("float value", "A('B').append(5.5)", 2),
+            ("bytes value", "A('B').append(b'x')", 2), ("keyword value", "A('B').append(value=1)", 2),
+            ("star value", "A('B').append(*[5])", 2), ("tobytes arg", "A('B').tobytes(1)", 2),
+            ("tobytes keyword", "A('B').tobytes(order='C')", 2), ("unsupported method", "A('B').extend([4])", 2),
+            ("index", "A('B')[0]", 2), ("write index", "a=A('B')\na[0]=1", 3), ("array equality", "A('B') == A('B')", 2),
+            ("array print", "print(A('B'))", 2), ("array formatting", 'f"{A(\'B\')}"', 2),
+            ("bare method", "fn = A('B').append", 2), ("other receiver", "a=[1]\na.append(2)", 3),
+            ("unsupported member", "from array import typecodes", 2), ("builtin alias", "import array as int", 2),
+            ("special alias", "from array import array as __annotations__", 2),
+            ("annotation mapping", "__annotations__ = A('B')", 2),
+            ("replaced map", "__annotations__=42\na: int=1", 3),
+            ("constructor shadowed", "A=42", 2), ("local shadowing", "def f(A: int) -> int:\n    return A", 2),
+            ("array annotation", "a: A = A('B')", 2), ("bare constructor", "make = A", 2),
+            ("out-of-subset integer", f"A('B').append({1<<127})", 2),
+        ]:
+            check("array: atomic rejection " + title, rejection, array_import + source, line=line)
+
+        def array_runtime_inclusion():
+            for source, used in [("print(7)", False), ("import array\nprint(7)", False),
+                                 ("from array import array as A\nprint(A('B').tobytes())", True)]:
+                cwd, src = case(source)
+                out = run([sys.executable, converter, src], cwd)
+                assert out.returncode == 0, desc(out)
+                assert (b'mod py_array {' in out.stdout) == used
+        check("array: include Rust runtime only on actual use", array_runtime_inclusion)
+
         st_import = "from struct import pack as p, unpack as u\n"
         check("struct: both endian orders and typed length", positive, st_import + """
 n = 0x01020384

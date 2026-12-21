@@ -70,6 +70,7 @@ class Type(Enum):
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
     BYTES = ("bytes", "py_bytes::Bytes")
+    BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -169,6 +170,7 @@ class ModuleAdapter:
 
 
 MODULES: dict[str, ModuleAdapter] = {
+    "array": ModuleAdapter({}, {"array": 1}),
     "base64": ModuleAdapter({}, {"b64encode": 1, "b64decode": 1}),
     "binascii": ModuleAdapter({}, {"hexlify": 1, "unhexlify": 1}),
     "bisect": ModuleAdapter({}, {"bisect_left": 2, "bisect_right": 2}),
@@ -232,6 +234,8 @@ def capabilities() -> dict:
                 "status": "partial",
                 "constants": sorted(adapter.constants),
                 "functions": sorted(adapter.functions),
+                **({"required_use": "empty array(literal 'B'); append(positional int), tobytes(), len and truth; no other typecodes or initializers"}
+                   if name == "array" else {}),
                 **({"decorators": list(adapter.decorators),
                     "required_use": "bare @dataclass; required int fields, positional int construction, read-only records"}
                    if adapter.decorators else {}),
@@ -304,6 +308,8 @@ class Scope:
         self.compiler.check_bindable(name, name.id)
         if self.signature is None and name.id == "__annotations__" and kind == Type.STRUCT_ONE:
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id == "__annotations__" and kind == Type.BYTE_ARRAY:
+            self.compiler.error(name, "cannot replace the module annotation mapping with an array")
         if self.signature is None and name.id == "__annotations__" and kind == Type.BYTES:
             self.compiler.error(name, "cannot replace the module annotation mapping with bytes")
         if kind == Type.NONE:
@@ -338,6 +344,7 @@ class Compiler:
         self.needs_matcher = False
         self.needs_csv = False
         self.needs_bytes = False
+        self.needs_array = False
         self.needs_struct = False
         self.used_byte_codecs: set[str] = set()
         self.needs_json = False
@@ -438,7 +445,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"base64", "binascii", "copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -741,7 +748,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.BYTES):
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.BYTES, Type.BYTE_ARRAY):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
@@ -749,6 +756,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.BYTE_ARRAY:
+            self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
         if value.kind == Type.BYTES:
             return f"({value.text}).text()"
         if value.kind == Type.CSV_ROW:
@@ -852,6 +861,8 @@ class Compiler:
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if left.kind != right.kind:
             self.error(node, "comparison operands must have the same type")
+        if left.kind == Type.BYTE_ARRAY:
+            self.error(node, "whole-array comparisons are not supported; compare .tobytes() snapshots")
         if left.kind == Type.BYTES and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "bytes support only == and != in this subset")
         if left.kind == Type.CSV_ROW and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -1171,7 +1182,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.BYTES, Type.STRUCT_ONE):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.BYTES, Type.STRUCT_ONE, Type.BYTE_ARRAY):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -1332,6 +1343,12 @@ class Compiler:
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("array", "array"):
+            if not (len(node.args) == 1 and not node.keywords and isinstance(node.args[0], ast.Constant)
+                    and type(node.args[0].value) is str and node.args[0].value == "B"):
+                self.error(node, "array.array accepts only the literal 'B', with no initializer")
+            self.needs_array = self.needs_bytes = True
+            return Value(Type.BYTE_ARRAY, "py_array::UnsignedBytes::new()")
         if binding in (("struct", "pack"), ("struct", "unpack")):
             return self.struct_call(binding[1], node, scope)
         if binding in BYTE_CODEC_CALLS:
@@ -1370,6 +1387,20 @@ class Compiler:
                          f"py_rt::decimal_tuple(&({text}), {self.location(constructor)})")
         if binding is not None:
             return self.adapter_call(*binding, node, scope)
+        if (isinstance(node.func, ast.Attribute) and node.func.attr in {"append", "tobytes"}
+                and any(mod == "array" for mod, _ in self.imports.values())):
+            receiver = self.expr(node.func.value, scope)
+            if receiver.kind != Type.BYTE_ARRAY:
+                self.error(node, "unsupported function call: this receiver is not an array('B')")
+            target = receiver.text
+            if node.func.attr == "tobytes":
+                if node.args:
+                    self.error(node, "array.tobytes() takes no arguments")
+                return Value(Type.BYTES, f"({target}).tobytes()")
+            if len(node.args) != 1:
+                self.error(node, "array.append() requires one positional int")
+            n = self.require(self.expr(node.args[0], scope), Type.INT, node.args[0])
+            return Value(Type.NONE, f"({target}).append({n}, {self.location(node)})")
         if name in self.records:
             record = self.records[name]
             if len(node.args) != len(record.fields):
@@ -1452,6 +1483,8 @@ class Compiler:
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
             if any(mod == "struct" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with struct require an unshadowed __annotations__")
+            if any(mod == "array" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with array require an unshadowed __annotations__")
         kind = self.hint(node.annotation, node)
         if node.value is None:
             scope.bind(node.target, kind)
@@ -1685,6 +1718,7 @@ class Compiler:
                           "}", "}"]
         bytes_runtime: list[str] = []
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
+                                         (self.needs_array, "py_array", "array.rs"),
                                          ("base64" in self.used_byte_codecs, "py_base64", "base64.rs"),
                                          ("binascii" in self.used_byte_codecs, "py_binascii", "binascii.rs"),
                                          (self.needs_struct, "py_struct", "struct.rs")):
