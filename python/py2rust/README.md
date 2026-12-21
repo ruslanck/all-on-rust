@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv и base64. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64 и binascii. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -80,6 +80,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [pprint](https://docs.python.org/3.12/library/pprint.html#pprint.pformat) | `pformat(список)` или `pformat(список, width=ширина)`: строка с плоским списком целых i128. |
 | [stringprep](https://docs.python.org/3.12/library/stringprep.html#stringprep.in_table_a1) | `in_table_a1(символ)`: входит ли одна кодовая точка в таблицу A.1 версии Unicode 3.2.0. |
 | [base64](https://docs.python.org/3.12/library/base64.html) | Стандартный алфавит: кодирование `b64encode(байты)` и строгое декодирование `b64decode(байты, validate=True)`. |
+| [binascii](https://docs.python.org/3.12/library/binascii.html) | Только `hexlify(байты)` и `unhexlify(байты)`: шестнадцатеричные цифры без разделителей. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -381,6 +382,20 @@ print(unpack(packet) == b'\x00\xffA')  # True
 
 Эталон: [описание модуля base64](https://docs.python.org/3.12/library/base64.html) и [декодер CPython 3.12.16](https://github.com/python/cpython/blob/v3.12.16/Modules/binascii.c). Кодек реализован на Rust; готовому бинарнику не нужны Python и внешние библиотеки.
 
+### Binascii: байты в шестнадцатеричной записи
+
+```python
+from binascii import hexlify, unhexlify
+
+color = b'\x00\x7f\xff'
+print(hexlify(color))         # b'007fff'
+print(unhexlify(b'007fFF') == color)  # True
+```
+
+Аргумент и результат каждой функции имеют тип `bytes`. Каждый байт превращается ровно в две строчные ASCII-цифры/буквы, поэтому начальные нули сохраняются. При чтении подходят оба регистра. Пустые байты в обоих направлениях дают пустые байты. Нечётная длина даёт `binascii.Error: Odd-length string` даже при неверной первой цифре. При чётной длине пробел, перевод строки, префикс `0x` или другой посторонний символ дают `binascii.Error: Non-hexadecimal digit found`.
+
+Принимается ровно один позиционный аргумент. Текст `str`, `bytearray`, разделители, группировка, остальные имена модуля (включая `a2b_hex` и `b2a_hex`) не поддержаны и отклоняются при переводе. Ошибки в **содержимом байтов** возникают только при выполнении вызова. Можно импортировать функцию с псевдонимом: `from binascii import hexlify as encode`. Готовой программе Python не нужен. [Документация binascii](https://docs.python.org/3.12/library/binascii.html#binascii.hexlify).
+
 Выполни `python3 py2rust.py --list-modules`, чтобы получить JSON с поддерживаемыми функциями, константами, базовыми классами, декораторами и допустимым типом для `isinstance`. Каждый модуль отмечен `partial`: присутствие имени в списке не означает полную совместимость. Пример с псевдонимами: [examples/adapters.py](examples/adapters.py).
 
 ### Границы и ошибки
@@ -401,6 +416,7 @@ python3 tests/pprint_conformance.py   # построчная и побайтов
 python3 tools/generate_stringprep_a1.py --check  # проверка зафиксированных диапазонов
 python3 tests/stringprep_a1_conformance.py       # все 1 112 064 скалярных значения, debug и -O
 python3 tests/base64_conformance.py              # байты, результат и точные ошибки: CPython 3.12.16
+python3 tests/binascii_conformance.py            # hex: результат и точные ошибки, debug и -O
 python3 tests/csv_conformance.py                 # эталон CPython 3.12.16: запись, поля и ошибки чтения
 python3 tests/json_conformance.py                # все скалярные символы и строки в обоих режимах ensure_ascii
 ~~~

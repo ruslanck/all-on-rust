@@ -186,6 +186,7 @@ def main():
             ), desc(version)
             manifest = {
                 "base64": ([], ["b64decode", "b64encode"]),
+                "binascii": ([], ["hexlify", "unhexlify"]),
                 "bisect": ([], ["bisect_left", "bisect_right"]),
                 "cmath": ([], ["phase"]),
                 "collections": ([], ["Counter"]),
@@ -255,6 +256,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "binascii":
+                    expected["required_use"] = "hexlify(one positional bytes); unhexlify(one positional bytes); no separators or whitespace"
                 if name == "base64":
                     expected["required_use"] = "b64encode(positional bytes); b64decode(positional bytes, validate=True); standard alphabet only"
                 if name == "csv":
@@ -285,6 +288,69 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        # Hex represents data, not text: keep input, output and intermediate types bytes.
+        hex_import = "from binascii import hexlify as enc, unhexlify as dec\n"
+        check("binascii: empty/leading zeros/unsigned high bytes and mixed-case input", positive,
+              hex_import + r"""
+print(enc(b''), dec(b''), enc(b'\x00\x01\xff\x80'))
+print(dec(b'00fFaAbBcC09'), len(dec(b'ff')), dec(b'80')[0])
+""")
+        check("binascii: encode all bytes, round trip and use a stored alias", positive,
+              hex_import + f"raw = {bytes(range(256))!r}\na = raw\nprint(enc(raw), dec(enc(raw)) == a, a)")
+        check("binascii: typed function, module alias and once-only side effects", positive, r"""
+import binascii as wire
+def source(i: int) -> bytes:
+    print(i)
+    return b'a' if i == 1 else b'\x00'
+def trip(i: int) -> bytes:
+    return wire.unhexlify(wire.hexlify(source(i)))
+for i in range(3):
+    print(trip(i))
+""")
+        check("binascii: invalid data only fails on the executed branch", positive,
+              hex_import + "print(b'x' or dec(b'!'), dec(b'--') if False else b'ok')")
+        check("binascii: interoperate with base64 and flatten mixed chains", positive,
+              hex_import + "from base64 import b64encode as b, b64decode as d\nprint("
+              + "dec(enc(d(b(" * 40 + "b'x'" + "),validate=True)))" * 40 + ")")
+        check("binascii: arguments can have hex-like variable/function names", positive,
+              "import binascii as hx\ndef hexlify(arg: bytes) -> bytes:\n    return hx.unhexlify(arg)\n"
+              "print(hexlify(b'78'), hx.hexlify(b'x'))")
+        for raw, message in [(b'?', "Odd-length string"), (b'f', "Odd-length string"),
+                             (b'!!A', "Odd-length string"), (b'00ff!', "Odd-length string"),
+                             (b'!0', "Non-hexadecimal digit found"), (b'0 ', "Non-hexadecimal digit found"),
+                             (b'0x', "Non-hexadecimal digit found"), (b'00\x00\xff', "Non-hexadecimal digit found")]:
+            error = ("binascii.Error: " + message).encode()
+            check(f"binascii: CLI error on {raw!r}", runtime_reject,
+                  hex_import + f"print(enc(\n    dec({raw!r})))", 3, token=error, python_error=error)
+
+        for label, src in [
+            ("text encode", "enc('ab')"), ("text decode", "dec('ab')"), ("semicolon/group", "enc(b'ab', b':', 2)"),
+            ("separator", "enc(b'ab', b':')"), ("keyword sep", "enc(b'a', sep=b':')"),
+            ("keyword grouping", "enc(b'a', bytes_per_sep=2)"), ("keyword input", "enc(data=b'a')"),
+            ("keyword decode", "dec(hexstr=b'61')"), ("empty call", "enc()"), ("two decode args", "dec(b'ab', 1)"),
+            ("integer", "enc(1)"), ("list", "dec([0])"), ("star", "enc(*(b'abc',))"),
+            ("other buffer type", "enc(bytearray(b'abc'))"), ("function used as value", "fn = dec"),
+            ("alternate encode name", "from binascii import b2a_hex"),
+            ("alternate decode name", "from binascii import a2b_hex"),
+            ("unknown member", "import binascii as hx\nhx.hex(b'a')"), ("star import", "from binascii import *"),
+            ("reserved alias", "import binascii as bytes"), ("special alias", "from binascii import hexlify as __name__"),
+        ]:
+            check("binascii: atomic rejection " + label, rejection, hex_import + src,
+                  line=3 if label == "unknown member" else 2)
+
+        def codec_runtime_inclusion():
+            for source, have_hex, have_b64, have_bytes in [
+                ("import binascii\nprint(7)", False, False, False),
+                ("from binascii import unhexlify\nprint(b'abc')", False, False, True),
+                ("from binascii import hexlify\nprint(hexlify(b'ab'))", True, False, True),
+                ("from base64 import b64encode\nprint(b64encode(b'ab'))", False, True, True),
+            ]:
+                cwd, src = case(source)
+                out = run([sys.executable, converter, src], cwd)
+                assert out.returncode == 0, desc(out)
+                for module, want in [(b'py_binascii', have_hex), (b'py_base64', have_b64), (b'py_bytes', have_bytes)]:
+                    assert (b'mod ' + module + b' {' in out.stdout) == want, (module, source)
+        check("binascii: independent on-demand Rust runtimes", codec_runtime_inclusion)
         # Standard Base64 only; the Rust program must implement the codec on bytes
         # produced at runtime, not fold literal arguments in the Python frontend.
         codec = "from base64 import b64encode as enc, b64decode as dec\n"

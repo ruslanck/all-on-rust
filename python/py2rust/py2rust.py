@@ -169,6 +169,7 @@ class ModuleAdapter:
 
 MODULES: dict[str, ModuleAdapter] = {
     "base64": ModuleAdapter({}, {"b64encode": 1, "b64decode": 1}),
+    "binascii": ModuleAdapter({}, {"hexlify": 1, "unhexlify": 1}),
     "bisect": ModuleAdapter({}, {"bisect_left": 2, "bisect_right": 2}),
     "cmath": ModuleAdapter({}, {"phase": 1}),
     "collections": ModuleAdapter({}, {"Counter": 1}),
@@ -215,6 +216,11 @@ MODULES: dict[str, ModuleAdapter] = {
 }
 
 
+# Only these bytes -> bytes operations share the chain lowering below.
+BYTE_CODEC_CALLS = frozenset({("base64", "b64encode"), ("base64", "b64decode"),
+                              ("binascii", "hexlify"), ("binascii", "unhexlify")})
+
+
 def capabilities() -> dict:
     return {
         "schema_version": 1,
@@ -240,6 +246,8 @@ def capabilities() -> dict:
                    if name == "collections" else {}),
                 **({"required_use": "b64encode(positional bytes); b64decode(positional bytes, validate=True); standard alphabet only"}
                    if name == "base64" else {}),
+                **({"required_use": "hexlify(one positional bytes); unhexlify(one positional bytes); no separators or whitespace"}
+                   if name == "binascii" else {}),
                 **({"required_use": "for row in reader(inline list/tuple of str); default excel dialect only"}
                    if name == "csv" else {}),
                 **({"required_use": "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"}
@@ -324,7 +332,7 @@ class Compiler:
         self.needs_matcher = False
         self.needs_csv = False
         self.needs_bytes = False
-        self.needs_base64 = False
+        self.used_byte_codecs: set[str] = set()
         self.needs_json = False
         self.needs_pprint = False
         self.needs_a1 = False
@@ -423,7 +431,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"base64", "copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"base64", "binascii", "copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1269,33 +1277,34 @@ class Compiler:
         self.needs_matcher = True
         return Value(Type.FLOAT, f"py_matcher::ratio({left}, {right})")
 
-    def base64_call(self, node: ast.Call, scope: Scope) -> Value:
+    def byte_codec_call(self, node: ast.Call, scope: Scope) -> Value:
         # Lower even long chains (including mixed encode/decode) to sequential
         # statements: evaluate the input once, and report each original call site.
         ops = []
         while isinstance(node, ast.Call):
             binding = self.module_member(node.func)
-            if binding not in (("base64", "b64encode"), ("base64", "b64decode")):
+            if binding not in BYTE_CODEC_CALLS:
                 break
-            name = binding[1]
+            module, name = binding
             if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
-                self.error(node, f"base64.{name} requires exactly one positional bytes argument")
-            if name == "b64encode" and node.keywords:
-                self.error(node, "b64encode takes no keyword arguments in this subset")
+                self.error(node, f"{module}.{name} requires exactly one positional bytes argument")
+            if name != "b64decode" and node.keywords:
+                self.error(node, f"{name} takes no keyword arguments in this subset")
             if name == "b64decode":
                 if not (len(node.keywords) == 1 and node.keywords[0].arg == "validate"
                         and isinstance(node.keywords[0].value, ast.Constant)
                         and node.keywords[0].value.value is True):
                     self.error(node, "b64decode requires exactly the keyword validate=True (literal)")
-            ops.append((name, self.location(node)))
+            ops.append((module, name, self.location(node)))
             node = node.args[0]
         src = self.require(self.expr(node, scope), Type.BYTES, node)
-        self.needs_base64 = self.needs_bytes = True
-        temp = self.ident("b64")
+        self.needs_bytes = True
+        temp = self.ident("codec")
         code = [f"let mut {temp} = {src};"]
-        for name, pos in reversed(ops):
-            where = f", {pos}" if name == "b64decode" else ""
-            code.append(f"{temp} = py_base64::{name}({temp}{where});")
+        for module, name, pos in reversed(ops):
+            self.used_byte_codecs.add(module)
+            where = f", {pos}" if name in {"b64decode", "unhexlify"} else ""
+            code.append(f"{temp} = py_{module}::{name}({temp}{where});")
         return Value(Type.BYTES, "{ " + " ".join(code) + " " + temp + " }")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
@@ -1303,8 +1312,8 @@ class Compiler:
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
-        if binding in (("base64", "b64encode"), ("base64", "b64decode")):
-            return self.base64_call(node, scope)
+        if binding in BYTE_CODEC_CALLS:
+            return self.byte_codec_call(node, scope)
         if binding == ("csv", "reader"):
             self.error(node, "csv.reader is supported only in a direct for loop header")
         if binding == ("json", "dumps"):
@@ -1640,7 +1649,8 @@ class Compiler:
                           "}", "}"]
         bytes_runtime: list[str] = []
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
-                                         (self.needs_base64, "py_base64", "base64.rs")):
+                                         ("base64" in self.used_byte_codecs, "py_base64", "base64.rs"),
+                                         ("binascii" in self.used_byte_codecs, "py_binascii", "binascii.rs")):
             if needed:
                 src = Path(__file__).with_name("native") / filename
                 bytes_runtime.extend([f"mod {module} {{", src.read_text(encoding="utf-8").rstrip(), "}"])
