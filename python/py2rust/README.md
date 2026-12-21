@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64 и binascii. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii и struct. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -81,6 +81,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [stringprep](https://docs.python.org/3.12/library/stringprep.html#stringprep.in_table_a1) | `in_table_a1(символ)`: входит ли одна кодовая точка в таблицу A.1 версии Unicode 3.2.0. |
 | [base64](https://docs.python.org/3.12/library/base64.html) | Стандартный алфавит: кодирование `b64encode(байты)` и строгое декодирование `b64decode(байты, validate=True)`. |
 | [binascii](https://docs.python.org/3.12/library/binascii.html) | Только `hexlify(байты)` и `unhexlify(байты)`: шестнадцатеричные цифры без разделителей. |
+| [struct](https://docs.python.org/3.12/library/struct.html) | Одно целое в форматах `<I`, `>I`, `<h`: упаковка в байты и распаковка в одноэлементный кортеж. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -396,6 +397,29 @@ print(unhexlify(b'007fFF') == color)  # True
 
 Принимается ровно один позиционный аргумент. Текст `str`, `bytearray`, разделители, группировка, остальные имена модуля (включая `a2b_hex` и `b2a_hex`) не поддержаны и отклоняются при переводе. Ошибки в **содержимом байтов** возникают только при выполнении вызова. Можно импортировать функцию с псевдонимом: `from binascii import hexlify as encode`. Готовой программе Python не нужен. [Документация binascii](https://docs.python.org/3.12/library/binascii.html#binascii.hexlify).
 
+### Struct: целое в бинарном файле
+
+~~~python
+from struct import pack, unpack
+
+data = pack(">I", 0x01020304)   # четыре байта: 01 02 03 04
+value, = unpack(">I", data)     # число 16909060
+print(unpack("<I", data))       # (67305985,): те же байты, обратный порядок
+print(unpack("<h", pack("<h", -12))[0])  # -12
+~~~
+
+Формат должен быть записан **строковым литералом в вызове**. Поддержаны три формата без выравнивания:
+
+| Формат | Байты | Диапазон |
+|---|---|---|
+| `<I` | 4, младший байт первым | 0…4 294 967 295 |
+| `>I` | 4, старший байт первым | 0…4 294 967 295 |
+| `<h` | 2, младший байт первым | −32 768…32 767 |
+
+`pack` принимает один `int` после формата и возвращает `bytes`. Если число не помещается, скомпилированная программа останавливается с `struct.error`, а не отбрасывает лишние биты. `unpack` принимает ровно 2 или 4 байта в зависимости от формата: лишние байты тоже считаются ошибкой. Результат является **кортежем из одного целого**, а не числом. Его можно сохранить в переменную, вывести, сравнить с другим результатом, проверить через `len`/`bool`, пройти в цикле, распаковать в одно имя или прочитать с индексом `0` либо `-1`.
+
+Только позиционные аргументы. Синтаксис произвольных кортежей и аннотации кортежей не добавлены. Вне этого адаптера: динамические форматы, несколько полей, платформенный порядок байтов, `bool`/объекты с `__index__` вместо `int`, буферы кроме `bytes`, `Struct`, `calcsize`, `pack_into` и `unpack_from`. Неподдержанные вызовы отклоняются при переводе. Готовому бинарнику не нужны Python, `_struct` и внешние библиотеки. [Описание struct в CPython 3.12](https://docs.python.org/3.12/library/struct.html).
+
 Выполни `python3 py2rust.py --list-modules`, чтобы получить JSON с поддерживаемыми функциями, константами, базовыми классами, декораторами и допустимым типом для `isinstance`. Каждый модуль отмечен `partial`: присутствие имени в списке не означает полную совместимость. Пример с псевдонимами: [examples/adapters.py](examples/adapters.py).
 
 ### Границы и ошибки
@@ -417,6 +441,7 @@ python3 tools/generate_stringprep_a1.py --check  # проверка зафикс
 python3 tests/stringprep_a1_conformance.py       # все 1 112 064 скалярных значения, debug и -O
 python3 tests/base64_conformance.py              # байты, результат и точные ошибки: CPython 3.12.16
 python3 tests/binascii_conformance.py            # hex: результат и точные ошибки, debug и -O
+python3 tests/struct_conformance.py              # форматы целых: оба порядка байтов, границы и диагностика
 python3 tests/csv_conformance.py                 # эталон CPython 3.12.16: запись, поля и ошибки чтения
 python3 tests/json_conformance.py                # все скалярные символы и строки в обоих режимах ensure_ascii
 ~~~

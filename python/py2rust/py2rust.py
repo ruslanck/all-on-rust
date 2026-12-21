@@ -70,6 +70,7 @@ class Type(Enum):
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
     BYTES = ("bytes", "py_bytes::Bytes")
+    STRUCT_ONE = ("tuple[int]", "py_struct::One")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
     COUNT_PAIR = ("tuple[int, int]", "py_rt::CountPair")
@@ -202,6 +203,7 @@ MODULES: dict[str, ModuleAdapter] = {
         },
     ),
     "pprint": ModuleAdapter({}, {"pformat": 1}),
+    "struct": ModuleAdapter({}, {"pack": 2, "unpack": 2}),
     "statistics": ModuleAdapter({}, {"median": 1}),
     "string": ModuleAdapter(
         {name: Value(Type.STR, f"String::from({rust_string(text)})")
@@ -246,6 +248,8 @@ def capabilities() -> dict:
                    if name == "collections" else {}),
                 **({"required_use": "b64encode(positional bytes); b64decode(positional bytes, validate=True); standard alphabet only"}
                    if name == "base64" else {}),
+                **({"required_use": "pack(literal format, int) or unpack(literal format, bytes); <I, >I, <h only; unpack returns a singleton int tuple"}
+                   if name == "struct" else {}),
                 **({"required_use": "hexlify(one positional bytes); unhexlify(one positional bytes); no separators or whitespace"}
                    if name == "binascii" else {}),
                 **({"required_use": "for row in reader(inline list/tuple of str); default excel dialect only"}
@@ -298,6 +302,8 @@ class Scope:
 
     def bind(self, name: ast.Name, kind: Kind) -> Variable:
         self.compiler.check_bindable(name, name.id)
+        if self.signature is None and name.id == "__annotations__" and kind == Type.STRUCT_ONE:
+            self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
         if self.signature is None and name.id == "__annotations__" and kind == Type.BYTES:
             self.compiler.error(name, "cannot replace the module annotation mapping with bytes")
         if kind == Type.NONE:
@@ -332,6 +338,7 @@ class Compiler:
         self.needs_matcher = False
         self.needs_csv = False
         self.needs_bytes = False
+        self.needs_struct = False
         self.used_byte_codecs: set[str] = set()
         self.needs_json = False
         self.needs_pprint = False
@@ -431,7 +438,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"base64", "binascii", "copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"base64", "binascii", "copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -652,9 +659,9 @@ class Compiler:
         if isinstance(node, ast.Subscript):
             obj = self.expr(node.value, scope)
             key = node.slice
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.BYTES):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.BYTES, Type.STRUCT_ONE):
                 if isinstance(key, ast.Slice):
-                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes"}.get(obj.kind, "list")
+                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
                 kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR}.get(obj.kind, Type.INT)
@@ -736,7 +743,7 @@ class Compiler:
             return f"!({s}).is_empty()"
         if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.BYTES):
             return f"({s}).len() != 0"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
             return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
@@ -754,7 +761,7 @@ class Compiler:
             return f"py_rt::fstr({value.text})"
         if value.kind == Type.COMPLEX:
             return f"({value.text}).text()"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
@@ -1164,7 +1171,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.BYTES):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.BYTES, Type.STRUCT_ONE):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -1307,11 +1314,26 @@ class Compiler:
             code.append(f"{temp} = py_{module}::{name}({temp}{where});")
         return Value(Type.BYTES, "{ " + " ".join(code) + " " + temp + " }")
 
+    def struct_call(self, name: str, node: ast.Call, scope: Scope) -> Value:
+        if len(node.args) != 2 or node.keywords or any(isinstance(arg, ast.Starred) for arg in node.args):
+            self.error(node, f"struct.{name} requires exactly two positional arguments")
+        fmt, arg = node.args
+        formats = {"<I": "U32Le", ">I": "U32Be", "<h": "I16Le"}
+        if not (isinstance(fmt, ast.Constant) and type(fmt.value) is str and fmt.value in formats):
+            self.error(fmt, "struct format must be a literal '<I', '>I' or '<h'")
+        packing = name == "pack"
+        value = self.require(self.expr(arg, scope), Type.INT if packing else Type.BYTES, arg)
+        self.needs_struct = self.needs_bytes = True
+        return Value(Type.BYTES if packing else Type.STRUCT_ONE,
+                     f"py_struct::Format::{formats[fmt.value]}.{name}({value}, {self.location(node)})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding in (("struct", "pack"), ("struct", "unpack")):
+            return self.struct_call(binding[1], node, scope)
         if binding in BYTE_CODEC_CALLS:
             return self.byte_codec_call(node, scope)
         if binding == ("csv", "reader"):
@@ -1398,6 +1420,14 @@ class Compiler:
         raise AssertionError("unreachable")
 
     def assignment(self, node: ast.Assign, scope: Scope) -> list[str]:
+        if (len(node.targets) == 1 and isinstance(node.targets[0], (ast.Tuple, ast.List))
+                and len(node.targets[0].elts) == 1 and isinstance(node.targets[0].elts[0], ast.Name)):
+            # An unpack result has exactly one field. Do not silently flatten
+            # any other source value or accept nested/multiple assignment targets.
+            target = node.targets[0].elts[0]
+            rhs = self.require(self.expr(node.value, scope), Type.STRUCT_ONE, node.value)
+            variable = scope.bind(target, Type.INT)
+            return [f"{variable.rust_name} = Some(({rhs}).0);"]
         if not all(isinstance(target, ast.Name) for target in node.targets):
             self.error(node, "assignment targets must be simple variable names")
         value = self.expr(node.value, scope)
@@ -1414,12 +1444,14 @@ class Compiler:
     def annotated_assignment(self, node: ast.AnnAssign, scope: Scope) -> list[str]:
         if not isinstance(node.target, ast.Name) or not node.simple:
             self.error(node.target, "annotated assignment needs a simple variable name")
-        if (scope.signature is None and isinstance(node.annotation, ast.Name)
-                and node.annotation.id == "bytes" and (self.declared("__annotations__")
+        if (scope.signature is None and (self.declared("__annotations__")
                 or "__annotations__" in self.main_builtin_stores)):
-            # Module annotations write to this mapping, unlike function-local ones.
-            # Do not silently erase that runtime write if user code replaced it.
-            self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            # A module annotation writes to the annotation mapping at runtime;
+            # it is not safe to erase it if e.g. a decoded integer replaced the map.
+            if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
+                self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "struct" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with struct require an unshadowed __annotations__")
         kind = self.hint(node.annotation, node)
         if node.value is None:
             scope.bind(node.target, kind)
@@ -1495,6 +1527,10 @@ class Compiler:
               and scope.variables[call.id].kind == Type.CSV_ROW):
             iterator = f"({self.read_variable(call, scope).text}).cells()"
             kind = Type.STR
+        elif (binding == ("struct", "unpack") or
+              (isinstance(call, ast.Name) and call.id in scope.variables
+               and scope.variables[call.id].kind == Type.STRUCT_ONE)):
+            iterator = f"std::iter::once(({self.expr(call, scope).text}).0)"
         elif binding and binding[0] == "itertools":
             iterator = self.itertools_iterator(call, binding[1], scope)
         elif (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
@@ -1650,7 +1686,8 @@ class Compiler:
         bytes_runtime: list[str] = []
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          ("base64" in self.used_byte_codecs, "py_base64", "base64.rs"),
-                                         ("binascii" in self.used_byte_codecs, "py_binascii", "binascii.rs")):
+                                         ("binascii" in self.used_byte_codecs, "py_binascii", "binascii.rs"),
+                                         (self.needs_struct, "py_struct", "struct.rs")):
             if needed:
                 src = Path(__file__).with_name("native") / filename
                 bytes_runtime.extend([f"mod {module} {{", src.read_text(encoding="utf-8").rstrip(), "}"])

@@ -187,6 +187,7 @@ def main():
             manifest = {
                 "base64": ([], ["b64decode", "b64encode"]),
                 "binascii": ([], ["hexlify", "unhexlify"]),
+                "struct": ([], ["pack", "unpack"]),
                 "bisect": ([], ["bisect_left", "bisect_right"]),
                 "cmath": ([], ["phase"]),
                 "collections": ([], ["Counter"]),
@@ -256,6 +257,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "struct":
+                    expected["required_use"] = "pack(literal format, int) or unpack(literal format, bytes); <I, >I, <h only; unpack returns a singleton int tuple"
                 if name == "binascii":
                     expected["required_use"] = "hexlify(one positional bytes); unhexlify(one positional bytes); no separators or whitespace"
                 if name == "base64":
@@ -289,6 +292,111 @@ def main():
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
         # Hex represents data, not text: keep input, output and intermediate types bytes.
+        # CPython reference programs are compared with separately generated
+        # binaries, with the input Python file deleted and PATH empty at runtime.
+        st_import = "from struct import pack as p, unpack as u\n"
+        check("struct: both endian orders and typed length", positive, st_import + """
+n = 0x01020384
+a = p('<I', n)
+b = p('>I', n)
+print(a, b, len(a), a[0], b[-1], u('>I', a), u('<I', b))
+""")
+        check("struct: each integer boundary and sign extension", positive, st_import + """
+print(p('<h', -32768), p('<h', -1), p('<h', 0), p('<h', 32767))
+print(u('<h', p('<h', -32768)), u('<h', p('<h', 32767)))
+print(p('<I', 0), p('>I', 4294967295), u('<I', p('>I', 4294967295))[0])
+""")
+        check("struct: tuple representation, value comparison, truth, negative index and binding", positive,
+              st_import + r"""
+v = u('<h', b'\x00\x00')
+a = u('<I', b'\x00\x00\x00\x00')
+neg = u('<h', p('<h', -2))
+i = -1
+print(v, str(neg), f'{a!s}', len(v), bool(v), not v, v[i], a[0])
+print(v == a, neg != a, neg < v <= a, a > neg, a >= v)
+alias = v
+w, = alias
+[y] = neg
+print(w, y, (v if w else neg), (v and a), (v or neg))
+for elem in alias:
+    print(elem)
+for val in u('<I', p('<I', 256)):
+    print(val)
+""")
+        check("struct: aliases, side effects once, interop with other bytes adapters", positive, r"""
+import struct as wire
+from struct import unpack as read
+from binascii import hexlify, unhexlify
+def tick(n: int) -> int:
+    print('pack', n)
+    return n
+def make(n: int) -> bytes:
+    return wire.pack('>I', tick(n))
+def passthrough(b: bytes) -> bytes:
+    print('unpack', b)
+    return b
+def field(b: bytes) -> int:
+    return read('>I', passthrough(b))[-1]
+encoded: bytes = make(16909060)
+print(hexlify(encoded), field(unhexlify(b'01020304')))
+""")
+        check("struct: invalid values in skipped branch produce no runtime errors", positive,
+              st_import + "if False:\n    p('<I', -1)\n    u('<h', b'')\nprint(7)")
+        for fmt, val in [("<I", -1), (">I", 4294967296), ("<h", -32769), ("<h", 32768),
+                         (">I", -(2**127)), ("<h", 2**127-1)]:
+            message = (b"struct.error: 'h' format requires -32768 <= number <= 32767" if fmt == "<h" else
+                       b"struct.error: 'I' format requires 0 <= number <= 4294967295")
+            check("struct: CLI out-of-range " + repr((fmt, val)), runtime_reject,
+                  st_import + f"print(\n    p({fmt!r}, {val}))", 3, token=message, python_error=message)
+        for fmt, length in [("<I", 0), (">I", 3), ("<I", 5), ("<h", 1), ("<h", 3)]:
+            message = f"struct.error: unpack requires a buffer of {2 if fmt == '<h' else 4} bytes".encode()
+            check("struct: CLI buffer length " + repr((fmt, length)), runtime_reject,
+                  st_import + f"print(\n    u({fmt!r}, {bytes(length)!r})[0])",
+                  3, token=message, python_error=message)
+        for i in [1, -2, 2**100]:
+            message = (b"IndexError: tuple index out of range" if i.bit_length() < 32 else
+                       b"IndexError: cannot fit 'int' into an index-sized integer")
+            check("struct: CLI singleton index " + str(i), runtime_reject,
+                  st_import + f"print(u('<h', {bytes(2)!r})[{i}])", 2, token=message, python_error=message)
+        for title, source, line in [
+            ("implicit native", "p('I', 1)", 2), ("explicit native", "u('@I', b'')", 2),
+            ("host standard", "p('=I', 1)", 2), ("network alias", "p('!I', 1)", 2),
+            ("repeated", "p('<2I', 1)", 2), ("multiple fields", "p('<Ih', 1)", 2),
+            ("unsupported signed order", "u('>h', b'')", 2),
+            ("utf8 confusable", "p('＜I', 1)", 2), ("dynamic format", "f = '<I'\np(f, 1)", 3),
+            ("byte format", "p(b'<I', 1)", 2), ("bool is not exact int", "p('<I', True)", 2),
+            ("float", "p('<I', 2.0)", 2), ("wrong data type", "u('<I', '1234')", 2),
+            ("other buffer type", "u('<I', bytearray(b'1234'))", 2), ("keyword", "u('<I', buffer=b'')", 2),
+            ("asterisk", "p('<I', *[1])", 2), ("kwargs", "p('<I', **{})", 2),
+            ("missing field", "p('<I')", 2), ("extra field", "p('<h', 1, 2)", 2),
+            ("unpack count", "u('<I', b'', 3)", 2), ("constructor", "from struct import Struct", 2),
+            ("calcsize", "import struct\nstruct.calcsize('<I')", 3),
+            ("star import", "from struct import *", 2), ("module as builtin", "import struct as bool", 2),
+            ("special alias", "from struct import unpack as __name__", 2),
+            ("function as value", "fn = p", 2), ("slice", "u('<h', b'xx')[:1]", 2),
+            ("other index type", "u('<h', b'xx')[0.0]", 2), ("more targets", "a, b = u('<h', b'xx')", 2),
+            ("mutation", "a = u('<h', b'xx')\na[0] = 4", 3),
+            ("annotations mapping", "__annotations__ = u('<h', b'xx')", 2),
+            ("annotations overwritten by decoded field", "__annotations__, = u('<h', b'xx')\nx: int = 2", 3),
+            ("annotations overwritten by iterated field", "for __annotations__ in u('<h', b'xx'):\n    pass\nx: int = 2", 4),
+        ]:
+            check("struct: atomic rejection " + title, rejection, st_import + source, line=line)
+
+        def struct_runtime_inclusion():
+            for source, have_struct, have_bytes in [
+                ("import struct\nprint(7)", False, False),
+                ("from struct import pack\nprint(b'abc')", False, True),
+                ("from struct import unpack\nprint(unpack('<h', b'xx'))", True, True),
+                ("from struct import pack\nprint(pack('>I', 1))", True, True),
+                ("from binascii import hexlify\nprint(hexlify(b'ab'))", False, True),
+            ]:
+                cwd, src = case(source)
+                out = run([sys.executable, converter, src], cwd)
+                assert out.returncode == 0, desc(out)
+                for module, want in [(b'py_struct', have_struct), (b'py_bytes', have_bytes)]:
+                    assert (b'mod ' + module + b' {' in out.stdout) == want, (module, source)
+        check("struct: independent on-demand Rust runtime", struct_runtime_inclusion)
+
         hex_import = "from binascii import hexlify as enc, unhexlify as dec\n"
         check("binascii: empty/leading zeros/unsigned high bytes and mixed-case input", positive,
               hex_import + r"""
