@@ -186,6 +186,7 @@ def main():
             ), desc(version)
             manifest = {
                 "array": ([], ["array"]),
+                "codecs": ([], ["decode"]),
                 "base64": ([], ["b64decode", "b64encode"]),
                 "binascii": ([], ["hexlify", "unhexlify"]),
                 "struct": ([], ["pack", "unpack"]),
@@ -258,6 +259,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "codecs":
+                    expected["required_use"] = "decode(positional bytes, literal 'utf-8', literal 'strict'); no other encodings or error handlers"
                 if name == "array":
                     expected["required_use"] = "empty array(literal 'B'); append(positional int), tobytes(), len and truth; no other typecodes or initializers"
                 if name == "struct":
@@ -297,6 +300,98 @@ def main():
         # Hex represents data, not text: keep input, output and intermediate types bytes.
         # CPython reference programs are compared with separately generated
         # binaries, with the input Python file deleted and PATH empty at runtime.
+        codec_import = "from codecs import decode as read\n"
+        check("codecs: UTF-8 positional signature and aliases", positive, r"""
+            import codecs as text
+            from codecs import decode as read
+            for i in range(2):
+                print(read(b'\xef\xbb\xbfA\x00\x7f\xc3\xa9\xe6\x97\xa5\xf0\x9f\x8c\x8d', 'utf-8', 'strict'))
+                print(len(text.decode(b'\xf4\x8f\xbf\xbf', 'utf-8', 'strict')), bool(read(b'', 'utf-8', 'strict')))
+        """, to_stdout=True)
+        check("codecs: evaluate argument once; typing and text remain native", positive, r"""
+            from codecs import decode as D
+            from json import dumps
+            def data() -> bytes:
+                print("once")
+                return b'e\xcc\x81'
+            def read(value: bytes) -> str:
+                return D(value, 'utf-8', 'strict')
+            text: str = read(data())
+            print(dumps(text), len(text), text == 'é')
+        """)
+        check("codecs: compatibility with bytes adapters; no eager invalid-data evaluation", positive, r"""
+            from array import array
+            from binascii import unhexlify
+            import codecs
+            from codecs import decode
+            v = array('B')
+            v.append(65)
+            x = decode(v.tobytes(), 'utf-8', 'strict')
+            y = codecs.decode(unhexlify(b'e29883'), "utf-8", "strict")
+            if False:
+                x = decode(b'\xff', 'utf-8', 'strict')
+            print(x + y)
+        """)
+        # All of these errors are discovered by the translated call at run time;
+        # CPython numbers input bytes, not decoded code points, in its messages.
+        for data, why in [
+                (b'\x80', "byte 0x80 in position 0: invalid start byte"),
+                (b'\xf5', "byte 0xf5 in position 0: invalid start byte"),
+                (b'\xc3\xa9\xff', "byte 0xff in position 2: invalid start byte"),
+                (b'\xe0\x80\x80', "byte 0xe0 in position 0: invalid continuation byte"),
+                (b'\xed\xa0', "byte 0xed in position 0: invalid continuation byte"),
+                (b'\xf4\x90', "byte 0xf4 in position 0: invalid continuation byte"),
+                (b'A\xf0\x90 \xff', "bytes in position 1-2: invalid continuation byte"),
+                (b'\xf0\x90\x90A', "bytes in position 0-2: invalid continuation byte"),
+                (b'\xc2', "byte 0xc2 in position 0: unexpected end of data"),
+                (b'X\xf4\x8f\xbf', "bytes in position 1-3: unexpected end of data")]:
+            error = ("UnicodeDecodeError: 'utf-8' codec can't decode " + why).encode()
+            check("codecs: " + data.hex() + " exact reason/range/exception note", runtime_reject,
+                  codec_import + f"read({data!r}, 'utf-8', 'strict')", 2,
+                  error + b"\ndecoding with 'utf-8' codec failed", error)
+        for tag, source, line in [
+                ("no args", "read()", 2), ("defaults", "read(b'abc')", 2), ("default errors", "read(b'','utf-8')", 2),
+                ("extra arg", "read(b'', 'utf-8','strict', True)", 2),
+                ("encoding keyword", "read(b'', encoding='utf-8', errors='strict')", 2),
+                ("errors keyword", "read(b'', 'utf-8', errors='strict')", 2),
+                ("all keywords", "read(obj=b'',encoding='utf-8',errors='strict')", 2),
+                ("starred", "read(*[1], 'utf-8', 'strict')", 2),
+                ("kwargs", "read(b'', 'utf-8', **{})", 2),
+                ("alias", "read(b'', 'utf8', 'strict')", 2),
+                ("uppercase", "read(b'', 'UTF-8', 'strict')", 2),
+                ("other text encoding", "read(b'', 'ascii', 'strict')", 2),
+                ("BOM codec", "read(b'', 'utf-8-sig', 'strict')", 2),
+                ("bytes codec", "read(b'', 'hex', 'strict')", 2),
+                ("mode", "read(b'', 'utf-8', 'replace')", 2),
+                ("surrogatepass", "read(b'', 'utf-8', 'surrogatepass')", 2),
+                ("dynamic encoding", "e='utf-8'\nread(b'', e, 'strict')", 3),
+                ("dynamic errors", "e='strict'\nread(b'', 'utf-8', e)", 3),
+                ("encoding expression", "read(b'', 'utf-'+'8', 'strict')", 2),
+                ("f-string mode", "read(b'', 'utf-8', f'strict')", 2),
+                ("text", "read('text', 'utf-8', 'strict')", 2),
+                ("array", "from array import array\nread(array('B'), 'utf-8', 'strict')", 3),
+                ("none", "read(None, 'utf-8', 'strict')", 2),
+                ("list", "read([], 'utf-8', 'strict')", 2),
+                ("missing member", "from codecs import encode", 2),
+                ("lookup", "import codecs\ncodecs.lookup('utf-8')", 3),
+                ("star import", "from codecs import *", 2),
+                ("as value", "f=read", 2), ("rebind function", "read=0", 2),
+                ("nested not bytes", "read(read(b'', 'utf-8','strict'), 'utf-8','strict')", 2),
+                ("alias hides builtin", "import codecs as bytes", 2),
+                ("alias hides module annotations", "from codecs import decode as __annotations__", 2),
+                ("clobbered annotations", "__annotations__=read(b'','utf-8','strict')\ns: str = 'q'", 3),
+                ("local alias", "def f(read: str) -> str:\n    return read", 2)]:
+            check("codecs: reject " + tag, rejection, codec_import + source, line=line)
+
+        def codecs_runtime_inclusion():
+            for source, used in [("print(7)", False), ("import codecs\nprint(7)", False),
+                                 (codec_import + "print(read(b'', 'utf-8', 'strict'))", True)]:
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b'mod py_codecs {' in out.stdout) == used
+        check("codecs: inline native decoder only on actual use", codecs_runtime_inclusion)
+
         array_import = "from array import array as A\n"
         check("array: empty plus all 256 octets and natural truth", positive, array_import + """
 a = A('B')

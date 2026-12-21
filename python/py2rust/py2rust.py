@@ -175,6 +175,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "binascii": ModuleAdapter({}, {"hexlify": 1, "unhexlify": 1}),
     "bisect": ModuleAdapter({}, {"bisect_left": 2, "bisect_right": 2}),
     "cmath": ModuleAdapter({}, {"phase": 1}),
+    "codecs": ModuleAdapter({}, {"decode": 3}),
     "collections": ModuleAdapter({}, {"Counter": 1}),
     "copy": ModuleAdapter({}, {"copy": 1}),
     "csv": ModuleAdapter({}, {"reader": 1}),
@@ -254,6 +255,8 @@ def capabilities() -> dict:
                    if name == "base64" else {}),
                 **({"required_use": "pack(literal format, int) or unpack(literal format, bytes); <I, >I, <h only; unpack returns a singleton int tuple"}
                    if name == "struct" else {}),
+                **({"required_use": "decode(positional bytes, literal 'utf-8', literal 'strict'); no other encodings or error handlers"}
+                   if name == "codecs" else {}),
                 **({"required_use": "hexlify(one positional bytes); unhexlify(one positional bytes); no separators or whitespace"}
                    if name == "binascii" else {}),
                 **({"required_use": "for row in reader(inline list/tuple of str); default excel dialect only"}
@@ -345,6 +348,7 @@ class Compiler:
         self.needs_csv = False
         self.needs_bytes = False
         self.needs_array = False
+        self.needs_codecs = False
         self.needs_struct = False
         self.used_byte_codecs: set[str] = set()
         self.needs_json = False
@@ -445,7 +449,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "codecs", "copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1343,6 +1347,18 @@ class Compiler:
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("codecs", "decode"):
+            if len(node.args) != 3 or node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
+                self.error(node, "codecs.decode requires three positional arguments: bytes, 'utf-8', 'strict'")
+            source, encoding, errors = node.args
+            for option, required in ((encoding, "utf-8"), (errors, "strict")):
+                if not (isinstance(option, ast.Constant) and type(option.value) is str and option.value == required):
+                    self.error(option, f"codecs.decode requires the literal {required!r} in this subset")
+            # Preserve the input evaluation and its source location exactly once.
+            # The other two arguments are literals, so have no side effects.
+            value = self.require(self.expr(source, scope), Type.BYTES, source)
+            self.needs_codecs = self.needs_bytes = True
+            return Value(Type.STR, f"py_codecs::decode({value}, {self.location(node)})")
         if binding == ("array", "array"):
             if not (len(node.args) == 1 and not node.keywords and isinstance(node.args[0], ast.Constant)
                     and type(node.args[0].value) is str and node.args[0].value == "B"):
@@ -1483,6 +1499,8 @@ class Compiler:
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
             if any(mod == "struct" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with struct require an unshadowed __annotations__")
+            if any(mod == "codecs" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with codecs require an unshadowed __annotations__")
             if any(mod == "array" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with array require an unshadowed __annotations__")
         kind = self.hint(node.annotation, node)
@@ -1719,6 +1737,7 @@ class Compiler:
         bytes_runtime: list[str] = []
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
+                                         (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          ("base64" in self.used_byte_codecs, "py_base64", "base64.rs"),
                                          ("binascii" in self.used_byte_codecs, "py_binascii", "binascii.rs"),
                                          (self.needs_struct, "py_struct", "struct.rs")):
