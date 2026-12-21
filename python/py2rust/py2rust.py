@@ -207,6 +207,7 @@ MODULES: dict[str, ModuleAdapter] = {
     ),
     "pprint": ModuleAdapter({}, {"pformat": 1}),
     "re": ModuleAdapter({}, {"fullmatch": 2}),
+    "fnmatch": ModuleAdapter({}, {"fnmatchcase": 2}),
     "struct": ModuleAdapter({}, {"pack": 2, "unpack": 2}),
     "statistics": ModuleAdapter({}, {"median": 1}),
     "string": ModuleAdapter(
@@ -258,6 +259,8 @@ def capabilities() -> dict:
                    if name == "struct" else {}),
                 **({"required_use": "decode(positional bytes, literal 'utf-8', literal 'strict'); no other encodings or error handlers"}
                    if name == "codecs" else {}),
+                **({"required_use": "fnmatchcase(positional str, literal str <=1024 Unicode scalars); *, ?, positive ASCII classes/ranges only; case-sensitive, no path normalization"}
+                   if name == "fnmatch" else {}),
                 **({"required_use": "fullmatch(literal ASCII pattern <=1024, str); literal atoms, positive ASCII classes/ranges, ?, *, +; direct truth tests or identity with None only"}
                    if name == "re" else {}),
                 **({"required_use": "hexlify(one positional bytes); unhexlify(one positional bytes); no separators or whitespace"}
@@ -353,6 +356,7 @@ class Compiler:
         self.needs_array = False
         self.needs_codecs = False
         self.needs_re = False
+        self.needs_fnmatch = False
         self.needs_struct = False
         self.used_byte_codecs: set[str] = set()
         self.needs_json = False
@@ -453,7 +457,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "codecs", "copy", "csv", "difflib", "json", "numbers", "pprint", "re", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "codecs", "copy", "csv", "difflib", "fnmatch", "json", "numbers", "pprint", "re", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1413,11 +1417,64 @@ class Compiler:
         self.needs_re = True
         return f"py_re::fullmatch(&[{', '.join(atoms)}], &({value}))"
 
+    def fnmatchcase(self, node: ast.Call, scope: Scope) -> Value:
+        if len(node.args) != 2 or node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
+            self.error(node, "fnmatch.fnmatchcase requires two positional arguments: str, literal pattern")
+        subject, expr = node.args
+        if not (isinstance(expr, ast.Constant) and type(expr.value) is str and len(expr.value) <= 1024
+                and all(not 0xd800 <= ord(c) <= 0xdfff for c in expr.value)):
+            self.error(expr, "fnmatch.fnmatchcase requires a literal pattern of at most 1024 Unicode scalars")
+        pattern = expr.value
+        atoms = []
+        star = "py_fnmatch::Atom::Star"
+
+        def member(c: str) -> bool:
+            return c.isascii() and (c.isalnum() or c in "_ ")
+
+        def bad_class():
+            self.error(expr, "unsupported fnmatch.fnmatchcase class; use positive ASCII letters, digits, "
+                             "space, underscore and ascending ranges with those endpoints")
+
+        i = 0
+        while i < len(pattern):
+            c = pattern[i]
+            i += 1
+            if c == "*":
+                if not atoms or atoms[-1] != star:
+                    atoms.append(star)
+            elif c == "?":
+                atoms.append("py_fnmatch::Atom::Any")
+            elif c == "[":
+                mask = 0
+                while i < len(pattern) and pattern[i] != "]":
+                    if not member(pattern[i]):
+                        bad_class()
+                    lo = hi = ord(pattern[i])
+                    i += 1
+                    if i < len(pattern) and pattern[i] == "-":
+                        i += 1
+                        if i >= len(pattern) or not member(pattern[i]) or ord(pattern[i]) < lo:
+                            bad_class()
+                        hi = ord(pattern[i])
+                        i += 1
+                    mask |= ((1 << (hi - lo + 1)) - 1) << lo
+                if not mask or i == len(pattern):
+                    bad_class()
+                i += 1
+                atoms.append(f"py_fnmatch::Atom::Class(0x{mask:x}u128)")
+            else:
+                atoms.append(f"py_fnmatch::Atom::Literal(0x{ord(c):x}u32)")
+        value = self.require(self.expr(subject, scope), Type.STR, subject)
+        self.needs_fnmatch = True
+        return Value(Type.BOOL, f"py_fnmatch::fnmatchcase(&({value}), &[{', '.join(atoms)}])")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("fnmatch", "fnmatchcase"):
+            return self.fnmatchcase(node, scope)
         if binding == ("re", "fullmatch"):
             self.error(node, "re.fullmatch is supported only in direct truth tests or an identity test with None")
         if binding == ("codecs", "decode"):
@@ -1576,6 +1633,8 @@ class Compiler:
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
             if any(mod == "struct" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with struct require an unshadowed __annotations__")
+            if any(mod == "fnmatch" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with fnmatch require an unshadowed __annotations__")
             if any(mod == "re" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with re require an unshadowed __annotations__")
             if any(mod == "codecs" for mod, _ in self.imports.values()):
@@ -1818,6 +1877,7 @@ class Compiler:
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),
+                                         (self.needs_fnmatch, "py_fnmatch", "fnmatch.rs"),
                                          ("base64" in self.used_byte_codecs, "py_base64", "base64.rs"),
                                          ("binascii" in self.used_byte_codecs, "py_binascii", "binascii.rs"),
                                          (self.needs_struct, "py_struct", "struct.rs")):

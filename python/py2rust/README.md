@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs и re. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re и fnmatch. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -85,6 +85,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [array](https://docs.python.org/3.12/library/array.html) | Пустой `array('B')`, добавление байтов по одному и независимый снимок `bytes`. |
 | [codecs](https://docs.python.org/3.12/library/codecs.html#codecs.decode) | Строгое декодирование байтов UTF-8 в строку с указанием позиции ошибки. |
 | [re](https://docs.python.org/3.12/library/re.html#re.fullmatch) | Проверка, совпадает ли вся строка с ограниченным ASCII-шаблоном. |
+| [fnmatch](https://docs.python.org/3.12/library/fnmatch.html#fnmatch.fnmatchcase) | Проверка строки по маске без учёта правил файловой системы; регистр букв важен. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -469,6 +470,21 @@ print(valid_label('AB7'), valid_label('AB77'))  # True False
 
 Поддерживаются только непосредственные условия `if`, `while`, условного выражения, `bool(...)`, `not` и одиночные проверки `is None` или `is not None` в любом порядке. Не сохраняй результат как объект: `Match`, `.group()`, флаги, экранирование, точка, якоря, группы, альтернативы, отрицательные классы, повторы в фигурных скобках и остальные функции `re` не поддерживаются и отклоняются при переводе. Маски для символов строятся во время перевода. Rust проверяет строку без рекурсии и перебора вариантов: для P элементов и N байтов время O((P+1)(N+1)), дополнительная память O(P+1).
 
+### Проверить имя по маске
+
+~~~python
+from fnmatch import fnmatchcase
+
+def is_photo(name: str) -> bool:
+    return fnmatchcase(name, 'фото-[0-9]?.jpg')
+
+print(is_photo('фото-7а.jpg'), is_photo('фото-7а.JPG'))  # True False
+~~~
+
+`fnmatchcase(строка, шаблон)` возвращает обычный `bool` и проверяет **всю** строку. Оба аргумента позиционные. Имя может быть результатом вычисления; шаблон должен быть строковым литералом длиной не более 1024 скалярных значений Unicode. `*` заменяет любое число символов (даже ноль), `?` — ровно один. Один эмодзи может состоять из нескольких таких символов. Сравнение точное: без изменения регистра и без нормализации Unicode. Точка, разделители пути и перевод строки ничем не отличаются от других символов. Обратная косая черта — обычный символ, а не экранирование маски.
+
+В положительном классе `[abc]` разрешены латинские буквы ASCII, цифры, пробел и `_`. Из них можно задавать включительные диапазоны, например `[a-zA-Z0-9_]`; правая граница должна быть не меньше левой. Вне класса обычные литералы могут быть любыми скалярными значениями Unicode. Незакрытый `[`, отрицания (`[!a]`), пустые и неподдержанные классы, вычисляемый шаблон, байты и остальные API модуля отклоняются при переводе. Матчер сравнивает имя как текст: он не читает файлы и не перечисляет каталоги. Маска превращается в токены во время перевода. Rust проходит их без рекурсии и перебора вариантов: для N символов имени и P токенов маски время O((N+1)(P+1)), память матчера O(P+1).
+
 Выполни `python3 py2rust.py --list-modules`, чтобы получить JSON с поддерживаемыми функциями, константами, базовыми классами, декораторами и допустимым типом для `isinstance`. Каждый модуль отмечен `partial`: присутствие имени в списке не означает полную совместимость. Пример с псевдонимами: [examples/adapters.py](examples/adapters.py).
 
 ### Границы и ошибки
@@ -494,6 +510,7 @@ python3 tests/struct_conformance.py              # форматы целых: о
 python3 tests/array_conformance.py               # пары байтов, снимки, общие ссылки и границы C long
 python3 tests/codecs_conformance.py              # все Unicode-скаляры и ошибки UTF-8, debug и -O
 python3 tests/re_conformance.py                  # совпадение целой строки, debug и -O
+python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O
 python3 tests/csv_conformance.py                 # эталон CPython 3.12.16: запись, поля и ошибки чтения
 python3 tests/json_conformance.py                # все скалярные символы и строки в обоих режимах ensure_ascii
 ~~~

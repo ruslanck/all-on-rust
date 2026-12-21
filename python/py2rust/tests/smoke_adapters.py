@@ -188,6 +188,7 @@ def main():
                 "array": ([], ["array"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
+                "fnmatch": ([], ["fnmatchcase"]),
                 "base64": ([], ["b64decode", "b64encode"]),
                 "binascii": ([], ["hexlify", "unhexlify"]),
                 "struct": ([], ["pack", "unpack"]),
@@ -260,6 +261,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "fnmatch":
+                    expected["required_use"] = "fnmatchcase(positional str, literal str <=1024 Unicode scalars); *, ?, positive ASCII classes/ranges only; case-sensitive, no path normalization"
                 if name == "re":
                     expected["required_use"] = "fullmatch(literal ASCII pattern <=1024, str); literal atoms, positive ASCII classes/ranges, ?, *, +; direct truth tests or identity with None only"
                 if name == "codecs":
@@ -299,6 +302,72 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        check("fnmatch: module alias, case-sensitive full match, result is a bool", positive, """
+            import fnmatch as gl
+            def fits(name: str) -> bool:
+                return gl.fnmatchcase(name, '[a-z]*.rs')
+            ok: bool = fits('main.rs')
+            print(ok, not fits('Main.rs'), fits('.rs'), ok == True)
+        """)
+        check("fnmatch: from-import alias, wildcards include newline, slash and leading dot", positive,
+              "from fnmatch import fnmatchcase as f\nprint(f('.a/b\\n.txt', '*?.txt'), f('aa/bb','a*b'),"
+              " f('\\n','?'), f('','*'), f('','?'), f('',''), f('a',''))\n")
+        check("fnmatch: Unicode scalars, no composition or case folding", positive, """
+            from fnmatch import fnmatchcase
+            print(fnmatchcase('🍵','?'), fnmatchcase('Ю','ю'), fnmatchcase('世界','世?'))
+            print(fnmatchcase('é','?'), fnmatchcase('e\\u0301','?'), fnmatchcase('e\\u0301','??'))
+            print(fnmatchcase('👩‍🔬','???'), fnmatchcase('Д','[A-z]'))
+        """)
+        check("fnmatch: class masks, boundaries and independent storage", positive, """
+            from fnmatch import fnmatchcase as m
+            print(m('A-7', '[ A-Z_]-[0-9]'), m('a-7', '[ A-Z_]-[0-9]'))
+            print(m('^','[A-z]'), m(']','[A-z]'), m(' ','[ -A]'), m('0','[A-A0-9]'))
+            print(m('a','[a-aa]'), m('aa','[aa]'), m('b','[bba]'))
+        """)
+        check("fnmatch: non-special punctuation, raw NUL and literal backslash", positive,
+              "from fnmatch import fnmatchcase as f\n" + "\n".join(
+                  f"print(f({text!r}, {pat!r}))" for text, pat in
+                  [('x\\n\x00', r'x\?'+'\x00'), (']', ']'), ('a+$','a+$'), ('a!','!a'), ('\x00','?')]))
+        check("fnmatch: argument evaluated once and ordinary bool short circuits", positive, """
+            from fnmatch import fnmatchcase as pick
+            def probe(s: str) -> str:
+                print(s)
+                return s
+            def test(s: str) -> bool:
+                return pick(probe(s), '*it')
+            print(False and test('not evaluated'), True or test('not evaluated'))
+            passed = test('hit')
+            print(passed, 'yes' if passed else 'no', not test('miss'))
+        """)
+        check("fnmatch: repeated stars, complete anchoring and mixed predicates", positive, """
+            import re
+            import fnmatch
+            print(fnmatch.fnmatchcase('ababa','***a*b*a'), fnmatch.fnmatchcase('ababa!', 'a*b*a'))
+            print(fnmatch.fnmatchcase('a','*a*a*'), fnmatch.fnmatchcase('ab', '?**?'))
+            print(re.fullmatch('[a-z]+','ab') is not None, fnmatch.fnmatchcase('Z','[a-z]'))
+        """)
+        check("fnmatch: 1024 scalars allowed even when UTF-8 is longer", positive,
+              f"from fnmatch import fnmatchcase as f\nprint(f({'🦀'*1024!r}, {'🦀'*1024!r}), "
+              f"f('', {'*'*1024!r}))\n")
+        for idx, pat in enumerate(("[", "[]", "[ab", "[!a]", "[^b]", "[a-]", "[-a]", "[z-a]",
+                                   "[0--9]", "[a-b-c]", "[é]", "[α-ω]", "[a!]", "[[a]", "[?]", "[*]",
+                                   "[.]", "[a_!]", "[\\n]", "[\\]", "🍵"*1025, "*"*1025, "\ud800")):
+            check(f"fnmatch: reject out-of-scope pattern {idx:02d}", rejection,
+                  f"import fnmatch as m\nprint(m.fnmatchcase('a', {pat!r}))\n", line=2, token="fnmatch")
+        for idx, expr in enumerate(("f('a')", "f('a','a',0)", "f(name='a', pat='a')", "f('a', pat='a')",
+                                     "f(*('a','a'))", "f(b'a','a')", "f('a',b'a')", "f(11,'*')",
+                                     "f('a', None)", "f('a', 'a' + 'b')", "f('a', p)")):
+            check(f"fnmatch: reject argument shape/type {idx:02d}", rejection,
+                  f"from fnmatch import fnmatchcase as f\np='a'\nprint({expr})\n", line=3)
+        for name in ("fnmatch","filter","filterfalse","translate"):
+            check(f"fnmatch: reject member {name}", rejection,
+                  f"from fnmatch import {name}\n", line=1)
+        for alias in ("str", "__builtins__", "__annotations__"):
+            check(f"fnmatch: reject reserved import name {alias}", rejection,
+                  f"from fnmatch import fnmatchcase as {alias}\n", line=1)
+        check("fnmatch: reject rebound annotation mapping", rejection,
+              "import fnmatch\n__annotations__=False\nok:bool=fnmatch.fnmatchcase('x','x')\n", line=3)
+
         # Fixed, self-authored programs. The bool is the test of match existence,
         # not a replacement for Python's Match object in expressions.
         check("re: anchored to the entire string and case-sensitive", positive, """
