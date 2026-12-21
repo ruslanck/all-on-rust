@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re и fnmatch. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch и shlex. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -86,6 +86,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [codecs](https://docs.python.org/3.12/library/codecs.html#codecs.decode) | Строгое декодирование байтов UTF-8 в строку с указанием позиции ошибки. |
 | [re](https://docs.python.org/3.12/library/re.html#re.fullmatch) | Проверка, совпадает ли вся строка с ограниченным ASCII-шаблоном. |
 | [fnmatch](https://docs.python.org/3.12/library/fnmatch.html#fnmatch.fnmatchcase) | Проверка строки по маске без учёта правил файловой системы; регистр букв важен. |
+| [shlex](https://docs.python.org/3.12/library/shlex.html#shlex.split) | Разбиение текста на слова с учётом кавычек и экранирования, без выполнения команд. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -487,6 +488,21 @@ print(is_photo('фото-7а.jpg'), is_photo('фото-7а.JPG'))  # True False
 
 Выполни `python3 py2rust.py --list-modules`, чтобы получить JSON с поддерживаемыми функциями, константами, базовыми классами, декораторами и допустимым типом для `isinstance`. Каждый модуль отмечен `partial`: присутствие имени в списке не означает полную совместимость. Пример с псевдонимами: [examples/adapters.py](examples/adapters.py).
 
+### Разобрать строку с кавычками
+
+~~~python
+from shlex import split
+
+line = 'цвет "морская волна" синий'
+words = split(line)
+print(words)      # ['цвет', 'морская волна', 'синий']
+print(words[1])   # морская волна
+~~~
+
+`split(s)` принимает одну позиционную строку. Флаги можно опустить либо указать позиционно или по имени, но только как литералы `comments=False` и `posix=True`. Вне кавычек слова разделяют пробел, табуляция, CR и LF; `#` остаётся обычным символом. Соседние части без пробела соединяются, а пустая пара кавычек образует пустую строку. В одинарных кавычках обратная косая черта сохраняется; в двойных она снимает экранирование только перед двойной кавычкой и перед другой обратной косой чертой. Незакрытая кавычка и оборванное экранирование дают разные ошибки `ValueError`.
+
+Готовый список можно напечатать, преобразовать в строку, обойти в `for`, проверить на пустоту, сравнить с другим результатом через `==` или `!=`, взять длину и элемент по целому индексу. Добавление и замена элементов, срезы, другие режимы, а также `shlex.quote`, `join` и потоковый лексер не поддерживаются. Оболочка не запускается: результат — только строки. Вывод согласован с таблицей печатаемых символов CPython 3.12.16 (Unicode 15.0.0). Один проход по входу, без рекурсии.
+
 ### Границы и ошибки
 
 - Целые ограничены диапазоном −2¹²⁷ … 2¹²⁷ − 1. Слишком большая константа отклоняется при преобразовании. Переполнение при вычислении выдаёт ошибку из готовой программы, а не неверный результат. Для // и % знак учитывается по правилам Python.
@@ -510,6 +526,7 @@ python3 tests/struct_conformance.py              # форматы целых: о
 python3 tests/array_conformance.py               # пары байтов, снимки, общие ссылки и границы C long
 python3 tests/codecs_conformance.py              # все Unicode-скаляры и ошибки UTF-8, debug и -O
 python3 tests/re_conformance.py                  # совпадение целой строки, debug и -O
+python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O
 python3 tests/csv_conformance.py                 # эталон CPython 3.12.16: запись, поля и ошибки чтения
 python3 tests/json_conformance.py                # все скалярные символы и строки в обоих режимах ensure_ascii

@@ -188,6 +188,7 @@ def main():
                 "array": ([], ["array"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
+                "shlex": ([], ["split"]),
                 "fnmatch": ([], ["fnmatchcase"]),
                 "base64": ([], ["b64decode", "b64encode"]),
                 "binascii": ([], ["hexlify", "unhexlify"]),
@@ -261,6 +262,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "shlex":
+                    expected["required_use"] = "split(positional str[, literal False][, literal True]); literal default comments/posix may be named; read-only list[str], no shell execution"
                 if name == "fnmatch":
                     expected["required_use"] = "fnmatchcase(positional str, literal str <=1024 Unicode scalars); *, ?, positive ASCII classes/ranges only; case-sensitive, no path normalization"
                 if name == "re":
@@ -302,6 +305,69 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        check("shlex: defaults, positional and keyword flags", positive, """
+            import shlex as s
+            from shlex import split as words
+            text = 'green "snow leopard"'
+            print(s.split(text), words(text, False), words(text, False, True))
+            print(words(text, posix=True), words(text, comments=False))
+            print(words(text, posix=True, comments=False), words(text, False, posix=True))
+        """)
+        check("shlex: empty quoted words, joined parts, Unicode and literal punctuation", positive,
+              "from shlex import split as f\n" + "\n".join(f"print(f({v!r}))" for v in
+                  ["", " \r\n\t ", "'' \"\" a''b 'c d'\"e\"", "'雪'🍵 e\u0301", "#abc a#b",
+                   "a\x00b \x0b x\x0cy z\xa0t\u2028o", "a\\ b c\\\nd", "'a\\b' \"c\\zd\"", "\\\"\\'",
+                   "a\t b\r c\n d", "\"a\\\\b\" \"a\\\"b\" \"a\\\nb\""]) + "\n")
+        check("shlex: result aliases, len, truth, signed index, equality and iteration", positive, """
+            from shlex import split as words
+            tokens = words("red blue")
+            same = tokens
+            print(tokens[0], same[-1], len(tokens), bool(tokens), bool(words(" ")))
+            print(tokens == words("red 'blue'"), tokens != words("blue red"))
+            for color in tokens:
+                print(color)
+            for color in words("noon night"):
+                print(color)
+            print(f"{same}", str(tokens), not words(""))
+        """)
+        check("shlex: string representation chooses quotes and escapes from pinned Unicode", positive,
+              "from shlex import split as f\nprint(f(" + repr(
+                  "\"a'b\" 'a\"b' \"a'\\\"b\" 'a\\b' '\x00\x07\t\n\r\x7f\U0010ffff' '🦆\u200d'") + "))\n")
+        check("shlex: evaluation occurs once, only on live branch", positive, """
+            from shlex import split
+            def marked(s: str) -> str:
+                print("once")
+                return s
+            print(split(marked("a b"))[1])
+            print(bool(False and bool(split("'"))))
+        """)
+        for idx, (v, msg) in enumerate([("'", "No closing quotation"), ('a"', "No closing quotation"),
+                                       ("'x\\", "No closing quotation"), ("x\\", "No escaped character"),
+                                       ('"x\\', "No escaped character")]):
+            err = ("ValueError: " + msg).encode()
+            check(f"shlex: precise EOF error {idx}", runtime_reject,
+                  f"from shlex import split\nprint(split({v!r}))\n", line=2, token=err, python_error=err)
+        for i, err in [(-2, b"IndexError: list index out of range"),
+                       (2**80, b"IndexError: cannot fit 'int' into an index-sized integer")]:
+            check(f"shlex: bad index {i}", runtime_reject,
+                  f"import shlex\nprint(shlex.split('a')[{i}])\n", line=2, token=err, python_error=err)
+        for idx, arguments in enumerate(["", "'a', True", "'a', False, False", "None", "2", "b'a'",
+                                    "s='a'", "'a', bad=False", "'a',comments=0", "'a',posix=1",
+                                    "'a',comments=flag", "'a',False,comments=False", "'a',False,True,False",
+                                    "'a',**{}", "*['x']", "'a',posix=flag"]):
+            check(f"shlex: reject unsupported arguments {idx}", rejection,
+                  f"import shlex\nflag=True\nprint(shlex.split({arguments}))\n", line=3)
+        for idx, body in enumerate(["x.append('a')", "print(x[:])", "print(x < x)",
+                                    "x[0]='a'", "print(x[False])", "print(x.pop())", "print(x+x)",
+                                    "print(shlex.quote('a'))", "print(shlex.join(x))"]):
+            check(f"shlex: reject out-of-scope operation {idx}", rejection,
+                  "import shlex\nx=shlex.split('a')\n" + body + "\n", line=3)
+        for name in ("len", "__annotations__", "__builtins__", "ｉｆ"):
+            check(f"shlex: reject reserved import name {name}", rejection,
+                  f"from shlex import split as {name}\n", line=1)
+        check("shlex: reject rebound annotation mapping", rejection,
+              "import shlex\n__annotations__=False\nok:bool=bool(shlex.split('x'))\n", line=3)
+
         check("fnmatch: module alias, case-sensitive full match, result is a bool", positive, """
             import fnmatch as gl
             def fits(name: str) -> bool:

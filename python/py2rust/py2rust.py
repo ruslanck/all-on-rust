@@ -72,6 +72,7 @@ class Type(Enum):
     BYTES = ("bytes", "py_bytes::Bytes")
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
+    TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
     COUNT_PAIR = ("tuple[int, int]", "py_rt::CountPair")
@@ -207,6 +208,7 @@ MODULES: dict[str, ModuleAdapter] = {
     ),
     "pprint": ModuleAdapter({}, {"pformat": 1}),
     "re": ModuleAdapter({}, {"fullmatch": 2}),
+    "shlex": ModuleAdapter({}, {"split": 1}),
     "fnmatch": ModuleAdapter({}, {"fnmatchcase": 2}),
     "struct": ModuleAdapter({}, {"pack": 2, "unpack": 2}),
     "statistics": ModuleAdapter({}, {"median": 1}),
@@ -259,6 +261,8 @@ def capabilities() -> dict:
                    if name == "struct" else {}),
                 **({"required_use": "decode(positional bytes, literal 'utf-8', literal 'strict'); no other encodings or error handlers"}
                    if name == "codecs" else {}),
+                **({"required_use": "split(positional str[, literal False][, literal True]); literal default comments/posix may be named; read-only list[str], no shell execution"}
+                   if name == "shlex" else {}),
                 **({"required_use": "fnmatchcase(positional str, literal str <=1024 Unicode scalars); *, ?, positive ASCII classes/ranges only; case-sensitive, no path normalization"}
                    if name == "fnmatch" else {}),
                 **({"required_use": "fullmatch(literal ASCII pattern <=1024, str); literal atoms, positive ASCII classes/ranges, ?, *, +; direct truth tests or identity with None only"}
@@ -356,6 +360,7 @@ class Compiler:
         self.needs_array = False
         self.needs_codecs = False
         self.needs_re = False
+        self.needs_shlex = False
         self.needs_fnmatch = False
         self.needs_struct = False
         self.used_byte_codecs: set[str] = set()
@@ -457,7 +462,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "codecs", "copy", "csv", "difflib", "fnmatch", "json", "numbers", "pprint", "re", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "codecs", "copy", "csv", "difflib", "fnmatch", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -678,12 +683,12 @@ class Compiler:
         if isinstance(node, ast.Subscript):
             obj = self.expr(node.value, scope)
             key = node.slice
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.BYTES, Type.STRUCT_ONE):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE):
                 if isinstance(key, ast.Slice):
                     which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
-                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR}.get(obj.kind, Type.INT)
+                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR}.get(obj.kind, Type.INT)
                 return Value(kind, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.DECIMAL_TUPLE:
                 # The record is heterogeneous. Choosing the field at translation
@@ -762,7 +767,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.BYTES, Type.BYTE_ARRAY):
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.BYTE_ARRAY):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
@@ -772,7 +777,7 @@ class Compiler:
     def stringify(self, value: Value, node: ast.AST) -> str:
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
-        if value.kind == Type.BYTES:
+        if value.kind in (Type.BYTES, Type.TOKENS):
             return f"({value.text}).text()"
         if value.kind == Type.CSV_ROW:
             self.error(node, "a whole CSV row cannot be formatted in this subset; print its fields instead")
@@ -879,6 +884,8 @@ class Compiler:
             self.error(node, "whole-array comparisons are not supported; compare .tobytes() snapshots")
         if left.kind == Type.BYTES and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "bytes support only == and != in this subset")
+        if left.kind == Type.TOKENS and not isinstance(op, (ast.Eq, ast.NotEq)):
+            self.error(node, "token lists support only == and != in this subset")
         if left.kind == Type.CSV_ROW and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "CSV rows support only == and != in this subset")
         if left.kind == Type.NONE and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -1203,7 +1210,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.BYTES, Type.STRUCT_ONE, Type.BYTE_ARRAY):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.BYTE_ARRAY):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -1473,6 +1480,22 @@ class Compiler:
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("shlex", "split"):
+            if not 1 <= len(node.args) <= 3 or any(isinstance(a, ast.Starred) for a in node.args):
+                self.error(node, "shlex.split requires a positional str and optional literal default flags")
+            defaults = {"comments": False, "posix": True}
+            options = list(zip(defaults, node.args[1:]))
+            options.extend((kw.arg, kw.value) for kw in node.keywords)
+            seen = set()
+            for key, arg in options:
+                if key not in defaults or key in seen:
+                    self.error(node, "shlex.split accepts only the unique optional comments and posix flags")
+                seen.add(key)
+                if not (isinstance(arg, ast.Constant) and arg.value is defaults[key]):
+                    self.error(arg, f"shlex.split requires the literal {key}={defaults[key]}")
+            source = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+            self.needs_shlex = True
+            return Value(Type.TOKENS, f"py_shlex::split(&({source}), {self.location(node)})")
         if binding == ("fnmatch", "fnmatchcase"):
             return self.fnmatchcase(node, scope)
         if binding == ("re", "fullmatch"):
@@ -1633,6 +1656,8 @@ class Compiler:
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
             if any(mod == "struct" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with struct require an unshadowed __annotations__")
+            if any(mod == "shlex" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with shlex require an unshadowed __annotations__")
             if any(mod == "fnmatch" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with fnmatch require an unshadowed __annotations__")
             if any(mod == "re" for mod, _ in self.imports.values()):
@@ -1712,6 +1737,10 @@ class Compiler:
         if binding == ("csv", "reader"):
             iterator = self.csv_iterator(call, scope)
             kind = Type.CSV_ROW
+        elif (binding == ("shlex", "split") or (isinstance(call, ast.Name) and call.id in scope.variables
+              and scope.variables[call.id].kind == Type.TOKENS)):
+            iterator = f"({self.expr(call, scope).text}).cells()"
+            kind = Type.STR
         elif (isinstance(call, ast.Name) and call.id in scope.variables
               and scope.variables[call.id].kind == Type.CSV_ROW):
             iterator = f"({self.read_variable(call, scope).text}).cells()"
@@ -1884,6 +1913,10 @@ class Compiler:
             if needed:
                 src = Path(__file__).with_name("native") / filename
                 bytes_runtime.extend([f"mod {module} {{", src.read_text(encoding="utf-8").rstrip(), "}"])
+        if self.needs_shlex:
+            native = Path(__file__).with_name("native")
+            bytes_runtime += ["mod py_shlex {", (native / "shlex.rs").read_text(encoding="utf-8").rstrip(),
+                              "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
         csv_runtime: list[str] = []
         if self.needs_csv:
             src = Path(__file__).with_name("native") / "csv_reader.rs"
