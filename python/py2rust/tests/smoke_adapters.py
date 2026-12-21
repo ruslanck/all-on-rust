@@ -185,6 +185,7 @@ def main():
                 "py2rust " + report["py2rust_version"]
             ), desc(version)
             manifest = {
+                "base64": ([], ["b64decode", "b64encode"]),
                 "bisect": ([], ["bisect_left", "bisect_right"]),
                 "cmath": ([], ["phase"]),
                 "collections": ([], ["Counter"]),
@@ -254,6 +255,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "base64":
+                    expected["required_use"] = "b64encode(positional bytes); b64decode(positional bytes, validate=True); standard alphabet only"
                 if name == "csv":
                     expected["required_use"] = "for row in reader(inline list/tuple of str); default excel dialect only"
                 if name == "json":
@@ -282,6 +285,106 @@ def main():
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
         # All CPython programs here are self-authored fixed fixtures, never user input.
+        # Standard Base64 only; the Rust program must implement the codec on bytes
+        # produced at runtime, not fold literal arguments in the Python frontend.
+        codec = "from base64 import b64encode as enc, b64decode as dec\n"
+        check("base64: RFC 4648 vectors and literal result bytes", positive, codec + """
+for n in range(7):
+    b = b'' if n == 0 else b'f' if n == 1 else b'fo' if n == 2 else b'foo' if n == 3 else b'foob' if n == 4 else b'fooba' if n == 5 else b'foobar'
+    e = enc(b)
+    print(e, dec(e, validate=True), e == enc(dec(e, validate=True)))
+""")
+        check("base64: typed function and module alias; print genuine bytes", positive, r"""
+import base64 as b
+def unpack(s: bytes) -> bytes:
+    return b.b64decode(s, validate=True)
+b64: bytes = b.b64encode(b'\x00\xff\xfb')
+print(b64, unpack(b64), unpack(b64)[-1], len(b64))
+""")
+        check("base64: all octets print and round trip", positive,
+              codec + f"raw = {bytes(range(256))!r}\nprint(raw, enc(raw), raw == dec(enc(raw), validate=True))")
+        check("bytes: standalone literals, quote choice and escaping, dynamic indexing", positive, r'''
+def first(s: bytes, i: int) -> int:
+    return s[i]
+print(b'', b"'", b'"', b"""'"\\""", b"\a\b\t\n\v\f\r\x7f\x80")
+s = b"\x00\xff"
+for j in range(-2,2):
+    print(first(s,j), f'{s}', str(s))
+''')
+        check("base64: discontinuous pad bits are a different case from nonzero discarded bits",
+              positive, codec + "print(dec(b'//==',validate=True),dec(b'///=',validate=True))")
+        check("bytes: bool, equality, lazy bool ops, aliases and variables called bytes", positive, codec + """
+bytes = 8
+a = b''
+r = a or enc(b'abc')
+s = r
+r = enc(b'z')
+print(bool(a), not s, s == b'YWJj', s != r, r and s, bytes, bool(b'\x01'))
+""".replace("\x01", r"\x01"))
+        check("base64: evaluate input once; outer calls don't duplicate it", positive, codec + """
+def choose(i: int) -> bytes:
+    print(i)
+    return b'one' if i == 1 else b'two'
+for i in range(3):
+    print(dec(enc(choose(i)), validate=True))
+""")
+        check("base64: skipped decode does not raise", positive, codec + """
+print(b'yes' or dec(b'!', validate=True))
+print(dec(b'no!', validate=True) if False else b'ok')
+""")
+        check("base64: chain within Python parser depth", positive,
+              codec + "print(" + "dec(enc(" * 75 + "b'x'" + "),validate=True)" * 75 + ")")
+        check("bytes: annotations without codec calls", positive, """
+def item(s:bytes)->bytes:
+    return s
+print(item(b''))
+""")
+        check("bytes: local variable annotation does not store in module metadata", positive, codec + """
+def unpack() -> bytes:
+    payload: bytes = b'x'
+    return payload
+__annotations__ = 1
+print(unpack())
+""")
+        for raw, message in [
+            (b"===", "Leading padding not allowed"), (b"AAAA=", "Excess padding not allowed"),
+            (b"TQ==!", "Excess data after padding"), (b"ZA=A", "Discontinuous padding not allowed"),
+            (b"A=!", "Only base64 data is allowed"), (b"--8=", "Only base64 data is allowed"),
+            (b"AA=", "Incorrect padding"), (b"AAAAA===",
+             "Invalid base64-encoded string: number of data characters (5) cannot be 1 more than a multiple of 4"),
+        ]:
+            error = ("binascii.Error: " + message).encode()
+            check(f"base64: strict decode of {raw!r}", runtime_reject,
+                  codec + f"print(dec({raw!r}, validate=True))", 2, token=error,
+                  python_error=error if sys.version_info[:3] == (3, 12, 16) else None)
+        for i, error in [(3, b"IndexError: index out of range"), (-4, b"IndexError: index out of range"),
+                         (2**100, b"IndexError: cannot fit 'int' into an index-sized integer")]:
+            check(f"bytes: signed index {i} out of range", runtime_reject, f"print(b'abc'[{i}])", 1,
+                  token=error, python_error=error)
+        for label, src, line in [
+            ("encode str", "enc('foo')", 2), ("decode str", "dec('TQ==',validate=True)", 2),
+            ("encode list", "enc([1,2])", 2), ("decode bool", "dec(True,validate=True)", 2),
+            ("empty constructor", "enc(bytes())", 2), ("bytearray", "enc(bytearray(b'x'))", 2),
+            ("keyword source", "enc(s=b'x')", 2), ("altchars encode", "enc(b'x',b'-_')", 2),
+            ("explicit None", "enc(b'x', None)", 2), ("encode validate", "enc(b'x',validate=True)", 2),
+            ("missing validate", "dec(b'TQ==')", 2), ("explicit false", "dec(b'',validate=False)", 2),
+            ("truthy integer", "dec(b'',validate=1)", 2), ("variable flag", "v=True\ndec(b'',validate=v)", 3),
+            ("positional flag", "dec(b'',True)", 2), ("duplicate validation", "dec(b'',validate=True,validate=True)", 2),
+            ("unknown keyword", "dec(b'',strict=True)", 2), ("star expansion", "enc(*(b'x',))", 2),
+            ("url-safe", "from base64 import urlsafe_b64encode", 2), ("b64decode value", "f=dec", 2),
+            ("slice", "b'abc'[:1]", 2), ("mutation", "a=b'abc'\na[0]=1", 3),
+            ("concatenation", "b'a'+b'b'", 2), ("comparison with str", "b'a' == 'a'", 2),
+            ("ordering", "b'a' < b'b'", 2), ("bool index", "b'a'[True]", 2),
+            ("bytes iteration", "for x in b'abc': print(x)", 2), ("builtin alias", "import base64 as bytes", 2),
+            ("special alias", "from base64 import b64encode as __builtins__", 2),
+            ("shadow module bytes annotation", "from math import sqrt as bytes\nx:bytes=b'a'", 3),
+            ("rebound annotations mapping", "__annotations__=1\npacket:bytes=enc(b'x')", 3),
+            ("annotated metadata target", "__annotations__:bytes=b'x'", 2),
+            ("module resolution of annotations mapping", "def __annotations__()->int:\n return 1\nx:bytes=b'x'", 4),
+            ("new bytes binding to metadata mapping", "__annotations__=b''\nx:int=1", 2),
+        ]:
+            check("base64/bytes: atomic rejection " + label, rejection, codec + src, line=line)
+
         # Default-excel reader, direct for header only.
         csv_import = "from csv import reader as read\n"
         check("csv: common records, blanks, trailing fields, CRLF and non-BMP", positive, csv_import + r"""

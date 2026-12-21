@@ -69,6 +69,7 @@ class Type(Enum):
     STR = ("str", "String")
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
+    BYTES = ("bytes", "py_bytes::Bytes")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
     COUNT_PAIR = ("tuple[int, int]", "py_rt::CountPair")
@@ -167,6 +168,7 @@ class ModuleAdapter:
 
 
 MODULES: dict[str, ModuleAdapter] = {
+    "base64": ModuleAdapter({}, {"b64encode": 1, "b64decode": 1}),
     "bisect": ModuleAdapter({}, {"bisect_left": 2, "bisect_right": 2}),
     "cmath": ModuleAdapter({}, {"phase": 1}),
     "collections": ModuleAdapter({}, {"Counter": 1}),
@@ -236,6 +238,8 @@ def capabilities() -> dict:
                 **({"required_result_method": {"Counter": "most_common(n)"},
                     "required_use": "Counter(inline int list/tuple).most_common(positional int n)"}
                    if name == "collections" else {}),
+                **({"required_use": "b64encode(positional bytes); b64decode(positional bytes, validate=True); standard alphabet only"}
+                   if name == "base64" else {}),
                 **({"required_use": "for row in reader(inline list/tuple of str); default excel dialect only"}
                    if name == "csv" else {}),
                 **({"required_use": "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"}
@@ -286,6 +290,8 @@ class Scope:
 
     def bind(self, name: ast.Name, kind: Kind) -> Variable:
         self.compiler.check_bindable(name, name.id)
+        if self.signature is None and name.id == "__annotations__" and kind == Type.BYTES:
+            self.compiler.error(name, "cannot replace the module annotation mapping with bytes")
         if kind == Type.NONE:
             self.compiler.error(name, "None cannot be stored in a variable")
         prior = self.variables.get(name.id)
@@ -317,6 +323,8 @@ class Compiler:
         self.needs_nfc = False
         self.needs_matcher = False
         self.needs_csv = False
+        self.needs_bytes = False
+        self.needs_base64 = False
         self.needs_json = False
         self.needs_pprint = False
         self.needs_a1 = False
@@ -333,7 +341,7 @@ class Compiler:
         # complex and isinstance could be ordinary variables in older versions;
         # a replacement module __builtins__ also makes builtin lookup ambiguous.
         return {n.id for stmt in body for n in ast.walk(stmt) if isinstance(n, ast.Name)
-                and n.id in {"complex", "isinstance", "__builtins__"} and isinstance(n.ctx, ast.Store)}
+                and n.id in {"complex", "bytes", "isinstance", "__builtins__", "__annotations__"} and isinstance(n.ctx, ast.Store)}
 
     def shadowed_builtin(self, name: str, scope: Scope) -> bool:
         return (name in self.imports or name in scope.variables or name in scope.builtin_stores
@@ -371,11 +379,16 @@ class Compiler:
         return value.text
 
     def hint(self, node: ast.AST | None, owner: ast.AST, *, allow_none: bool = False) -> Type:
+        if isinstance(node, ast.Name) and node.id == "bytes":
+            if self.declared("bytes") or self.declared("__builtins__") or "bytes" in self.main_builtin_stores or "__builtins__" in self.main_builtin_stores:
+                self.error(node, "a shadowed bytes annotation is not supported")
+            self.needs_bytes = True
+            return Type.BYTES
         if isinstance(node, ast.Name) and node.id in HINTS:
             return HINTS[node.id]
         if allow_none and isinstance(node, ast.Constant) and node.value is None:
             return Type.NONE
-        options = "int, float, complex, bool or str" + (" (or None as a return type)" if allow_none else "")
+        options = "int, float, complex, bool or str, or bytes" + (" (or None as a return type)" if allow_none else "")
         self.error(node if node is not None else owner, f"expected a type annotation: {options}")
         raise AssertionError("unreachable")
 
@@ -410,7 +423,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"base64", "copy", "csv", "difflib", "json", "numbers", "pprint", "stringprep", "textwrap", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -551,6 +564,11 @@ class Compiler:
                 self.error(node, "non-finite complex literals are not supported")
             return Value(Type.COMPLEX, f"py_rt::complex({value.real!r}_f64, "
                          f"{value.imag!r}_f64, {self.location(node)})")
+        if type(value) is bytes:
+            self.needs_bytes = True
+            # One Rust byte-string literal, not a Rust expression per octet.
+            escaped = "".join(f"\\x{n:02x}" for n in value)
+            return Value(Type.BYTES, f'py_bytes::Bytes::from_slice(b"{escaped}")')
         if type(value) is str:
             if any(0xD800 <= ord(c) <= 0xDFFF for c in value):
                 self.error(node, "lone Unicode surrogates cannot be represented in Rust strings")
@@ -626,9 +644,9 @@ class Compiler:
         if isinstance(node, ast.Subscript):
             obj = self.expr(node.value, scope)
             key = node.slice
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.BYTES):
                 if isinstance(key, ast.Slice):
-                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair"}.get(obj.kind, "list")
+                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
                 kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR}.get(obj.kind, Type.INT)
@@ -708,7 +726,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW):
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.BYTES):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
@@ -716,6 +734,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.BYTES:
+            return f"({value.text}).text()"
         if value.kind == Type.CSV_ROW:
             self.error(node, "a whole CSV row cannot be formatted in this subset; print its fields instead")
         if value.kind == Type.STR:
@@ -817,6 +837,8 @@ class Compiler:
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if left.kind != right.kind:
             self.error(node, "comparison operands must have the same type")
+        if left.kind == Type.BYTES and not isinstance(op, (ast.Eq, ast.NotEq)):
+            self.error(node, "bytes support only == and != in this subset")
         if left.kind == Type.CSV_ROW and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "CSV rows support only == and != in this subset")
         if left.kind == Type.NONE and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -1134,7 +1156,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.BYTES):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -1247,11 +1269,42 @@ class Compiler:
         self.needs_matcher = True
         return Value(Type.FLOAT, f"py_matcher::ratio({left}, {right})")
 
+    def base64_call(self, node: ast.Call, scope: Scope) -> Value:
+        # Lower even long chains (including mixed encode/decode) to sequential
+        # statements: evaluate the input once, and report each original call site.
+        ops = []
+        while isinstance(node, ast.Call):
+            binding = self.module_member(node.func)
+            if binding not in (("base64", "b64encode"), ("base64", "b64decode")):
+                break
+            name = binding[1]
+            if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
+                self.error(node, f"base64.{name} requires exactly one positional bytes argument")
+            if name == "b64encode" and node.keywords:
+                self.error(node, "b64encode takes no keyword arguments in this subset")
+            if name == "b64decode":
+                if not (len(node.keywords) == 1 and node.keywords[0].arg == "validate"
+                        and isinstance(node.keywords[0].value, ast.Constant)
+                        and node.keywords[0].value.value is True):
+                    self.error(node, "b64decode requires exactly the keyword validate=True (literal)")
+            ops.append((name, self.location(node)))
+            node = node.args[0]
+        src = self.require(self.expr(node, scope), Type.BYTES, node)
+        self.needs_base64 = self.needs_bytes = True
+        temp = self.ident("b64")
+        code = [f"let mut {temp} = {src};"]
+        for name, pos in reversed(ops):
+            where = f", {pos}" if name == "b64decode" else ""
+            code.append(f"{temp} = py_base64::{name}({temp}{where});")
+        return Value(Type.BYTES, "{ " + " ".join(code) + " " + temp + " }")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding in (("base64", "b64encode"), ("base64", "b64decode")):
+            return self.base64_call(node, scope)
         if binding == ("csv", "reader"):
             self.error(node, "csv.reader is supported only in a direct for loop header")
         if binding == ("json", "dumps"):
@@ -1352,6 +1405,12 @@ class Compiler:
     def annotated_assignment(self, node: ast.AnnAssign, scope: Scope) -> list[str]:
         if not isinstance(node.target, ast.Name) or not node.simple:
             self.error(node.target, "annotated assignment needs a simple variable name")
+        if (scope.signature is None and isinstance(node.annotation, ast.Name)
+                and node.annotation.id == "bytes" and (self.declared("__annotations__")
+                or "__annotations__" in self.main_builtin_stores)):
+            # Module annotations write to this mapping, unlike function-local ones.
+            # Do not silently erase that runtime write if user code replaced it.
+            self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
         kind = self.hint(node.annotation, node)
         if node.value is None:
             scope.bind(node.target, kind)
@@ -1579,6 +1638,12 @@ class Compiler:
             a1_runtime = ["mod py_stringprep {", (native / "stringprep_a1.rs").read_text(encoding="utf-8").rstrip(),
                           "mod data {", (native / "stringprep_a1_data.rs").read_text(encoding="utf-8").rstrip(),
                           "}", "}"]
+        bytes_runtime: list[str] = []
+        for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
+                                         (self.needs_base64, "py_base64", "base64.rs")):
+            if needed:
+                src = Path(__file__).with_name("native") / filename
+                bytes_runtime.extend([f"mod {module} {{", src.read_text(encoding="utf-8").rstrip(), "}"])
         csv_runtime: list[str] = []
         if self.needs_csv:
             src = Path(__file__).with_name("native") / "csv_reader.rs"
@@ -1622,6 +1687,7 @@ class Compiler:
                 *matcher_runtime,
                 *pprint_runtime,
                 *csv_runtime,
+                *bytes_runtime,
                 *json_runtime,
                 *a1_runtime,
                 "",
