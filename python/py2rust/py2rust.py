@@ -73,6 +73,7 @@ class Type(Enum):
     INT_LIST = ("list[int]", "py_rt::IntList")
     BYTES = ("bytes", "py_bytes::Bytes")
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
+    IO_BUFFER = ("io.BytesIO", "py_io::Buffer")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
     STRUCT_TIME = ("time.struct_time", "py_time::StructTime")
     ZONE_OFFSET = ("UTC timedelta", "py_zoneinfo::Offset")
@@ -241,6 +242,8 @@ POSIXPATH_REQUIRED_USE = ("posixpath.join(1..8 positional str expressions or sol
                            "basename(one str expression, positional or p=); lexical POSIX only, no filesystem")
 NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=); "
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
+IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
+                   "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
 COLORSYS_REQUIRED_USE = "rgb_to_hsv(three positional finite float expressions in [0,1]); immutable tuple of three floats, no int/bool coercion or other API"
 GRAPHLIB_REQUIRED_USE = 'tuple(TopologicalSorter(literal str graph).static_order()); <=256 mapping pairs and nodes, <=4096 dependency occurrences, <=65536 UTF-8 bytes; ordered list/tuple predecessors; no other API'
 UUID_REQUIRED_USE = ("uuid.UUID(one ASCII string literal <=65536 bytes, positional or hex=).hex; "
@@ -304,6 +307,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "ntpath": ModuleAdapter({}, {"splitdrive": 1, "basename": 1}),
     "graphlib": ModuleAdapter({}, {"TopologicalSorter": 1}),
     "colorsys": ModuleAdapter({}, {"rgb_to_hsv": 3}),
+    "io": ModuleAdapter({}, {"BytesIO": 0}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -375,6 +379,7 @@ def capabilities() -> dict:
                 **({"required_use": PATHLIB_REQUIRED_USE} if name == "pathlib" else {}),
                 **({"required_use": POSIXPATH_REQUIRED_USE} if name == "posixpath" else {}),
                 **({"required_use": NTPATH_REQUIRED_USE} if name == "ntpath" else {}),
+                **({"required_use": IO_REQUIRED_USE} if name == "io" else {}),
                 **({"required_use": COLORSYS_REQUIRED_USE} if name == "colorsys" else {}),
                 **({"required_use": GRAPHLIB_REQUIRED_USE} if name == "graphlib" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
@@ -448,6 +453,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.IO_BUFFER:
+            self.compiler.error(name, "cannot use BytesIO as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.BYTE_ARRAY:
             self.compiler.error(name, "cannot replace the module annotation mapping with an array")
         if self.signature is None and name.id == "__annotations__" and kind == Type.BYTES:
@@ -485,6 +492,7 @@ class Compiler:
         self.needs_csv = False
         self.needs_bytes = False
         self.needs_array = False
+        self.needs_io = False
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
@@ -647,7 +655,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "graphlib", "html", "http", "ipaddress", "json", "numbers", "ntpath", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "graphlib", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1006,6 +1014,8 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
+        if value.kind == Type.IO_BUFFER:
+            return f"{{ let _ = {s}; true }}"
         if value.kind == Type.XML_ELEMENT:
             self.error(node, "XML Element truth tests are unsupported; test a .findtext() result")
         if value.kind == Type.XML_TEXT:
@@ -1040,6 +1050,8 @@ class Compiler:
             self.error(node, "a whole TOML table cannot be formatted in this subset; print its fields")
         if value.kind == Type.CONFIG:
             self.error(node, "a ConfigParser cannot be formatted in this subset; use .get()")
+        if value.kind == Type.IO_BUFFER:
+            self.error(node, "a whole BytesIO buffer cannot be formatted in this subset")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
         if value.kind in (Type.BYTES, Type.TOKENS, Type.PATH_PARTS):
@@ -1162,6 +1174,8 @@ class Compiler:
             self.error(node, "comparing TOML tables is unsupported")
         if left.kind == Type.CONFIG:
             self.error(node, "comparing ConfigParser objects is unsupported")
+        if left.kind == Type.IO_BUFFER:
+            self.error(node, "whole BytesIO buffer comparisons are unsupported")
         if left.kind == Type.BYTE_ARRAY:
             self.error(node, "whole-array comparisons are not supported; compare .tobytes() snapshots")
         if left.kind == Type.BYTES and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -2272,6 +2286,13 @@ class Compiler:
             value = self.require(self.expr(source, scope), Type.BYTES, source)
             self.needs_codecs = self.needs_bytes = True
             return Value(Type.STR, f"py_codecs::decode({value}, {self.location(node)})")
+        if binding == ("io", "BytesIO"):
+            if len(node.args) > 1 or node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
+                self.error(node, "io.BytesIO requires zero or one positional bytes expression")
+            data = (self.require(self.expr(node.args[0], scope), Type.BYTES, node.args[0])
+                    if node.args else "py_bytes::Bytes::from_slice(&[])")
+            self.needs_io = self.needs_bytes = True
+            return Value(Type.IO_BUFFER, f"py_io::Buffer::new({data}, {self.location(node)})")
         if binding == ("array", "array"):
             if not (len(node.args) == 1 and not node.keywords and isinstance(node.args[0], ast.Constant)
                     and type(node.args[0].value) is str and node.args[0].value == "B"):
@@ -2316,6 +2337,26 @@ class Compiler:
                          f"py_rt::decimal_tuple(&({text}), {self.location(constructor)})")
         if binding is not None:
             return self.adapter_call(*binding, node, scope)
+        if (isinstance(node.func, ast.Attribute) and node.func.attr in {"read", "seek", "tell"}
+                and any(mod == "io" for mod, _ in self.imports.values())):
+            receiver = self.expr(node.func.value, scope)
+            if receiver.kind != Type.IO_BUFFER:
+                self.error(node, "this receiver is not an io.BytesIO")
+            method = node.func.attr
+            target = receiver.text
+            if method == "tell" and not node.args:
+                return Value(Type.INT, f"({target}).tell()")
+            if method == "read" and len(node.args) <= 1:
+                arg = node.args[0] if node.args else None
+                n = ("-1_i128" if arg is None or isinstance(arg, ast.Constant) and arg.value is None else
+                     self.require(self.expr(arg, scope), Type.INT, arg))
+                return Value(Type.BYTES, f"({target}).read({n}, {self.location(node)})")
+            if method == "seek" and len(node.args) in (1, 2):
+                offset = self.require(self.expr(node.args[0], scope), Type.INT, node.args[0])
+                whence = (self.require(self.expr(node.args[1], scope), Type.INT, node.args[1])
+                          if len(node.args) == 2 else "0_i128")
+                return Value(Type.INT, f"({target}).seek({offset}, {whence}, {self.location(node)})")
+            self.error(node, "expected BytesIO.read([int or None]), seek(int[, int]) or tell()")
         if (isinstance(node.func, ast.Attribute) and node.func.attr in {"read_string", "get"}
                 and any(mod == "configparser" for mod, _ in self.imports.values())):
             receiver = self.expr(node.func.value, scope)
@@ -2475,6 +2516,8 @@ class Compiler:
                 self.error(node, "module annotations with re require an unshadowed __annotations__")
             if any(mod == "codecs" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with codecs require an unshadowed __annotations__")
+            if any(mod == "io" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with io require an unshadowed __annotations__")
             if any(mod == "array" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with array require an unshadowed __annotations__")
         kind = self.hint(node.annotation, node)
@@ -2715,6 +2758,7 @@ class Compiler:
         bytes_runtime: list[str] = []
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
+                                         (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),

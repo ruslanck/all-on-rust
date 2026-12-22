@@ -104,6 +104,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [ntpath](https://docs.python.org/3.12/library/os.path.html) | `splitdrive` и `basename` одной строки; лексические Windows-правила, без файлов. |
 | [graphlib](https://docs.python.org/3.12/library/graphlib.html) | `tuple(TopologicalSorter(литеральный граф).static_order())`, порядок и CycleError; только строковые вершины. |
 | [colorsys](https://docs.python.org/3.12/library/colorsys.html) | `rgb_to_hsv` для трёх конечных float в [0,1]; неизменяемый кортеж из трёх float. |
+| [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -827,6 +828,39 @@ CPython 3.12.16; нативные тесты сравнивают биты IEEE 
 итерация, другие форматы/типы/функции colorsys, ключевые аргументы и
 распаковка параметров.
 
+## io.BytesIO: чтение из буфера в памяти
+
+~~~python
+from io import BytesIO
+
+source = BytesIO(b"abcdef")
+other = source
+print(source.read(2), other.tell())   # b'ab' 2
+print(other.seek(-2, 2), source.read(None))  # 4 b'ef'
+print(source.seek(10), other.read(), other.tell())  # 10 b'' 10
+~~~
+
+Конструктор принимает ноль или одно позиционное поддерживаемое выражение типа
+`bytes` длиной не более 65536 байт. Ограничение размера проверяется при
+исполнении. Каждый вызов создаёт отдельную позицию; присваивание, в том числе
+цепочкой, сохраняет общий объект и позицию. Результаты чтения — неизменяемые
+байты, не меняющиеся при последующем чтении. `bool(source)` всегда истинно.
+
+Поддерживаются только `read()`, `read(int)`, `read(None)` (литерал), `tell()`
+и `seek(int[, int])`. Второй аргумент seek (whence) по умолчанию равен 0:
+позиция от начала, от текущего места (1) или от конца (2).
+Отрицательный абсолютный переход вызывает ValueError; отрицательная
+относительная позиция ограничена нулём. Переход за конец не расширяет данные,
+чтение возвращает пустые байты и сохраняет эту позицию. Отрицательный размер
+чтения означает весь остаток. Размер и смещение проверяются по платформенному
+ssize_t, whence — по C int (32 бита); ошибки сверены с CPython 3.12.16 на
+Linux x86_64. Целочисленные выражения имеют тип i128 без bool.
+Именованные аргументы, `None` в конструкторе, запись, закрытие, передача
+самого буфера как типизированного аргумента, контекстные менеджеры, сравнение,
+форматирование буфера, len(buffer), другие методы и настоящий файловый ввод
+не входят в это подмножество. Python не нужен готовому Rust-бинарнику.
+
+
 ## Проверка
 
 ~~~bash
@@ -860,6 +894,7 @@ python3 tests/posixpath_conformance.py           # соединение и basen
 python3 tests/ntpath_conformance.py             # Windows splitdrive, basename, UNC, Unicode; debug и -O
 python3 tests/graphlib_conformance.py           # граф, порядок, CycleError; debug и -O
 python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, границы; debug и -O
+python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

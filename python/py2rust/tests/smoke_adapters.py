@@ -196,6 +196,7 @@ def main():
                 "ntpath": ([], ["splitdrive", "basename"]),
                 "graphlib": ([], ["TopologicalSorter"]),
                 "colorsys": ([], ["rgb_to_hsv"]),
+                "io": ([], ["BytesIO"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -297,6 +298,9 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "io":
+                    expected["required_use"] = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
+                                                "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
                 if name == "colorsys":
                     expected["required_use"] = 'rgb_to_hsv(three positional finite float expressions in [0,1]); immutable tuple of three floats, no int/bool coercion or other API'
                 if name == "graphlib":
@@ -430,6 +434,76 @@ def main():
             "from posixpath import join as print", "import posixpath as __annotations__",
         ):
             check(f"posixpath: reject import {statement}", rejection, statement + "\n", line=1)
+        io_src = "import io as I\nfrom io import BytesIO as B\n"
+        check("io: alias cursor, independent buffers and immutable snapshots", positive, """
+            import io as I
+            from io import BytesIO as B
+            from base64 import b64encode as enc
+            data = b'abcdef'
+            a = b = B(data)
+            other = I.BytesIO(data)
+            snap = a.read(2)
+            print(snap, b.tell(), other.tell())
+            print(b.seek(-1, 1), a.read(2), b.tell())
+            print(b.seek(100), a.read(), b.tell(), a.read(0), b.tell())
+            print(a.seek(-2, 2), b.read(None), b.tell(), snap)
+            alias = b
+            b = B(b'xyz')
+            print(alias.tell(), b.tell(), bool(b), bool(I.BytesIO()))
+            print(enc(alias.read()), enc(b.read()), bool(B().read()))
+        """)
+        check("io: cursor evaluation order, typed bytes and loops", positive, """
+            from io import BytesIO as B
+            def snapshot(data: bytes) -> bytes:
+                return B(data).read(2)
+            q = B(b'abcdef')
+            print(q.seek(q.seek(1), q.seek(2)), q.tell())
+            print(q.seek(0), q.read(q.seek(1)), q.tell())
+            print(q.seek(0), q.seek(-100, 1), q.seek(-100, 2))
+            print(q.seek(0), snapshot(q.read(3)), q.tell())
+            for i in range(4):
+                print(q.read(1), q.tell())
+            if False:
+                q.seek(-1)
+            print((q if True else B()).tell(), B().read(None))
+        """)
+        max_ssize = sys.maxsize
+        check("io: platform position extrema and no allocation for seek", positive,
+              io_src + f"a=B(b'abc')\nprint(a.seek({max_ssize}), a.read(), a.tell())\n"
+              + f"print(a.seek({-max_ssize-1}, 1), a.read({-max_ssize-1}), a.tell())\n")
+        for expression, message in (
+            ("B().seek(-1)", "ValueError: negative seek value -1"),
+            ("B().seek(0, 3)", "ValueError: invalid whence (3, should be 0, 1 or 2)"),
+            (f"B().read({max_ssize+1})", "OverflowError: cannot fit 'int' into an index-sized integer"),
+            (f"B().read({-max_ssize-2})", "OverflowError: cannot fit 'int' into an index-sized integer"),
+            (f"B().seek({max_ssize+1})", "OverflowError: Python int too large to convert to C ssize_t"),
+            (f"B().seek({-max_ssize-2})", "OverflowError: Python int too large to convert to C ssize_t"),
+            ("B().seek(0, 2147483648)", "OverflowError: Python int too large to convert to C int"),
+            ("B().seek(0, -2147483649)", "OverflowError: Python int too large to convert to C int"),
+            (f"B(b'x').seek({max_ssize}, 2)", "OverflowError: new position too large"),
+        ):
+            check("io: precise error " + expression, runtime_reject, io_src + expression + "\n",
+                  3, message.encode(), python_error=message.encode())
+        for statement in (
+            "B(None)", "B('x')", "B(b'', b'')", "B(initial_bytes=b'')", "B(*[])",
+            "B().read(True)", "B().read(1.0)", "B().read(size=1)", "B().read(1,2)",
+            "B().seek()", "B().seek(True)", "B().seek(0, False)", "B().seek(0, whence=1)",
+            "B().seek(0,1,2)", "B().tell(0)", "B().write(b'x')", "B().close()",
+            "B().getvalue()", "B().readline()", "B().getbuffer()", "B().closed",
+            "len(B())", "print(B())", "str(B())", "B() == B()", "B() is B()",
+            "B()[0]", "I.open('x')", "from io import StringIO",
+            "from io import BytesIO as print", "import io as __annotations__",
+            "__annotations__=B()", "__builtins__=B()", "obj: B = B()",
+        ):
+            check("io: atomic reject " + statement, rejection, io_src + statement + "\n", line=3)
+        def io_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import io\nprint(7)", False),
+                                 ("from io import BytesIO as B\nprint(B().tell())", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_io {" in out.stdout) == used
+        check("io: runtime included only on actual use", io_runtime_inclusion)
         color_src = "import colorsys as C\nfrom colorsys import rgb_to_hsv as rgb\n"
         check("colorsys: tuples, aliases, comparison, getattr-free use, unpacking", positive, """
             import colorsys as C
