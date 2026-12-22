@@ -205,6 +205,7 @@ def main():
                 "collections": ([], ["Counter"]),
                 "copy": ([], ["copy"]),
                 "dataclasses": ([], []),
+                "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
                 "fractions": ([], ["Fraction"]),
@@ -275,6 +276,9 @@ def main():
                     expected["required_use"] = ("xml.etree.ElementTree.fromstring(one positional XML literal <=65536 UTF-8 bytes); "
                                                 "Element.findtext(positional literal direct-child tag, optional literal str/None default); "
                                                 "plain XML only, no references, namespaces, other markup or I/O")
+                if name == "datetime":
+                    expected["required_use"] = ("datetime.date.fromisoformat(one positional literal ASCII YYYY-MM-DD).isoformat(); "
+                                                "immediate use only; no compact or week dates, clock or arithmetic")
                 if name == "email":
                     expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
                                                 "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
@@ -331,6 +335,83 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        iso_src = "from datetime import date as CalendarDate\n"
+        check("datetime: date boundaries and string result", positive, iso_src + """
+stamp = CalendarDate.fromisoformat("2000-02-29").isoformat()
+print(stamp, len(stamp), stamp == "2000-02-29")
+print(CalendarDate.fromisoformat("0001-01-01").isoformat())
+print(CalendarDate.fromisoformat("9999-12-31").isoformat())
+if False:
+    print(CalendarDate.fromisoformat("0000-01-01").isoformat())
+""", to_stdout=True)
+        check("datetime: direct and aliased date and module imports", positive, """
+import datetime
+import datetime as dt
+from datetime import date
+from datetime import date as D
+print(datetime.date.fromisoformat("1900-03-01").isoformat())
+print(dt.date.fromisoformat("2400-02-29").isoformat())
+print(date.fromisoformat("2024-12-31").isoformat())
+print(D.fromisoformat("2025-" "06-09").isoformat())
+""")
+        check("datetime: combines date and prior email UTC adapter", positive, """
+from datetime import date, datetime, UTC, timezone
+from email.utils import format_datetime
+from urllib.parse import quote
+
+def label() -> str:
+    return date.fromisoformat("2026-12-22").isoformat()
+print(format_datetime(datetime(2000, 2, 29, tzinfo=UTC), usegmt=True))
+print(quote(label()))
+print(format_datetime(datetime(1, 1, 1, tzinfo=timezone.utc)))
+""")
+        for value, error in (
+            ("0000-00-00", b"year 0 is out of range"),
+            ("2024-00-99", b"month must be in 1..12"),
+            ("2024-13-01", b"month must be in 1..12"),
+            ("2024-01-00", b"day is out of range for month"),
+            ("2024-04-31", b"day is out of range for month"),
+            ("1900-02-29", b"day is out of range for month"),
+            ("2000-02-30", b"day is out of range for month"),
+            ("9999-12-32", b"day is out of range for month"),
+        ):
+            error = b"ValueError: " + error
+            check(f"datetime: invalid calendar date {value}", runtime_reject,
+                  iso_src + f"print(CalendarDate.fromisoformat({value!r}).isoformat())\n",
+                  2, error, python_error=error)
+        for expression in (
+            "CalendarDate(2024, 1, 1)", "CalendarDate.today()", "CalendarDate.fromordinal(1)",
+            "CalendarDate.fromisoformat('2024-01-01')", "CalendarDate.fromisoformat('2024-01-01').isoformat",
+            "CalendarDate.fromisoformat('2024-01-01').isoformat(1)",
+            "CalendarDate.fromisoformat('2024-01-01').isoformat(sep='!')",
+            "CalendarDate.fromisoformat('2024-01-01').strftime('%F')",
+            "CalendarDate.fromisoformat('2024-01-01').year",
+            "CalendarDate.fromisoformat().isoformat()",
+            "CalendarDate.fromisoformat(*['2024-01-01']).isoformat()",
+            "CalendarDate.fromisoformat(value='2024-01-01').isoformat()",
+            "CalendarDate.fromisoformat('2024-01-01', '2024-01-02').isoformat()",
+            "CalendarDate.fromisoformat(20240101).isoformat()",
+            "CalendarDate.fromisoformat(b'2024-01-01').isoformat()",
+            "CalendarDate.fromisoformat('20240101').isoformat()",
+            "CalendarDate.fromisoformat('2024-W01-1').isoformat()",
+            "CalendarDate.fromisoformat('-001-01-01').isoformat()",
+            "CalendarDate.fromisoformat('+001-01-01').isoformat()",
+            "CalendarDate.fromisoformat('2024-1-01').isoformat()",
+            "CalendarDate.fromisoformat('２０２４-０１-０１').isoformat()",
+            "CalendarDate.fromisoformat('2024-01-01 ').isoformat()",
+            "CalendarDate.fromisoformat('2024-01-01' + '').isoformat()",
+        ):
+            check(f"datetime: reject unsupported form {expression}", rejection,
+                  iso_src + f"print({expression})\n")
+        for statement in (
+            "from datetime import time", "from datetime import *", "from datetime import date as print",
+            "from datetime import date as __annotations__", "import datetime.date",
+        ):
+            check(f"datetime: reject unsupported import {statement}", rejection, statement + "\n", line=1)
+        check("datetime: reject dynamic date string", rejection,
+              iso_src + "value = '2024-01-01'\nprint(CalendarDate.fromisoformat(value).isoformat())\n", line=3)
+        check("datetime: reject import shadowing", rejection,
+              iso_src + "CalendarDate = 404\n", line=2)
         http_src = "from http import HTTPStatus as Status\n"
         check("http: integer status and phrase result is a str", positive, http_src + """
 p = Status(404).phrase
@@ -499,7 +580,7 @@ print(fmt(usegmt=False, dt=Date(month=12, year=9999, day=31, tzinfo=UTC)))
         for statement in (
             "import email", "from email import message", "import email.message",
             "from email.utils import parsedate", "from email.utils import *",
-            "from datetime import date", "from datetime import timedelta",
+            "from datetime import timedelta",
             "from email.utils import format_datetime as __annotations__",
             "from datetime import UTC as str",
         ):

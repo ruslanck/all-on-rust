@@ -94,6 +94,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [email](https://docs.python.org/3.12/library/email.utils.html#email.utils.format_datetime) | Только `email.utils.format_datetime` для прямо записанного конструктора из целочисленных литералов с явным UTC. |
 | [urllib](https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.quote) | Только `urllib.parse.quote` для текста UTF-8 и необязательного литерала `safe`, без сетевого ввода/вывода. |
 | [http](https://docs.python.org/3.12/library/http.html#http.HTTPStatus) | Только `HTTPStatus(целочисленный литерал).phrase`, 62 кода CPython 3.12.16; без HTTP-ввода/вывода. |
+| [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -627,6 +628,17 @@ print(HTTPStatus(418).phrase)
 - При неподдерживаемом синтаксисе или неверном типе выводится диагностика вида файл:строка:столбец. Команда завершается с ненулевым кодом, не выдаёт частичный Rust-код и не перезаписывает готовый выходной файл. Ошибки, зависящие от значений (например, деление на ноль), выдаются во время запуска собранной программы.
 - Преобразование не является песочницей для запуска программ. Например, входной код может содержать бесконечный цикл, который проявится в исполняемом файле.
 
+### Дата в формате ISO
+
+~~~python
+from datetime import date
+
+print(date.fromisoformat("2024-02-29").isoformat())
+print(date.fromisoformat("0001-01-01").isoformat())
+~~~
+
+Поддерживается только один позиционный строковый литерал из ASCII-цифр и дефисов в формате `YYYY-MM-DD` с немедленным вызовом `.isoformat()` без аргументов. Можно импортировать `date` напрямую или через `datetime`, в том числе с псевдонимами. Результат — обычная строка. Нативный код проверяет год (1–9999), месяц и день по григорианскому календарю, включая високосные годы. Для числа вне диапазона генерируется `ValueError` при запуске бинарника, как в CPython 3.12.16. Динамические строки, сокращённые ISO-формы, ISO-недели, годы со знаком, хранение объекта даты, другие методы, арифметика дат и текущее время не поддерживаются. Для UTC-форматирования через `email.utils.format_datetime` сохраняется прежний синтаксис.
+
 ## Проверка
 
 ~~~bash
@@ -649,6 +661,7 @@ python3 tests/xml_conformance.py                 # простой XML, перв�
 python3 tests/email_datetime_conformance.py      # формат даты UTC, календарь и ошибки; debug и -O
 python3 tests/urllib_quote_conformance.py        # ASCII, Unicode и safe; debug и -O
 python3 tests/http_status_conformance.py         # 62 кода/фразы и неверные коды; debug и -O
+python3 tests/date_conformance.py                # границы дат, 400-летний цикл и ошибки; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

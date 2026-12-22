@@ -219,6 +219,9 @@ URLLIB_REQUIRED_USE = ("urllib.parse.quote(one str expression, optional literal 
                        "UTF-8; no bytes, alternate encodings, decoding or I/O)")
 HTTP_REQUIRED_USE = ("http.HTTPStatus(one positional signed i128 integer literal).phrase; "
                      "CPython 3.12.16 registry; immediate access only; no HTTP I/O")
+DATE_REQUIRED_USE = ("datetime.date.fromisoformat(one positional literal ASCII YYYY-MM-DD).isoformat(); "
+                     "immediate use only; no compact or week dates, clock or arithmetic")
+DATE_ISO_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
 
@@ -233,6 +236,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "copy": ModuleAdapter({}, {"copy": 1}),
     "csv": ModuleAdapter({}, {"reader": 1}),
     "dataclasses": ModuleAdapter({}, {}, decorators=("dataclass",)),
+    "datetime": ModuleAdapter({}, {"date": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "difflib": ModuleAdapter({}, {"SequenceMatcher": 3}),
     "email": ModuleAdapter({}, {"format_datetime": 1}),
@@ -326,6 +330,7 @@ def capabilities() -> dict:
                 **({"required_use": EMAIL_REQUIRED_USE} if name == "email" else {}),
                 **({"required_use": URLLIB_REQUIRED_USE} if name == "urllib" else {}),
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
+                **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -439,6 +444,7 @@ class Compiler:
         self.needs_email = False
         self.needs_urllib = False
         self.needs_http = False
+        self.needs_date = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -532,9 +538,6 @@ class Compiler:
                 if alias.name == URLLIB_IMPORT:
                     bindings.append((alias, ("urllib", None) if alias.asname else URLLIB_PACKAGE))
                     continue
-                if alias.name == "datetime":
-                    bindings.append((alias, ("datetime", None)))
-                    continue
                 if alias.name == "xml":
                     self.error(alias, f"import the supported {XML_IMPORT} module explicitly")
                 if alias.name == "email":
@@ -562,8 +565,8 @@ class Compiler:
                     bindings.append((alias, ("urllib", None)))
             elif module == "datetime":
                 for alias in node.names:
-                    if alias.name not in EMAIL_DATETIME_INPUTS:
-                        self.error(alias, "datetime exposes only the constructor and UTC markers inside email.utils.format_datetime")
+                    if alias.name != "date" and alias.name not in EMAIL_DATETIME_INPUTS:
+                        self.error(alias, "datetime exposes only date and the email.utils.format_datetime constructor and UTC markers")
                     bindings.append((alias, (module, alias.name)))
             else:
                 if module == "xml":
@@ -796,6 +799,8 @@ class Compiler:
         if binding is not None:
             module, member = binding
             if module == "datetime":
+                if member == "date":
+                    self.error(node, "use datetime.date.fromisoformat(literal).isoformat() immediately")
                 self.error(node, "datetime is supported only inside email.utils.format_datetime")
             adapter = MODULES[module]
             if member in adapter.constants:
@@ -1854,6 +1859,19 @@ class Compiler:
         rust_code = "i128::MIN" if code == INT_MIN else f"{code}i128"
         return Value(Type.STR, f"py_http::phrase({rust_code}, {self.location(constructor)})")
 
+    def date_isoformat(self, node: ast.Call, constructor: ast.Call) -> Value:
+        assert isinstance(node.func, ast.Attribute)
+        if node.func.attr != "isoformat" or node.args or node.keywords:
+            self.error(node, "datetime.date.fromisoformat exposes only immediate .isoformat() without arguments")
+        if len(constructor.args) != 1 or constructor.keywords:
+            self.error(constructor, "datetime.date.fromisoformat requires exactly one positional string literal")
+        arg = constructor.args[0]
+        if not (isinstance(arg, ast.Constant) and type(arg.value) is str
+                and DATE_ISO_PATTERN.fullmatch(arg.value)):
+            self.error(arg, "datetime.date.fromisoformat requires a literal str in ASCII YYYY-MM-DD form")
+        self.needs_date = True
+        return Value(Type.STR, f"py_date::parse_iso_date({rust_string(arg.value)}, {self.location(constructor)})")
+
     def urllib_quote(self, node: ast.Call, scope: Scope) -> Value:
         api = URLLIB_IMPORT + ".quote"
         args = self.restricted_arguments(node, ("string", "safe"), 2, ("string",), api)
@@ -1882,7 +1900,17 @@ class Compiler:
             return self.urllib_quote(node, scope)
         if binding == ("http", "HTTPStatus"):
             self.error(node, "use http.HTTPStatus(integer literal).phrase immediately")
+        if isinstance(node.func, ast.Attribute):
+            receiver = node.func.value
+            if (isinstance(receiver, ast.Call) and isinstance(receiver.func, ast.Attribute)
+                    and receiver.func.attr == "fromisoformat"
+                    and self.module_member(receiver.func.value) == ("datetime", "date")):
+                return self.date_isoformat(node, receiver)
+            if self.module_member(receiver) == ("datetime", "date"):
+                self.error(node, "use datetime.date.fromisoformat(literal).isoformat() immediately")
         if binding and binding[0] == "datetime":
+            if binding[1] == "date":
+                self.error(node, "use datetime.date.fromisoformat(literal).isoformat() immediately")
             self.error(node, "datetime is supported only inside email.utils.format_datetime")
         if isinstance(node.func, ast.Attribute) and node.func.attr == "findtext":
             return self.xml_findtext(node, scope)
@@ -2359,6 +2387,7 @@ class Compiler:
                                          (self.needs_email, "py_email", "email_datetime.rs"),
                                          (self.needs_urllib, "py_urllib", "urllib_quote.rs"),
                                          (self.needs_http, "py_http", "http_status.rs"),
+                                         (self.needs_date, "py_date", "date.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),
