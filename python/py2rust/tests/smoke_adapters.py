@@ -192,6 +192,7 @@ def main():
                 "uuid": ([], ["UUID"]),
                 "ipaddress": ([], ["IPv4Address"]),
                 "pathlib": ([], ["PurePosixPath"]),
+                "posixpath": ([], ["join", "basename"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -288,6 +289,11 @@ def main():
                 if name == "email":
                     expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
                                                 "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
+                if name == "posixpath":
+                    expected["required_use"] = (
+                        "posixpath.join(1..8 positional str expressions or sole a=); "
+                        "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
+                    )
                 if name == "pathlib":
                     expected["required_use"] = (
                         "pathlib.PurePosixPath(0..8 positional Unicode string literals, total <=65536 UTF-8 bytes)."
@@ -371,6 +377,47 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        posix_src = "import posixpath as PP\nfrom posixpath import join as J, basename as B\n"
+        check("posixpath: dynamic strings, aliases, named args and absolute resets", positive, r"""
+            import posixpath, math
+            import posixpath as PP
+            from posixpath import join, join as J, basename, basename as B
+            root = "//home"
+            leaf = "é" + "🦆"
+            p = J(root, leaf, "..")
+            print(p, bool(p), len(p), B(p))
+            print(PP.join("a", "", "./", "..", "", "/b", "c//d", ""))
+            print(posixpath.join(a=leaf), join("", "x"), J("foo", "/bar", ""), B(p=p))
+            print(PP.basename("a////"), basename(""), PP.basename("a\\b/"), B("C:\\path"))
+            print(J("x", B("a/b"), "\x00"), B(J(root, leaf)), math.sqrt(4.0))
+            print(J(J("a","b"), B("c/d")) == "a/b/d")
+        """)
+        check("posixpath: string expressions in functions, loops and conditionals", positive, """
+            import posixpath
+            from posixpath import join, basename
+            def make(a: str, b: str) -> str:
+                return join(a, basename(b))
+            s = "first/"
+            for i in range(3):
+                s = make(s, "d/" + s)
+                print(s, bool(basename(s)), len(s))
+            print(make("x", "z") if len(s) > 0 else "")
+        """)
+        for expression in (
+            "J()", "J(2)", "J('a', b'b')", "J('x', None)", "J(a='x', p='y')",
+            "J('x', a='y')", "J(p='x')", "J(*['a'])", "J(**{'a':'x'})",
+            "J('1','2','3','4','5','6','7','8','9')", r"J('\ud800')",
+            "B()", "B('a','b')", "B(1)", "B(b'a')", "B(p='a', q='b')",
+            "B('a',p='b')", "B(x='a')", "B(*['a'])", "B(**{'p':'x'})",
+            "PP.normpath('abc')", "PP.exists('a')", "PP.abspath('x')",
+        ):
+            check(f"posixpath: reject {expression}", rejection,
+                  posix_src + f"print({expression})\n", line=3)
+        for statement in (
+            "from posixpath import *", "from posixpath import exists",
+            "from posixpath import join as print", "import posixpath as __annotations__",
+        ):
+            check(f"posixpath: reject import {statement}", rejection, statement + "\n", line=1)
         path_src = "import pathlib as PL\nfrom pathlib import PurePosixPath as P\n"
         check("pathlib: name and suffix, joined literal paths, imports and string result", positive, """
             import pathlib, math

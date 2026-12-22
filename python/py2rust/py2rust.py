@@ -236,6 +236,8 @@ IPADDRESS_REQUIRED_USE = ("ipaddress.IPv4Address(one ASCII string literal <=6553
                           "CPython 3.12.16 strict decimal octets; immediate access only; no network")
 PATHLIB_REQUIRED_USE = ("pathlib.PurePosixPath(0..8 positional Unicode string literals, total <=65536 UTF-8 bytes)."
                         "name/suffix/parts; read-only tuple[str], no filesystem")
+POSIXPATH_REQUIRED_USE = ("posixpath.join(1..8 positional str expressions or sole a=); "
+                           "basename(one str expression, positional or p=); lexical POSIX only, no filesystem")
 UUID_REQUIRED_USE = ("uuid.UUID(one ASCII string literal <=65536 bytes, positional or hex=).hex; "
                      "CPython 3.12.16 parsing; immediate access only; no generation")
 TIME_FIELDS = ("tm_year", "tm_mon", "tm_mday", "tm_hour", "tm_min", "tm_sec",
@@ -293,6 +295,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "uuid": ModuleAdapter({}, {"UUID": 1}),
     "ipaddress": ModuleAdapter({}, {"IPv4Address": 1}),
     "pathlib": ModuleAdapter({}, {"PurePosixPath": 0}),
+    "posixpath": ModuleAdapter({}, {"join": 1, "basename": 1}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -362,6 +365,7 @@ def capabilities() -> dict:
                 **({"required_use": UUID_REQUIRED_USE} if name == "uuid" else {}),
                 **({"required_use": IPADDRESS_REQUIRED_USE} if name == "ipaddress" else {}),
                 **({"required_use": PATHLIB_REQUIRED_USE} if name == "pathlib" else {}),
+                **({"required_use": POSIXPATH_REQUIRED_USE} if name == "posixpath" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -484,6 +488,7 @@ class Compiler:
         self.needs_uuid = False
         self.needs_ipaddress = False
         self.needs_pathlib = False
+        self.needs_posixpath = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -627,7 +632,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "ipaddress", "json", "numbers", "pathlib", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "ipaddress", "json", "numbers", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2004,6 +2009,27 @@ class Compiler:
         self.needs_date = True
         return Value(Type.STR, f"py_date::parse_iso_date({rust_string(arg.value)}, {self.location(constructor)})")
 
+    def posixpath_call(self, node: ast.Call, scope: Scope, member: str) -> Value:
+        api = f"posixpath.{member}"
+        if member == "basename":
+            fields = self.restricted_arguments(node, ("p",), 1, ("p",), api)
+            arg = fields["p"]
+            value = self.require(self.expr(arg, scope), Type.STR, arg)
+            self.needs_posixpath = True
+            return Value(Type.STR, f"py_posixpath::basename(&({value}))")
+        if node.keywords:
+            if node.args or len(node.keywords) != 1 or node.keywords[0].arg != "a":
+                self.error(node, f"{api} accepts positional str expressions or the sole keyword a=")
+            args = [node.keywords[0].value]
+        else:
+            args = node.args
+        if not (1 <= len(args) <= 8) or any(isinstance(arg, ast.Starred) for arg in args):
+            self.error(node, f"{api} requires 1..8 positional str expressions")
+        values = [self.require(self.expr(arg, scope), Type.STR, arg) for arg in args]
+        self.needs_posixpath = True
+        joined = ", ".join(f"&({value})" for value in values)
+        return Value(Type.STR, f"py_posixpath::join(&[{joined}])")
+
     def urllib_quote(self, node: ast.Call, scope: Scope) -> Value:
         api = URLLIB_IMPORT + ".quote"
         args = self.restricted_arguments(node, ("string", "safe"), 2, ("string",), api)
@@ -2075,6 +2101,8 @@ class Compiler:
             return self.xml_fromstring(node)
         if binding == ("email", "format_datetime"):
             return self.email_format_datetime(node)
+        if binding and binding[0] == "posixpath" and binding[1] in ("join", "basename"):
+            return self.posixpath_call(node, scope, binding[1])
         if binding == ("urllib", "quote"):
             return self.urllib_quote(node, scope)
         if binding == ("time", "gmtime"):
@@ -2342,6 +2370,8 @@ class Compiler:
                 self.error(node, "module annotations with configparser require an unshadowed __annotations__")
             if any(mod == "pathlib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with pathlib require an unshadowed __annotations__")
+            if any(mod == "posixpath" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with posixpath require an unshadowed __annotations__")
             if any(mod == "shlex" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with shlex require an unshadowed __annotations__")
             if any(mod == "fnmatch" for mod, _ in self.imports.values()):
@@ -2602,6 +2632,7 @@ class Compiler:
                                          (self.needs_zoneinfo, "py_zoneinfo", "zoneinfo_utc.rs"),
                                          (self.needs_uuid, "py_uuid", "uuid_hex.rs"),
                                          (self.needs_ipaddress, "py_ipaddress", "ipaddress_v4.rs"),
+                                         (self.needs_posixpath, "py_posixpath", "posixpath.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),
