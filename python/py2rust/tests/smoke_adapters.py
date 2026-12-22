@@ -195,6 +195,7 @@ def main():
                 "posixpath": ([], ["join", "basename"]),
                 "ntpath": ([], ["splitdrive", "basename"]),
                 "graphlib": ([], ["TopologicalSorter"]),
+                "colorsys": ([], ["rgb_to_hsv"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -296,6 +297,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "colorsys":
+                    expected["required_use"] = 'rgb_to_hsv(three positional finite float expressions in [0,1]); immutable tuple of three floats, no int/bool coercion or other API'
                 if name == "graphlib":
                     expected["required_use"] = 'tuple(TopologicalSorter(literal str graph).static_order()); <=256 mapping pairs and nodes, <=4096 dependency occurrences, <=65536 UTF-8 bytes; ordered list/tuple predecessors; no other API'
                 if name == "ntpath":
@@ -427,6 +430,63 @@ def main():
             "from posixpath import join as print", "import posixpath as __annotations__",
         ):
             check(f"posixpath: reject import {statement}", rejection, statement + "\n", line=1)
+        color_src = "import colorsys as C\nfrom colorsys import rgb_to_hsv as rgb\n"
+        check("colorsys: tuples, aliases, comparison, getattr-free use, unpacking", positive, """
+            import colorsys as C
+            from colorsys import rgb_to_hsv as rgb
+            x = rgb(0.9, 0.3, 0.5)
+            i = -1
+            print(x, x[0], x[i], len(x), bool(x), str(x), f"{x}")
+            h,s,v = x
+            print(h,s,v)
+            [h,s,v] = C.rgb_to_hsv(0.0, 0.5, 1.0)
+            print(h,s,v)
+            print(x == rgb(0.9, 0.3, 0.5), x != rgb(1.0, 0.0, 0.0))
+            print(x > rgb(1.0,0.0,0.0), x <= x)
+            print(C.rgb_to_hsv(-0.0, 0.0, -0.0), rgb(0.0, -0.0, -0.0))
+            if False:
+                print(rgb(1.1, 0.0, 0.0))
+        """)
+        check("colorsys: dynamic floats and subnormals, strict bits", positive, """
+            from colorsys import rgb_to_hsv as rgb
+            def hue(r: float, g: float, b: float) -> float:
+                return rgb(r,g,b)[0]
+            print(hue(1.0, 0.0, 5e-324))
+            h,s,v = rgb(5e-324, 1e-323, 1.5e-323)
+            print(h,s,v)
+            h,s,v = rgb(-0.0, -0.0, 0.0)
+            print(h,s,v)
+            for i in range(10):
+                a = float(i) / 10.0
+                x,y,z = rgb(a, 0.2, 0.9)
+                print(x,y,z)
+        """, exact_floats=True)
+        for val in ("-0.1", "1.1", "1e308 * 1e308", "(1e308 * 1e308) - (1e308 * 1e308)"):
+            check(f"colorsys: explicit runtime subset guard {val}", runtime_reject,
+                  color_src + f"print(rgb({val}, 0.0, 0.0))\n", 3,
+                  b"colorsys.rgb_to_hsv requires finite float inputs in [0, 1]")
+        for idx in ("3", "-4", str(1<<63), str(-(1<<63)-1)):
+            token = ("cannot fit 'int' into an index-sized integer" if abs(int(idx)) > ((1<<63)-1)
+                     else "tuple index out of range")
+            check(f"colorsys: index {idx}", runtime_reject,
+                  color_src + f"print(rgb(1.0, 0.0, 0.0)[{idx}])\n", 3,
+                  ("IndexError: "+token).encode(), python_error=("IndexError: "+token).encode())
+        for expression in (
+            "rgb()", "rgb(0.0)", "rgb(0.0,0.0)", "rgb(0.0,0.0,0.0,0.0)",
+            "rgb(0,0.0,0.0)", "rgb(0.0,False,0.0)", "rgb('0.0',0.0,0.0)",
+            "rgb(r=0.0,g=0.0,b=0.0)", "rgb(*[0,0,0])", "rgb(**{})",
+            "C.hsv_to_rgb(0.0,0.0,0.0)", "rgb(0.0,0.0,0.0)[0:1]",
+            "rgb(0.0,0.0,0.0)[1.0]", "rgb(0.0,0.0,0.0).append(0.0)",
+        ):
+            check(f"colorsys: reject {expression}", rejection,
+                  color_src + f"print({expression})\n", line=3)
+        for source in (
+            "from colorsys import *", "from colorsys import hsv_to_rgb",
+            "from colorsys import rgb_to_hsv as print", "import colorsys as __annotations__",
+        ):
+            check(f"colorsys: reject import {source}", rejection, source+"\n", line=1)
+        check("colorsys: reject repeated unpack target", rejection,
+              color_src+"a,b,a=rgb(0.0,0.0,0.0)\n", line=3)
         graph_src = "import graphlib as G\nfrom graphlib import TopologicalSorter as T\n"
         check("graphlib: order, aliases, tuple consumption, Unicode", positive, r"""
             import graphlib as G

@@ -65,6 +65,7 @@ STRING_CONSTANTS = {
 class Type(Enum):
     INT = ("int", "i128")
     FLOAT = ("float", "f64")
+    HSV = ("colorsys tuple[float, float, float]", "py_colorsys::Hsv")
     COMPLEX = ("complex", "py_rt::Complex")
     BOOL = ("bool", "bool")
     STR = ("str", "String")
@@ -240,6 +241,7 @@ POSIXPATH_REQUIRED_USE = ("posixpath.join(1..8 positional str expressions or sol
                            "basename(one str expression, positional or p=); lexical POSIX only, no filesystem")
 NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=); "
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
+COLORSYS_REQUIRED_USE = "rgb_to_hsv(three positional finite float expressions in [0,1]); immutable tuple of three floats, no int/bool coercion or other API"
 GRAPHLIB_REQUIRED_USE = 'tuple(TopologicalSorter(literal str graph).static_order()); <=256 mapping pairs and nodes, <=4096 dependency occurrences, <=65536 UTF-8 bytes; ordered list/tuple predecessors; no other API'
 UUID_REQUIRED_USE = ("uuid.UUID(one ASCII string literal <=65536 bytes, positional or hex=).hex; "
                      "CPython 3.12.16 parsing; immediate access only; no generation")
@@ -301,6 +303,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "posixpath": ModuleAdapter({}, {"join": 1, "basename": 1}),
     "ntpath": ModuleAdapter({}, {"splitdrive": 1, "basename": 1}),
     "graphlib": ModuleAdapter({}, {"TopologicalSorter": 1}),
+    "colorsys": ModuleAdapter({}, {"rgb_to_hsv": 3}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -372,6 +375,7 @@ def capabilities() -> dict:
                 **({"required_use": PATHLIB_REQUIRED_USE} if name == "pathlib" else {}),
                 **({"required_use": POSIXPATH_REQUIRED_USE} if name == "posixpath" else {}),
                 **({"required_use": NTPATH_REQUIRED_USE} if name == "ntpath" else {}),
+                **({"required_use": COLORSYS_REQUIRED_USE} if name == "colorsys" else {}),
                 **({"required_use": GRAPHLIB_REQUIRED_USE} if name == "graphlib" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
@@ -442,7 +446,7 @@ class Scope:
             self.compiler.error(name, "cannot use a UTC timedelta as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.CONFIG:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
-        if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME):
+        if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
         if self.signature is None and name.id == "__annotations__" and kind == Type.BYTE_ARRAY:
             self.compiler.error(name, "cannot replace the module annotation mapping with an array")
@@ -499,6 +503,7 @@ class Compiler:
         self.needs_ntpath = False
         self.needs_ntpath_pair = False
         self.needs_graphlib = False
+        self.needs_colorsys = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -642,7 +647,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "graphlib", "html", "http", "ipaddress", "json", "numbers", "ntpath", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "graphlib", "html", "http", "ipaddress", "json", "numbers", "ntpath", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -927,12 +932,12 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
                 if isinstance(key, ast.Slice):
-                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time"}.get(obj.kind, "list")
+                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time", Type.HSV: "tuple"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
-                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.PATH_PARTS: Type.STR}.get(obj.kind, Type.INT)
+                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.PATH_PARTS: Type.STR, Type.HSV: Type.FLOAT}.get(obj.kind, Type.INT)
                 return Value(kind, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.DECIMAL_TUPLE:
                 # The record is heterogeneous. Choosing the field at translation
@@ -1021,7 +1026,7 @@ class Compiler:
             return f"({s}).len() != 0"
         if isinstance(value.kind, TomlTableType):
             return f"({s}).len() != 0"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
             return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
@@ -1051,7 +1056,7 @@ class Compiler:
             return f"({value.text}).text()"
         if value.kind == Type.ZONE_OFFSET:
             return f"({value.text}).to_string()"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
@@ -1481,6 +1486,10 @@ class Compiler:
         if module == "collections":
             self.error(node, "collections.Counter requires an immediate .most_common(n) in this subset")
         values = [self.expr(arg, scope) for arg in node.args]
+        if module == "colorsys":
+            args = [self.require(value, Type.FLOAT, arg) for value, arg in zip(values, node.args)]
+            self.needs_colorsys = True
+            return Value(Type.HSV, f"py_colorsys::checked_rgb_to_hsv({args[0]}, {args[1]}, {args[2]}, {self.location(node)})")
         if module == "calendar":
             args = [self.require(value, Type.INT, arg) for value, arg in zip(values, node.args)]
             self.needs_calendar = True
@@ -1502,7 +1511,7 @@ class Compiler:
         if name == "len":
             if isinstance(arg.kind, TomlTableType):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -2406,6 +2415,16 @@ class Compiler:
             tmp = self.ident("month_range")
             return [f"let {tmp} = {rhs};", f"{first.rust_name} = Some({tmp}.0);",
                     f"{second.rust_name} = Some({tmp}.1);"]
+        if (any(mod == "colorsys" for mod, _ in self.imports.values())
+                and len(node.targets) == 1 and isinstance(node.targets[0], (ast.Tuple, ast.List))
+                and len(node.targets[0].elts) == 3 and all(isinstance(e, ast.Name) for e in node.targets[0].elts)):
+            targets = node.targets[0].elts
+            if len({t.id for t in targets}) != 3:
+                self.error(node, "colorsys.rgb_to_hsv unpacking requires three distinct names")
+            rhs = self.require(self.expr(node.value, scope), Type.HSV, node.value)
+            variables = [scope.bind(target, Type.FLOAT) for target in targets]
+            tmp = self.ident("hsv")
+            return [f"let {tmp} = {rhs};", *[f"{v.rust_name} = Some({tmp}.{i});" for i, v in enumerate(variables)]]
         if not all(isinstance(target, ast.Name) for target in node.targets):
             self.error(node, "assignment targets must be simple variable names")
         value = self.expr(node.value, scope)
@@ -2440,6 +2459,8 @@ class Compiler:
                 self.error(node, "module annotations with configparser require an unshadowed __annotations__")
             if any(mod == "pathlib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with pathlib require an unshadowed __annotations__")
+            if any(mod == "colorsys" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with colorsys require an unshadowed __annotations__")
             if any(mod == "graphlib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with graphlib require an unshadowed __annotations__")
             if any(mod == "ntpath" for mod, _ in self.imports.values()):
@@ -2719,6 +2740,33 @@ class Compiler:
             if needed:
                 src = Path(__file__).with_name("native") / filename
                 bytes_runtime.extend([f"mod {module} {{", src.read_text(encoding="utf-8").rstrip(), "}"])
+        if self.needs_colorsys:
+            native = Path(__file__).with_name("native")
+            bytes_runtime += ["mod py_colorsys {", (native / "colorsys.rs").read_text(encoding="utf-8").rstrip(), r"""
+use super::py_rt::{fail, fstr, Pos};
+impl Hsv {
+    pub fn len(&self) -> i128 { 3 }
+    pub fn at(&self, n: i128, pos: Pos) -> f64 {
+        if isize::try_from(n).is_err() {
+            fail(pos, "IndexError: cannot fit 'int' into an index-sized integer");
+        }
+        match n {
+            0 | -3 => self.0,
+            1 | -2 => self.1,
+            2 | -1 => self.2,
+            _ => fail(pos, "IndexError: tuple index out of range"),
+        }
+    }
+}
+impl std::fmt::Display for Hsv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "({}, {}, {})", fstr(self.0), fstr(self.1), fstr(self.2))
+    }
+}
+pub fn checked_rgb_to_hsv(r: f64, g: f64, b: f64, pos: Pos) -> Hsv {
+    rgb_to_hsv(r, g, b).unwrap_or_else(|| fail(pos, "colorsys.rgb_to_hsv requires finite float inputs in [0, 1]"))
+}
+""".strip(), "}"]
         if self.needs_shlex:
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_shlex {", (native / "shlex.rs").read_text(encoding="utf-8").rstrip(),

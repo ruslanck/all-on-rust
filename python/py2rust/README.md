@@ -103,6 +103,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [posixpath](https://docs.python.org/3.12/library/os.path.html) | `join` (1–8 строк), `basename` (одна строка); лексические POSIX-правила, без файлов. |
 | [ntpath](https://docs.python.org/3.12/library/os.path.html) | `splitdrive` и `basename` одной строки; лексические Windows-правила, без файлов. |
 | [graphlib](https://docs.python.org/3.12/library/graphlib.html) | `tuple(TopologicalSorter(литеральный граф).static_order())`, порядок и CycleError; только строковые вершины. |
+| [colorsys](https://docs.python.org/3.12/library/colorsys.html) | `rgb_to_hsv` для трёх конечных float в [0,1]; неизменяемый кортеж из трёх float. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -799,6 +800,33 @@ print(order[0], order[-1], len(order), bool(order))
 Иные типы, вычисляемые графы, множества, итераторы, list-потребление,
 изменение состояния TopologicalSorter и прочие API graphlib не поддерживаются.
 
+### Перевод RGB в HSV
+
+~~~python
+from colorsys import rgb_to_hsv
+
+rgb = 0.9
+hsv = rgb_to_hsv(rgb, 0.3, 0.5)
+print(hsv, hsv[0], hsv[-1], len(hsv), bool(hsv))
+h, s, v = hsv
+print(h, s, v)
+~~~
+
+`rgb_to_hsv` принимает ровно три позиционных выражения типа float в диапазоне
+[0,1], включая отрицательный ноль и субнормальные значения. Аргументы
+вычисляются один раз по порядку, без преобразования int или bool. Значения за
+пределами диапазона, NaN и бесконечности сигнализируют при исполнении о выходе
+за поддерживаемое подмножество (CPython не устанавливает такой запрет).
+Сохраняются выбор первого при равенстве, порядок операций и знаки нуля
+CPython 3.12.16; нативные тесты сравнивают биты IEEE 754. Результат —
+неизменяемый кортеж из трёх float; вывод, len, bool, целочисленная индексация,
+сравнение с таким же кортежем и распаковка в три различных имени.
+Вывод float использует существующий форматтер: число округляется обратно к
+тому же binary64, но редкие десятичные записи на границе округления могут
+отличаться от CPython последними цифрами. Не поддерживаются срезы,
+итерация, другие форматы/типы/функции colorsys, ключевые аргументы и
+распаковка параметров.
+
 ## Проверка
 
 ~~~bash
@@ -831,6 +859,7 @@ python3 tests/pathlib_posix_conformance.py       # лексические POSIX-
 python3 tests/posixpath_conformance.py           # соединение и basename, Unicode, пустые строки и слеши; debug и -O
 python3 tests/ntpath_conformance.py             # Windows splitdrive, basename, UNC, Unicode; debug и -O
 python3 tests/graphlib_conformance.py           # граф, порядок, CycleError; debug и -O
+python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, границы; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O
