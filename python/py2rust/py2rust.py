@@ -246,6 +246,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+GLOB_REQUIRED_USE = "iglob(one positional literal '*') in direct simple for loop; one working directory, visible Unicode names, <=4096 names/1048576 UTF-8 bytes, unspecified order"
 SYS_REQUIRED_USE = ("argv: read-only list[str]; first runtime argument is the original script argv[0]; "
                     "1..4096 Unicode scalar arguments, total <=1048576 UTF-8 bytes")
 OS_REQUIRED_USE = ("getcwd(); getenv(positional str[, str or literal None]); "
@@ -315,6 +316,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "colorsys": ModuleAdapter({}, {"rgb_to_hsv": 3}),
     "io": ModuleAdapter({}, {"BytesIO": 0}),
     "os": ModuleAdapter({}, {"getcwd": 0, "getenv": 1}),
+    "glob": ModuleAdapter({}, {"iglob": 1}),
     "sys": ModuleAdapter({"argv": Value(Type.SYS_ARGV, "")}, {}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
@@ -389,6 +391,7 @@ def capabilities() -> dict:
                 **({"required_use": NTPATH_REQUIRED_USE} if name == "ntpath" else {}),
                 **({"required_use": IO_REQUIRED_USE} if name == "io" else {}),
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
+                **({"required_use": GLOB_REQUIRED_USE} if name == "glob" else {}),
                 **({"required_use": SYS_REQUIRED_USE} if name == "sys" else {}),
                 **({"required_use": COLORSYS_REQUIRED_USE} if name == "colorsys" else {}),
                 **({"required_use": GRAPHLIB_REQUIRED_USE} if name == "graphlib" else {}),
@@ -508,6 +511,7 @@ class Compiler:
         self.needs_array = False
         self.needs_io = False
         self.needs_os = False
+        self.needs_glob = False
         self.needs_sys = False
         self.needs_codecs = False
         self.needs_re = False
@@ -671,7 +675,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "graphlib", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "sys", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "sys", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2347,6 +2351,8 @@ class Compiler:
             return self.struct_call(binding[1], node, scope)
         if binding in BYTE_CODEC_CALLS:
             return self.byte_codec_call(node, scope)
+        if binding == ("glob", "iglob"):
+            self.error(node, "glob.iglob is supported only in a direct for loop header")
         if binding == ("csv", "reader"):
             self.error(node, "csv.reader is supported only in a direct for loop header")
         if binding == ("json", "dumps"):
@@ -2564,6 +2570,8 @@ class Compiler:
                 self.error(node, "module annotations with io require an unshadowed __annotations__")
             if any(mod == "os" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with os require an unshadowed __annotations__")
+            if any(mod == "glob" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with glob require an unshadowed __annotations__")
             if any(mod == "sys" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with sys require an unshadowed __annotations__")
             if any(mod == "array" for mod, _ in self.imports.values()):
@@ -2636,7 +2644,14 @@ class Compiler:
         call = node.iter
         binding = self.module_member(call.func) if isinstance(call, ast.Call) else None
         kind = Type.INT
-        if binding == ("csv", "reader"):
+        if binding == ("glob", "iglob"):
+            if (len(call.args) != 1 or call.keywords or not isinstance(call.args[0], ast.Constant)
+                    or type(call.args[0].value) is not str or call.args[0].value != "*"):
+                self.error(call, "glob.iglob requires exactly one positional literal '*'")
+            self.needs_glob = True
+            iterator = f"py_glob::iglob({self.location(call)})"
+            kind = Type.STR
+        elif binding == ("csv", "reader"):
             iterator = self.csv_iterator(call, scope)
             kind = Type.CSV_ROW
         elif (self.module_member(call) == ("sys", "argv") or (isinstance(call, ast.Name)
@@ -2812,6 +2827,7 @@ class Compiler:
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_os, "py_os", "os.rs"),
+                                         (self.needs_glob, "py_glob", "glob.rs"),
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),

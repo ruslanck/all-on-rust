@@ -201,6 +201,7 @@ def main():
                 "io": ([], ["BytesIO"]),
                 "os": ([], ["getcwd", "getenv"]),
                 "sys": (["argv"], []),
+                "glob": ([], ["iglob"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -302,6 +303,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "glob":
+                    expected["required_use"] = "iglob(one positional literal '*') in direct simple for loop; one working directory, visible Unicode names, <=4096 names/1048576 UTF-8 bytes, unspecified order"
                 if name == "sys":
                     expected["required_use"] = ("argv: read-only list[str]; first runtime argument is the original script argv[0]; "
                                                 "1..4096 Unicode scalar arguments, total <=1048576 UTF-8 bytes")
@@ -502,6 +505,74 @@ def main():
                 assert out.returncode == 0, desc(out)
                 assert (b"mod py_os {" in out.stdout) == used
         check("os: runtime included only on actual use", os_runtime_inclusion)
+        # Dedicated synthetic working directory; no actual cwd entries are read.
+        def glob_positive(source, names):
+            folder, path = case(source)
+            synthetic_env = {"PATH": "", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+            isolate = folder / "synthetic directory"
+            isolate.mkdir()
+            for name in names:
+                (isolate / name).touch()
+            (isolate / ".hidden").touch()
+            (isolate / "directory").mkdir()
+            (isolate / "directory" / "inside").touch()
+            (isolate / "dangling").symlink_to("absent")
+            oracle = run([sys.executable, "-X", "utf8", path], isolate, synthetic_env)
+            assert oracle.returncode == 0, desc(oracle)
+            rust, binary = folder / "test.rs", folder / "test"
+            translated = run([sys.executable, converter, path, "-o", rust], folder)
+            assert translated.returncode == 0, desc(translated)
+            built = run([rustc, "--edition=2021", "-O", rust, "-o", binary], folder)
+            assert built.returncode == 0, desc(built)
+            path.unlink()
+            elapsed["native"] += 1
+            actual = run([binary], isolate, synthetic_env)
+            assert actual.returncode == 0 and sorted(actual.stdout.splitlines()) == sorted(oracle.stdout.splitlines()), (desc(actual), desc(oracle))
+        if sys.platform.startswith("linux"):
+            check("glob: visible names only, directories and dangling symlinks", glob_positive, """
+                import glob as G
+                for a in G.iglob("*"):
+                    print(a)
+            """, ["x", "строка 😀", "a b", "a.b", "star*"])
+            check("glob: aliased functions, repeated loops and continue", glob_positive, """
+                from glob import iglob as scan
+                count = 0
+                for a in scan("*"):
+                    if a == "skip":
+                        continue
+                    count += 1
+                    print(a)
+                print(count)
+                for b in scan("*"):
+                    print(b)
+            """, ["skip", "z", "a"])
+        for statement in (
+            "G.iglob('*')", "print(I('*'))", "x=I('*')", "for x in I('a*'):\n    pass",
+            "for x in I('**'):\n    pass", "for x in I('./*'):\n    pass",
+            "for x in I('../*'):\n    pass", "for x in I(b'*'):\n    pass",
+            "for x in I():\n    pass", "for x in I('*', True):\n    pass",
+            "for x in I('*', recursive=True):\n    pass",
+            "for x in I('*', include_hidden=True):\n    pass",
+            "for x in I('*', root_dir='.'): \n    pass",
+            "for x in I('*', dir_fd=1):\n    pass",
+            "for x in I(pathname='*'):\n    pass",
+            "for x in I('*'+''):\n    pass", "for x in I(*['*']):\n    pass",
+            "for x in G.glob('*'):\n    pass", "from glob import glob", "from glob import *",
+            "from glob import iglob as print", "import glob as __annotations__",
+        ):
+            statement = statement.replace("\\n", "\n")
+            check("glob: atomic reject " + statement, rejection,
+                  "import glob as G\nfrom glob import iglob as I\n" + statement + "\n", line=3)
+        def glob_runtime_inclusion():
+            for source, used in (
+                    ("print(7)", False), ("import glob\nprint(7)", False),
+                    ("from glob import iglob as G\nprint(7)", False),
+                    ("from glob import iglob as G\nfor x in G('*'):\n    print(x)", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_glob {" in out.stdout) == used
+        check("glob: runtime included only on actual use", glob_runtime_inclusion)
         # Every argument and environment entry is explicitly synthetic.
         def sys_positive(source, words):
             folder, path = case(source)

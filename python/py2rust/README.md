@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [glob](https://docs.python.org/3.12/library/glob.html#glob.iglob) | Только перебор видимых имён текущего каталога через `for name in iglob('*')`. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -943,6 +944,35 @@ python3 demo.py "one two" ""
 `sys.orig_argv`, `sys.path`, stdin/stdout, exit и прочие API sys не поддерживаются.
 Аргументы — только строки; не интерпретируются как команды или файлы.
 
+## glob.iglob: имена записей текущего каталога
+
+~~~python
+from glob import iglob
+
+for name in iglob("*"):
+    print(name)
+~~~
+
+Поддерживается только один позиционный строковый литерал `"*"` непосредственно
+в заголовке обычного цикла for; также допустимы import glob, их псевдонимы.
+При исполнении цикл снимает список имён непосредственно текущего рабочего
+каталога, исключая имена, начинающиеся с точки. В список входят файлы, каталоги
+и символические ссылки (включая висячие); содержимое и метаданные записей
+не читаются, ссылки не разрешаются, подкаталоги не обходятся. Сортировка не
+производится, порядок зависит от файловой системы и не гарантируется.
+Открытие или перечисление каталога при ошибке ОС даёт пустой или частичный
+результат, как CPython. Ошибка чтения завершает снимок без повторных попыток.
+
+Разрешены только видимые имена из скалярных символов Unicode, не более 4096
+записей и 1048576 байт UTF-8 суммарно. При выходе за эти границы выполнение
+завершается с явной диагностикой без печати имён из диагностического сообщения.
+Скрытые имена исключаются до проверки Unicode. Перечисление происходит
+только при фактическом исполнении цикла, а не при трансляции или импорте.
+Проверено с CPython 3.12.16 на Linux x86_64 в UTF-8; Windows не проверялась.
+Выполняйте программу только в каталоге, имена записей которого разрешено читать.
+Пути, вычисляемый шаблон, любые другие маски, именованные аргументы,
+рекурсия, glob.glob, сохранение итератора и дополнительные glob API не поддержаны.
+
 ## Проверка
 
 ~~~bash
@@ -979,6 +1009,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/glob_conformance.py                # синтетические каталоги, границы и диагностика; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O
