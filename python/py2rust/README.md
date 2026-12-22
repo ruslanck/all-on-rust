@@ -95,6 +95,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [urllib](https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.quote) | Только `urllib.parse.quote` для текста UTF-8 и необязательного литерала `safe`, без сетевого ввода/вывода. |
 | [http](https://docs.python.org/3.12/library/http.html#http.HTTPStatus) | Только `HTTPStatus(целочисленный литерал).phrase`, 62 кода CPython 3.12.16; без HTTP-ввода/вывода. |
 | [calendar](https://docs.python.org/3.12/library/calendar.html) | `isleap(year)` и `monthrange(year, month)` для позиционных `int`; понедельник — 0. |
+| [time](https://docs.python.org/3.12/library/time.html#time.gmtime) | `gmtime(целочисленный литерал)` для UTC 0001–9999; фиксированное время, без системных часов. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -654,6 +655,21 @@ print(monthrange(0, 2)[1])                    # 29
 
 Пару можно распаковать в два разных имени, читать по целочисленному литералу (также `-1` и `-2`), напечатать, преобразовать в строку, проверить через `bool` и `len` или сравнить с другой такой парой. Полное отображение зафиксировано по CPython **3.12.16**: например, `(calendar.THURSDAY, 29)`. Отдельный день недели печатается как число, допускает `int`, `float`, `bool`, `str` и сравнение с `int` или другим таким днём. Для арифметики или хранения в списке сначала преобразуй день через `int`. Нет произвольных кортежей, динамических индексов, срезов, обхода пары, атрибутов перечисления, именованных аргументов или других API календаря.
 
+### Фиксированная метка времени в UTC
+
+~~~python
+from time import gmtime
+
+stamp = gmtime(-1)
+print(stamp.tm_year, stamp.tm_yday, stamp.tm_zone)  # 1969 365 GMT
+print(stamp[3], stamp[-1], len(stamp))            # 23 0 9
+print(stamp)
+~~~
+
+`time.gmtime` принимает ровно один позиционный целочисленный литерал (в том числе со знаком) от `-62135596800` до `253402300799` включительно: это UTC от 0001-01-01 00:00:00 до 9999-12-31 23:59:59. Литерал вне этого диапазона отклоняется при переводе, даже если его принимает системная версия CPython. Преобразование выполняет Rust без системных часов, `libc`, сетевого вызова или базы часовых поясов. Секунды считаются по POSIX, без високосных секунд.
+
+Результат даёт девять целых полей от `tm_year` до `tm_isdst`, `tm_zone` со значением `"GMT"` и `tm_gmtoff` со значением 0. Поддержаны целые индексы (в том числе отрицательные), `len`, `bool`, сравнения двух таких результатов, вывод и `str` в формате CPython 3.12.16 на Linux. Не поддержаны вызов без аргумента, дроби, `bool` в качестве метки времени, переменные или вычисления вместо литерала, распаковка, срезы, обход результата, другие зоны и другие функции модуля `time`.
+
 ## Проверка
 
 ~~~bash
@@ -678,6 +694,7 @@ python3 tests/urllib_quote_conformance.py        # ASCII, Unicode и safe; debug
 python3 tests/http_status_conformance.py         # 62 кода/фразы и неверные коды; debug и -O
 python3 tests/date_conformance.py                # границы дат, 400-летний цикл и ошибки; debug и -O
 python3 tests/calendar_conformance.py            # високосность, monthrange, 400-летние циклы и ошибки; debug и -O
+python3 tests/time_gmtime_conformance.py          # метки UTC, точный struct_time и границы; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

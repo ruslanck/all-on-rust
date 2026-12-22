@@ -73,6 +73,7 @@ class Type(Enum):
     BYTES = ("bytes", "py_bytes::Bytes")
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
+    STRUCT_TIME = ("time.struct_time", "py_time::StructTime")
     MONTH_RANGE = ("calendar monthrange tuple", "py_calendar::MonthRange")
     CALENDAR_DAY = ("calendar.Day", "i128")
     CONFIG = ("ConfigParser", "py_config::Parser")
@@ -225,6 +226,10 @@ DATE_REQUIRED_USE = ("datetime.date.fromisoformat(one positional literal ASCII Y
                      "immediate use only; no compact or week dates, clock or arithmetic")
 CALENDAR_REQUIRED_USE = ("calendar.isleap(one positional int); calendar.monthrange(two positional int values); "
                          "signed i128, Gregorian, CPython 3.12.16 tuple display and literal indexing")
+TIME_REQUIRED_USE = ("time.gmtime(one positional signed integer literal); UTC, POSIX seconds "
+                     "[-62135596800, 253402300799], CPython 3.12.16 Linux struct_time")
+TIME_FIELDS = ("tm_year", "tm_mon", "tm_mday", "tm_hour", "tm_min", "tm_sec",
+               "tm_wday", "tm_yday", "tm_isdst")
 DATE_ISO_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
@@ -273,6 +278,7 @@ MODULES: dict[str, ModuleAdapter] = {
     ),
     "pprint": ModuleAdapter({}, {"pformat": 1}),
     "re": ModuleAdapter({}, {"fullmatch": 2}),
+    "time": ModuleAdapter({}, {"gmtime": 1}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -337,6 +343,7 @@ def capabilities() -> dict:
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": CALENDAR_REQUIRED_USE} if name == "calendar" else {}),
+                **({"required_use": TIME_REQUIRED_USE} if name == "time" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -404,7 +411,7 @@ class Scope:
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.CONFIG:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
-        if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE):
+        if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
         if self.signature is None and name.id == "__annotations__" and kind == Type.BYTE_ARRAY:
             self.compiler.error(name, "cannot replace the module annotation mapping with an array")
@@ -452,6 +459,7 @@ class Compiler:
         self.needs_http = False
         self.needs_date = False
         self.needs_calendar = False
+        self.needs_time = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -595,7 +603,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata", "urllib", "xml"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "xml"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -832,6 +840,13 @@ class Compiler:
             if isinstance(obj.kind, RecordType) and node.attr in obj.kind.fields:
                 index = obj.kind.fields.index(node.attr)
                 return Value(Type.INT, f"({obj.text}).int_at({index})")
+            if obj.kind == Type.STRUCT_TIME:
+                if node.attr in TIME_FIELDS:
+                    return Value(Type.INT, f"({obj.text}).field({TIME_FIELDS.index(node.attr)})")
+                if node.attr == "tm_zone":
+                    return Value(Type.STR, f"({obj.text}).zone()")
+                if node.attr == "tm_gmtoff":
+                    return Value(Type.INT, f"({obj.text}).gmtoff()")
             if obj.kind == Type.DECIMAL_TUPLE and node.attr in DECIMAL_FIELDS:
                 return Value(DECIMAL_FIELDS[node.attr], f"({obj.text}).{node.attr}")
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
@@ -862,9 +877,9 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME):
                 if isinstance(key, ast.Slice):
-                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple"}.get(obj.kind, "list")
+                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.STRUCT_TIME: "struct_time"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
                 kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR}.get(obj.kind, Type.INT)
@@ -954,7 +969,7 @@ class Compiler:
             return f"({s}).len() != 0"
         if isinstance(value.kind, TomlTableType):
             return f"({s}).len() != 0"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
             return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
@@ -982,7 +997,7 @@ class Compiler:
             return f"py_rt::fstr({value.text})"
         if value.kind == Type.COMPLEX:
             return f"({value.text}).text()"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
@@ -1433,7 +1448,7 @@ class Compiler:
         if name == "len":
             if isinstance(arg.kind, TomlTableType):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.BYTE_ARRAY, Type.CONFIG):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -1917,6 +1932,22 @@ class Compiler:
         self.needs_urllib = True
         return Value(Type.STR, f"py_urllib::quote(&({source}), {rust_string(safe_text)})")
 
+    def time_gmtime(self, node: ast.Call) -> Value:
+        if len(node.args) != 1 or node.keywords:
+            self.error(node, "time.gmtime requires one positional signed integer literal")
+        arg = literal = node.args[0]
+        sign = 1
+        if isinstance(literal, ast.UnaryOp) and isinstance(literal.op, (ast.UAdd, ast.USub)):
+            sign = -1 if isinstance(literal.op, ast.USub) else 1
+            literal = literal.operand
+        if not (isinstance(literal, ast.Constant) and type(literal.value) is int):
+            self.error(arg, "time.gmtime requires one positional signed integer literal")
+        seconds = sign * literal.value
+        if not -62_135_596_800 <= seconds <= 253_402_300_799:
+            self.error(arg, "time.gmtime supports POSIX seconds from -62135596800 to 253402300799 (UTC years 0001-9999)")
+        self.needs_time = True
+        return Value(Type.STRUCT_TIME, f"py_time::gmtime({seconds}_i64)")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
@@ -1928,6 +1959,8 @@ class Compiler:
             return self.email_format_datetime(node)
         if binding == ("urllib", "quote"):
             return self.urllib_quote(node, scope)
+        if binding == ("time", "gmtime"):
+            return self.time_gmtime(node)
         if binding == ("http", "HTTPStatus"):
             self.error(node, "use http.HTTPStatus(integer literal).phrase immediately")
         if isinstance(node.func, ast.Attribute):
@@ -2430,6 +2463,7 @@ class Compiler:
                                          (self.needs_http, "py_http", "http_status.rs"),
                                          (self.needs_date, "py_date", "date.rs"),
                                          (self.needs_calendar, "py_calendar", "calendar.rs"),
+                                         (self.needs_time, "py_time", "time_gmtime.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),

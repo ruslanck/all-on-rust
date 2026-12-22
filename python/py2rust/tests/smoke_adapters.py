@@ -187,6 +187,7 @@ def main():
             manifest = {
                 "array": ([], ["array"]),
                 "calendar": ([], ["isleap", "monthrange"]),
+                "time": ([], ["gmtime"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -283,6 +284,11 @@ def main():
                 if name == "email":
                     expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
                                                 "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
+                if name == "time":
+                    expected["required_use"] = (
+                        "time.gmtime(one positional signed integer literal); UTC, POSIX seconds "
+                        "[-62135596800, 253402300799], CPython 3.12.16 Linux struct_time"
+                    )
                 if name == "calendar":
                     expected["required_use"] = (
                         "calendar.isleap(one positional int); calendar.monthrange(two positional int values); "
@@ -341,6 +347,61 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        time_src = "import time as T\n"
+        check("time: Gregorian boundaries, negative seconds and import aliases", positive, """
+            import time
+            import time as clock
+            from time import gmtime, gmtime as utc
+            print(time.gmtime(0), clock.gmtime(+1), gmtime(-1), utc(-0x10))
+            print(utc(-62135596800), utc(253402300799))
+            print(utc(-2203891201), utc(951782400), utc(4107542399), utc(2147483648))
+        """)
+        check("time: typed struct_time fields, display, indexing and tuple operations", positive, """
+            from time import gmtime as utc
+            p = utc(-1)
+            alias = p
+            i = -9
+            print(p, str(p), p.tm_year, p.tm_mon, p.tm_mday, p.tm_hour, p.tm_min, p.tm_sec)
+            print(p.tm_wday, p.tm_yday, p.tm_isdst, p.tm_zone, p.tm_gmtoff, p[i], p[-1], p[8])
+            print(len(p), bool(p), p == alias, p < utc(0), p != utc(100), utc(0).tm_mon + utc(0)[0])
+            print(f"{p}", p.tm_zone + "!", p.tm_yday == 365)
+        """)
+        check("time: receiver and subscript evaluate once in order", positive, """
+            import time
+            def offset() -> int:
+                print("index")
+                return -1
+            def index_error_guard() -> int:
+                print("wrong")
+                return 10
+            print(time.gmtime(1)[offset()])
+            print(False and time.gmtime(1)[index_error_guard()] == 0)
+        """)
+        for index in (-10, 9, -(1 << 127), (1 << 127) - 1):
+            error = (b"IndexError: tuple index out of range" if -10 <= index <= 9
+                     else b"IndexError: cannot fit 'int' into an index-sized integer")
+            check(f"time: runtime index {index}", runtime_reject,
+                  time_src + f"print(T.gmtime(0)[{index}])\n", 2, error, python_error=error)
+        for expression in (
+            "T.gmtime()", "T.gmtime(None)", "T.gmtime(1.0)", "T.gmtime(True)",
+            "T.gmtime(-True)", "T.gmtime('0')", "T.gmtime(0, 0)", "T.gmtime(secs=0)",
+            "T.gmtime(*(0,))", "T.gmtime(0, **{})", "T.gmtime(0 + 1)", "T.gmtime(--1)",
+            "T.gmtime(-62135596801)", "T.gmtime(253402300800)", "T.gmtime(2_000_000_000_000_000_000_000)",
+            "T.gmtime(0).count(0)", "T.gmtime(0).n_fields", "T.gmtime(0)[:]",
+            "T.gmtime(0)[False]", "T.gmtime", "T.struct_time((1970,1,1,0,0,0,3,1,0))",
+            "T.time()", "T.localtime(0)", "T.sleep(0)", "T.strftime('%Y')", "T.tzset()",
+        ):
+            check(f"time: reject {expression}", rejection, time_src + f"print({expression})\n")
+        for statement in (
+            "from time import *", "from time import time", "from time import gmtime as print",
+            "import time.nonexistent", "import time as __annotations__", "from time import gmtime as __builtins__",
+        ):
+            check(f"time: reject import {statement}", rejection, statement + "\n", line=1)
+        check("time: reject dynamic timestamp", rejection,
+              time_src + "secs = 0\nprint(T.gmtime(secs))\n", line=3)
+        check("time: reject unpacking struct_time", rejection, time_src + "a, b = T.gmtime(0)\n")
+        check("time: reject struct_time annotation mapping", rejection,
+              time_src + "__annotations__ = T.gmtime(0)\n")
         calendar_src = "import calendar as cal\n"
         check("calendar: proleptic extremes and imported aliases", positive, """
             import calendar
