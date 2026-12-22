@@ -74,6 +74,7 @@ class Type(Enum):
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
     STRUCT_TIME = ("time.struct_time", "py_time::StructTime")
+    ZONE_OFFSET = ("UTC timedelta", "py_zoneinfo::Offset")
     MONTH_RANGE = ("calendar monthrange tuple", "py_calendar::MonthRange")
     CALENDAR_DAY = ("calendar.Day", "i128")
     CONFIG = ("ConfigParser", "py_config::Parser")
@@ -228,6 +229,8 @@ CALENDAR_REQUIRED_USE = ("calendar.isleap(one positional int); calendar.monthran
                          "signed i128, Gregorian, CPython 3.12.16 tuple display and literal indexing")
 TIME_REQUIRED_USE = ("time.gmtime(one positional signed integer literal); UTC, POSIX seconds "
                      "[-62135596800, 253402300799], CPython 3.12.16 Linux struct_time")
+ZONEINFO_REQUIRED_USE = ("ZoneInfo('UTC').utcoffset(one positional None or inline datetime with signed i32 literals); "
+                         "zero timedelta; UTC only, no timezone database or clock")
 TIME_FIELDS = ("tm_year", "tm_mon", "tm_mday", "tm_hour", "tm_min", "tm_sec",
                "tm_wday", "tm_yday", "tm_isdst")
 DATE_ISO_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -279,6 +282,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pprint": ModuleAdapter({}, {"pformat": 1}),
     "re": ModuleAdapter({}, {"fullmatch": 2}),
     "time": ModuleAdapter({}, {"gmtime": 1}),
+    "zoneinfo": ModuleAdapter({}, {"ZoneInfo": 1}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -344,6 +348,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": CALENDAR_REQUIRED_USE} if name == "calendar" else {}),
                 **({"required_use": TIME_REQUIRED_USE} if name == "time" else {}),
+                **({"required_use": ZONEINFO_REQUIRED_USE} if name == "zoneinfo" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -409,6 +414,8 @@ class Scope:
         if (self.signature is None and name.id in {"__annotations__", "__builtins__"}
                 and isinstance(kind, TomlTableType)):
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.ZONE_OFFSET:
+            self.compiler.error(name, "cannot use a UTC timedelta as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.CONFIG:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME):
@@ -460,6 +467,7 @@ class Compiler:
         self.needs_date = False
         self.needs_calendar = False
         self.needs_time = False
+        self.needs_zoneinfo = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -603,7 +611,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "xml"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -840,6 +848,8 @@ class Compiler:
             if isinstance(obj.kind, RecordType) and node.attr in obj.kind.fields:
                 index = obj.kind.fields.index(node.attr)
                 return Value(Type.INT, f"({obj.text}).int_at({index})")
+            if obj.kind == Type.ZONE_OFFSET and node.attr in {"days", "seconds", "microseconds"}:
+                return Value(Type.INT, f"({obj.text}).{node.attr}()")
             if obj.kind == Type.STRUCT_TIME:
                 if node.attr in TIME_FIELDS:
                     return Value(Type.INT, f"({obj.text}).field({TIME_FIELDS.index(node.attr)})")
@@ -963,6 +973,8 @@ class Compiler:
             return f"({s}) != 0.0"
         if value.kind == Type.COMPLEX:
             return f"({s}).truth()"
+        if value.kind == Type.ZONE_OFFSET:
+            return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
         if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
@@ -997,6 +1009,8 @@ class Compiler:
             return f"py_rt::fstr({value.text})"
         if value.kind == Type.COMPLEX:
             return f"({value.text}).text()"
+        if value.kind == Type.ZONE_OFFSET:
+            return f"({value.text}).to_string()"
         if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
@@ -1948,6 +1962,37 @@ class Compiler:
         self.needs_time = True
         return Value(Type.STRUCT_TIME, f"py_time::gmtime({seconds}_i64)")
 
+    def zoneinfo_utcoffset(self, node: ast.Call, constructor: ast.Call) -> Value:
+        assert isinstance(node.func, ast.Attribute)
+        if node.func.attr != "utcoffset":
+            self.error(node, "zoneinfo.ZoneInfo exposes only immediate .utcoffset(...) for UTC")
+        if (len(constructor.args) != 1 or constructor.keywords
+                or not isinstance(constructor.args[0], ast.Constant)
+                or type(constructor.args[0].value) is not str or constructor.args[0].value != "UTC"):
+            self.error(constructor, "zoneinfo.ZoneInfo requires the single positional literal 'UTC'")
+        if len(node.args) != 1 or node.keywords:
+            self.error(node, "UTC utcoffset requires one positional None or inline datetime")
+        dt = node.args[0]
+        if isinstance(dt, ast.Constant) and dt.value is None:
+            parts = "None"
+        else:
+            if not (isinstance(dt, ast.Call) and self.module_member(dt.func) == ("datetime", "datetime")):
+                self.error(dt, "UTC utcoffset requires None or a direct inline datetime(...) constructor")
+            fields = EMAIL_DATETIME_FIELDS
+            values = self.restricted_arguments(dt, fields + ("tzinfo", "fold"), len(fields), fields[:3], "datetime")
+            tz = values.get("tzinfo")
+            if tz is not None and not (
+                    isinstance(tz, ast.Constant) and tz.value is None
+                    or self.module_member(tz) == ("datetime", "UTC")
+                    or isinstance(tz, ast.Attribute) and tz.attr == "utc"
+                    and self.module_member(tz.value) == ("datetime", "timezone")):
+                self.error(tz, "UTC utcoffset datetime tzinfo must be None, datetime.UTC or datetime.timezone.utc")
+            fields = fields + ("fold",)
+            parts = "Some([" + ", ".join(str(self.email_i32(values[field], field) if field in values else 0)
+                                         for field in fields) + "])"
+        self.needs_zoneinfo = True
+        return Value(Type.ZONE_OFFSET, f"py_zoneinfo::utcoffset({parts}, {self.location(dt)})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
@@ -1963,8 +2008,17 @@ class Compiler:
             return self.time_gmtime(node)
         if binding == ("http", "HTTPStatus"):
             self.error(node, "use http.HTTPStatus(integer literal).phrase immediately")
+        if binding == ("zoneinfo", "ZoneInfo"):
+            self.error(node, "use zoneinfo.ZoneInfo('UTC').utcoffset(...) immediately")
         if isinstance(node.func, ast.Attribute):
             receiver = node.func.value
+            if isinstance(receiver, ast.Call) and self.module_member(receiver.func) == ("zoneinfo", "ZoneInfo"):
+                return self.zoneinfo_utcoffset(node, receiver)
+            if node.func.attr == "total_seconds":
+                if node.args or node.keywords:
+                    self.error(node, "UTC timedelta total_seconds takes no arguments")
+                value = self.require(self.expr(receiver, scope), Type.ZONE_OFFSET, receiver)
+                return Value(Type.FLOAT, f"({value}).total_seconds()")
             if (isinstance(receiver, ast.Call) and isinstance(receiver.func, ast.Attribute)
                     and receiver.func.attr == "fromisoformat"
                     and self.module_member(receiver.func.value) == ("datetime", "date")):
@@ -2464,6 +2518,7 @@ class Compiler:
                                          (self.needs_date, "py_date", "date.rs"),
                                          (self.needs_calendar, "py_calendar", "calendar.rs"),
                                          (self.needs_time, "py_time", "time_gmtime.rs"),
+                                         (self.needs_zoneinfo, "py_zoneinfo", "zoneinfo_utc.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),

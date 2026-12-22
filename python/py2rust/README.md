@@ -96,6 +96,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [http](https://docs.python.org/3.12/library/http.html#http.HTTPStatus) | Только `HTTPStatus(целочисленный литерал).phrase`, 62 кода CPython 3.12.16; без HTTP-ввода/вывода. |
 | [calendar](https://docs.python.org/3.12/library/calendar.html) | `isleap(year)` и `monthrange(year, month)` для позиционных `int`; понедельник — 0. |
 | [time](https://docs.python.org/3.12/library/time.html#time.gmtime) | `gmtime(целочисленный литерал)` для UTC 0001–9999; фиксированное время, без системных часов. |
+| [zoneinfo](https://docs.python.org/3.12/library/zoneinfo.html) | `ZoneInfo("UTC").utcoffset(None или литеральный datetime(...))`; нулевое смещение UTC. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -670,6 +671,21 @@ print(stamp)
 
 Результат даёт девять целых полей от `tm_year` до `tm_isdst`, `tm_zone` со значением `"GMT"` и `tm_gmtoff` со значением 0. Поддержаны целые индексы (в том числе отрицательные), `len`, `bool`, сравнения двух таких результатов, вывод и `str` в формате CPython 3.12.16 на Linux. Не поддержаны вызов без аргумента, дроби, `bool` в качестве метки времени, переменные или вычисления вместо литерала, распаковка, срезы, обход результата, другие зоны и другие функции модуля `time`.
 
+### Нулевое смещение зоны UTC
+
+~~~python
+from zoneinfo import ZoneInfo
+from datetime import datetime, UTC
+
+offset = ZoneInfo("UTC").utcoffset(datetime(2024, 2, 29, 12, 0, tzinfo=UTC))
+print(offset, offset.total_seconds(), bool(offset))  # 0:00:00 0.0 False
+print(ZoneInfo("UTC").utcoffset(None).seconds)         # 0
+~~~
+
+Поддерживается именно непосредственный вызов `ZoneInfo("UTC").utcoffset(dt)` с одним позиционным литералом `None` или вложенным вызовом `datetime(...)`. Имя зоны — один позиционный строковый литерал `"UTC"`; другие зоны, вычисленные ключи, хранение объекта ZoneInfo и прочие методы не поддержаны. Поля datetime — литералы знаковых i32: год, месяц и день обязательны; час, минута, секунда и микросекунда необязательны, позиционно или по имени. `tzinfo` — только по имени: `None` (включая отсутствие), `datetime.UTC` или `datetime.timezone.utc` с импортированными именами/псевдонимами. `fold` может быть указан как именованный целочисленный литерал 0 или 1. Некорректные поля календаря или времени приводят к нативной ошибке `ValueError` как в CPython 3.12.16; неподдержанные формы отвергаются до генерации.
+
+Результат — неизменяемое нулевое смещение типа timedelta в данном подмножестве: вывод и `str`, f-строки без форматов, `bool`, сравнение с таким же типом, чтение `days`, `seconds`, `microseconds` и `total_seconds()` без аргументов. Динамические/отдельные datetime, прочие timedelta и их арифметика, полная база часовых поясов, системные часы и ввод-вывод отсутствуют. Все проверки календаря выполняются в Rust; исходный Python, tzdata или Python runtime при исполнении результата не нужны.
+
 ## Проверка
 
 ~~~bash
@@ -695,6 +711,7 @@ python3 tests/http_status_conformance.py         # 62 кода/фразы и н�
 python3 tests/date_conformance.py                # границы дат, 400-летний цикл и ошибки; debug и -O
 python3 tests/calendar_conformance.py            # високосность, monthrange, 400-летние циклы и ошибки; debug и -O
 python3 tests/time_gmtime_conformance.py          # метки UTC, точный struct_time и границы; debug и -O
+python3 tests/zoneinfo_utc_conformance.py         # нулевое смещение UTC и валидация datetime; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

@@ -188,6 +188,7 @@ def main():
                 "array": ([], ["array"]),
                 "calendar": ([], ["isleap", "monthrange"]),
                 "time": ([], ["gmtime"]),
+                "zoneinfo": ([], ["ZoneInfo"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -284,6 +285,11 @@ def main():
                 if name == "email":
                     expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
                                                 "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
+                if name == "zoneinfo":
+                    expected["required_use"] = (
+                        "ZoneInfo('UTC').utcoffset(one positional None or inline datetime with signed i32 literals); "
+                        "zero timedelta; UTC only, no timezone database or clock"
+                    )
                 if name == "time":
                     expected["required_use"] = (
                         "time.gmtime(one positional signed integer literal); UTC, POSIX seconds "
@@ -347,6 +353,69 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        zone_src = "import zoneinfo as Z\nfrom datetime import datetime as D, UTC, timezone\n"
+        check("zoneinfo: UTC, None, literal datetime and aliases", positive, """
+            import zoneinfo
+            import zoneinfo as Z
+            import datetime
+            from zoneinfo import ZoneInfo, ZoneInfo as UTCZone
+            from datetime import datetime as DT, UTC, timezone as TZ
+            print(ZoneInfo("UTC").utcoffset(None))
+            print(Z.ZoneInfo("UTC").utcoffset(DT(1,1,1)))
+            print(UTCZone("UTC").utcoffset(datetime.datetime(9999,12,31,23,59,59,999999,tzinfo=datetime.UTC,fold=1)))
+            print(zoneinfo.ZoneInfo("UTC").utcoffset(DT(year=2000,day=29,month=2,tzinfo=TZ.utc,fold=0)))
+            print(UTCZone("UTC").utcoffset(DT(2024,2,29,tzinfo=UTC)))
+            print(UTCZone("UTC").utcoffset(DT(1900,2,28,tzinfo=None)))
+        """)
+        check("zoneinfo: typed immutable UTC timedelta", positive, """
+            from zoneinfo import ZoneInfo as Z
+            from datetime import datetime
+            a = Z("UTC").utcoffset(None)
+            b = Z("UTC").utcoffset(datetime(2024,2,29))
+            alias = a
+            print(a, str(b), bool(a), not a, a == b, a != b, a < alias, a <= alias, a > b, a >= b)
+            print(a.days, a.seconds, a.microseconds, a.total_seconds(), b.total_seconds() + 1.0, f"{a}")
+            print(False and bool(Z("UTC").utcoffset(datetime(0,1,1))))
+        """)
+        for expression, error in (
+            ("D(0,1,1)", b"ValueError: year 0 is out of range"),
+            ("D(2024,13,1)", b"ValueError: month must be in 1..12"),
+            ("D(1900,2,29)", b"ValueError: day is out of range for month"),
+            ("D(2024,1,1,24)", b"ValueError: hour must be in 0..23"),
+            ("D(2024,1,1,0,60)", b"ValueError: minute must be in 0..59"),
+            ("D(2024,1,1,0,0,60)", b"ValueError: second must be in 0..59"),
+            ("D(2024,1,1,0,0,0,1000000)", b"ValueError: microsecond must be in 0..999999"),
+            ("D(2024,1,1,fold=2)", b"ValueError: fold must be either 0 or 1"),
+        ):
+            check(f"zoneinfo: runtime validation {expression}", runtime_reject,
+                  zone_src + f'print(Z.ZoneInfo("UTC").utcoffset({expression}))\n', 3, error, python_error=error)
+        for expression in (
+            "Z.ZoneInfo('UTC')", "Z.ZoneInfo()", "Z.ZoneInfo(key='UTC').utcoffset(None)",
+            "Z.ZoneInfo('GMT').utcoffset(None)", "Z.ZoneInfo('Europe/Paris').utcoffset(None)",
+            "Z.ZoneInfo('U'+'TC').utcoffset(None)", "Z.ZoneInfo('UTC').utcoffset()",
+            "Z.ZoneInfo('UTC').utcoffset(dt=None)", "Z.ZoneInfo('UTC').utcoffset(3)",
+            "Z.ZoneInfo('UTC').utcoffset(D(2024,2,True))",
+            "Z.ZoneInfo('UTC').utcoffset(D(1,1,1,fold=1+0))",
+            "Z.ZoneInfo('UTC').utcoffset(D(1,1,1,tzinfo=timezone))",
+            "Z.ZoneInfo('UTC').utcoffset(D(1,1,1,0,0,0,0,UTC))",
+            "Z.ZoneInfo('UTC').utcoffset(D(9999999999,1,1))",
+            "Z.ZoneInfo('UTC').utcoffset(D(1,1,1,day=1))",
+            "Z.ZoneInfo('UTC').utcoffset(D(1,1))",
+            "Z.ZoneInfo('UTC').utcoffset(D(1,1,1,foo=0))",
+            "Z.ZoneInfo('UTC').dst(None)", "Z.ZoneInfo('UTC').key",
+            "Z.ZoneInfo('UTC').utcoffset(None).total_seconds(0)",
+            "Z.ZoneInfo('UTC').utcoffset(None).foo",
+            "Z.ZoneInfo('UTC').utcoffset(None)[0]",
+            "Z.ZoneInfo('UTC').utcoffset(None) + 1",
+        ):
+            check(f"zoneinfo: reject {expression}", rejection, zone_src + f"print({expression})\n", line=3)
+        for statement in (
+            "from zoneinfo import *", "from zoneinfo import available_timezones",
+            "from zoneinfo import ZoneInfo as print", "import zoneinfo as __builtins__",
+        ):
+            check(f"zoneinfo: reject import {statement}", rejection, statement + "\n", line=1)
+        check("zoneinfo: reject replacement annotation mapping", rejection,
+              zone_src + "__annotations__=Z.ZoneInfo('UTC').utcoffset(None)\n", line=3)
         time_src = "import time as T\n"
         check("time: Gregorian boundaries, negative seconds and import aliases", positive, """
             import time
