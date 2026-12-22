@@ -191,6 +191,7 @@ def main():
                 "html": ([], ["escape"]),
                 "xml": ([], ["fromstring"]),
                 "email": ([], ["format_datetime"]),
+                "urllib": ([], ["quote"]),
                 "tomllib": ([], ["loads"]),
                 "configparser": ([], ["ConfigParser"]),
                 "shlex": ([], ["split"]),
@@ -276,6 +277,9 @@ def main():
                 if name == "email":
                     expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
                                                 "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
+                if name == "urllib":
+                    expected["required_use"] = ("urllib.parse.quote(one str expression, optional literal str safe default '/'; "
+                                                "UTF-8; no bytes, alternate encodings, decoding or I/O)")
                 if name == "html":
                     expected["required_use"] = "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"
                 if name == "configparser":
@@ -323,6 +327,71 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        quote_src = "from urllib.parse import quote as encode\n"
+        check("urllib: positional, keyword and default safe", positive, quote_src + r"""
+part = encode("чай / a+b%")
+print(part, len(part), part == "%D1%87%D0%B0%D0%B9%20/%20a%2Bb%25")
+print(encode("café/茶~", ""))
+print(encode(safe="😀é\ud800/% ", string="éa %/🧪"))
+print(encode("a%2Fb +", safe="%+"))
+""", to_stdout=True)
+        check("urllib: dotted import, aliases, string expression evaluates once", positive, r"""
+            import urllib.parse
+            import urllib.parse as u
+            from urllib import parse as p
+
+            def label() -> str:
+                print("once")
+                return "value / café"
+
+            print(urllib.parse.quote(label()))
+            print(u.quote("A/-._~ 0", "é"))
+            print(p.quote("\0\r\n\x7f", safe="\x7f"))
+            print(p.quote("\U0010ffff", safe="\U0010ffff"))
+        """)
+        check("urllib: composition with html and a function argument", positive, """
+            from urllib.parse import quote
+            from html import escape
+
+            def label(value: str) -> str:
+                return escape(quote(string=value, safe="+/"))
+
+            print(label("é/abc+ test 🚲"))
+        """)
+        for expression, message in (
+            ("encode()", "requires the 'string' argument"),
+            ("encode(b'abc')", None),
+            ("encode(True)", None),
+            ("encode(None)", None),
+            ("encode('a', b'/')", "safe must be a literal str"),
+            ("encode('a', safe=None)", "safe must be a literal str"),
+            ("encode('a', safe='/' + '-')", "safe must be a literal str"),
+            ("encode('a', safe=variable)", "safe must be a literal str"),
+            ("encode('a', '/', safe=':')", "unexpected or duplicate argument"),
+            ("encode('a', string='b')", "unexpected or duplicate argument"),
+            ("encode('a', encoding='utf-8')", "unexpected or duplicate argument"),
+            ("encode('a', errors='strict')", "unexpected or duplicate argument"),
+            ("encode('a', '/', 'UTF-8')", "unsupported positional arguments"),
+            ("encode(*values)", "unsupported positional arguments"),
+            ("encode(**values)", "unexpected or duplicate argument"),
+            (r"encode('\ud800')", "surrogates"),
+            ("first_class = encode", None),
+        ):
+            check(f"urllib: reject unsupported form {expression}", rejection,
+                  quote_src + expression + "\n", line=2, token=message)
+        for statement in (
+            "import urllib", "import urllib.request", "from urllib import request",
+            "from urllib.parse import unquote", "from urllib.parse import quote_plus",
+            "from urllib.parse import *", "from urllib.parse import quote as print",
+            "from urllib.parse import quote as __annotations__",
+        ):
+            check(f"urllib: reject unsupported import {statement}", rejection, statement + "\n", line=1)
+        check("urllib: method outside subset rejected", rejection, """
+            import urllib.parse
+            print(urllib.parse.unquote("a%20b"))
+        """, line=2, token="unquote")
+        check("urllib: argument naming does not accept invented keyword", rejection,
+              quote_src + "encode(s='abc')\n", line=2, token="unexpected or duplicate argument")
         date_src = "from datetime import datetime as Date, UTC\nfrom email.utils import format_datetime as fmt\n"
         check("email: exact UTC date string and optional GMT argument", positive, date_src + """
 date = fmt(Date(1, +1, 1, tzinfo=UTC))

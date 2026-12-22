@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch, shlex, configparser, tomllib, html, xml и email. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch, shlex, configparser, tomllib, html, xml, email и urllib. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -92,6 +92,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [html](https://docs.python.org/3.12/library/html.html#html.escape) | `escape(s, quote=True)` для строк; необязательный флаг как литерал `True` или `False`. |
 | [xml](https://docs.python.org/3.12/library/xml.etree.elementtree.html) | `ElementTree.fromstring` для небольшого литерала XML и `.findtext` по имени непосредственного ребёнка. |
 | [email](https://docs.python.org/3.12/library/email.utils.html#email.utils.format_datetime) | Только `email.utils.format_datetime` для прямо записанного конструктора из целочисленных литералов с явным UTC. |
+| [urllib](https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.quote) | Только `urllib.parse.quote` для текста UTF-8 и необязательного литерала `safe`, без сетевого ввода/вывода. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -592,6 +593,21 @@ print(format_datetime(datetime(2026, 12, 22, tzinfo=timezone.utc), usegmt=True))
 
 Имена дней и месяцев всегда английские. Без флага или при `usegmt=False` суффикс — `+0000`, при `usegmt=True` — `GMT`; флаг можно передать позиционно или по имени, только литералом. `dt` тоже можно передать по имени. Поддерживаются `import email.utils`, `import email.utils as u`, `from email import utils`, `from email.utils import format_datetime` и псевдонимы. Конструктор и маркеры можно импортировать напрямую или через модуль `datetime`. Отдельных значений `datetime`, наивных дат, других зон, `fold`, текущего времени, разбора дат или отправки почты нет. [Эталон: CPython 3.12.16](https://docs.python.org/3.12/library/email.utils.html#email.utils.format_datetime).
 
+### Процентное кодирование строки UTF-8
+
+~~~python
+from urllib.parse import quote
+
+print(quote("чай / какао"))
+# %D1%87%D0%B0%D0%B9%20/%20%D0%BA%D0%B0%D0%BA%D0%B0%D0%BE
+print(quote("a/b + café", safe=""))
+# a%2Fb%20%2B%20caf%C3%A9
+~~~
+
+`quote` принимает выражение типа `str` позиционно или как `string=`. Необязательный `safe` (позиционно или по имени) должен быть строковым литералом; по умолчанию остаётся `/`. Буквы ASCII, цифры и `-._~` остаются всегда. Учитываются только символы ASCII из `safe`; остальные байты UTF-8 записываются как `%XX` с заглавными шестнадцатеричными цифрами. Например, пробел кодируется как `%20`, если его не включили в `safe`.
+
+Поддерживаются `import urllib.parse`, `import urllib.parse as p`, `from urllib import parse` и `from urllib.parse import quote`, включая псевдонимы. Нет поддержки `bytes`, `encoding` и `errors`, динамического `safe`, других операций из `urllib.parse` или сетевых запросов. Изолированные суррогаты во входном тексте не представимы в Rust-строке и отклоняются при переводе. [Эталон: CPython 3.12.16](https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.quote).
+
 ### Границы и ошибки
 
 - Целые ограничены диапазоном −2¹²⁷ … 2¹²⁷ − 1. Слишком большая константа отклоняется при преобразовании. Переполнение при вычислении выдаёт ошибку из готовой программы, а не неверный результат. Для // и % знак учитывается по правилам Python.
@@ -619,6 +635,7 @@ python3 tests/tomllib_conformance.py             # литералы, скаля�
 python3 tests/html_conformance.py                # точное экранирование строк; debug и -O
 python3 tests/xml_conformance.py                 # простой XML, первый прямой ребёнок и границы; debug и -O
 python3 tests/email_datetime_conformance.py      # формат даты UTC, календарь и ошибки; debug и -O
+python3 tests/urllib_quote_conformance.py        # ASCII, Unicode и safe; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O
