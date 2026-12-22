@@ -201,6 +201,7 @@ def main():
                 "io": ([], ["BytesIO"]),
                 "os": ([], ["getcwd", "getenv"]),
                 "sys": (["argv"], []),
+                "shutil": ([], ["copyfile"]),
                 "tempfile": ([], ["TemporaryDirectory"]),
                 "glob": ([], ["iglob"]),
                 "codecs": ([], ["decode"]),
@@ -304,6 +305,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "shutil":
+                    expected["required_use"] = 'copyfile(two positional str expressions); Linux x86_64 private cwd (0700, current euid), regular source <=16777216 bytes, two basenames <=255 UTF-8 bytes, exclusive new 0600 destination, no symlinks or overwrite; requires procfs and umask permits owner-rw'
                 if name == "tempfile":
                     expected["required_use"] = "TemporaryDirectory() in direct single with/as simple name; Linux x86_64 explicit absolute canonical private TMPDIR (0700, current euid), umask permits owner-rwx; verified owned empty directory only, no recursive removal or concurrent external mutation"
                 if name == "glob":
@@ -508,6 +511,56 @@ def main():
                 assert out.returncode == 0, desc(out)
                 assert (b"mod py_os {" in out.stdout) == used
         check("os: runtime included only on actual use", os_runtime_inclusion)
+        def shutil_positive():
+            folder, path = case("""
+                import shutil as S
+                from shutil import copyfile as cp
+                def lhs() -> str:
+                    print("left")
+                    return "source.dat"
+                def rhs() -> str:
+                    print("right")
+                    return "копия🦀.dat"
+                print(cp(lhs(), rhs()))
+                print(S.copyfile("копия🦀.dat", "second.dat"))
+            """)
+            binary, rust = folder / "test", folder / "test.rs"
+            data = bytes(range(256)) * 257
+            reference, native = folder / "reference", folder / "native"
+            for d in (reference, native):
+                d.mkdir(mode=0o700)
+                (d / "source.dat").write_bytes(data)
+            expected = run([sys.executable,path], reference)
+            assert expected.returncode == 0, desc(expected)
+            translated = run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode == 0, desc(translated)
+            assert sorted(p.name for p in native.iterdir()) == ["source.dat"]
+            built = run([rustc,"--edition=2021","-O",rust,"-o",binary],folder)
+            assert built.returncode == 0, desc(built)
+            elapsed["native"] += 1
+            actual = run([binary],native)
+            assert actual.returncode == 0 and expected.stdout == actual.stdout, desc(actual)
+            for name in ("source.dat","копия🦀.dat","second.dat"):
+                assert (reference/name).read_bytes() == (native/name).read_bytes() == data
+            assert (native/"копия🦀.dat").stat().st_mode & 0o777 == 0o600
+        if sys.platform.startswith("linux") and os.uname().machine == "x86_64":
+            check("shutil: exclusive byte copy in private synthetic cwd", shutil_positive)
+        for statement in (
+            "cp()", "cp('a')", "cp('a','b','c')", "cp(1,'b')", "cp('a',b'b')",
+            "cp(src='a',dst='b')", "cp('a','b',follow_symlinks=False)",
+            "cp(*('a','b'))", "from shutil import copy", "from shutil import copyfile as print",
+            "S.copytree('a','b')", "f=cp",
+        ):
+            check("shutil: atomic reject " + statement, rejection,
+                  "import shutil as S\nfrom shutil import copyfile as cp\n" + statement + "\n", line=3)
+        def shutil_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import shutil\nprint(7)", False),
+                                 ("from shutil import copyfile as C\nprint(C('a','b'))", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_shutil {" in out.stdout) == used
+        check("shutil: runtime included only on actual use", shutil_runtime_inclusion)
         def tempfile_positive():
             folder, path = case("""
                 from tempfile import TemporaryDirectory as T

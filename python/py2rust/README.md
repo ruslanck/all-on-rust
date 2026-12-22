@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [shutil](https://docs.python.org/3.12/library/shutil.html#shutil.copyfile) | Только `copyfile(src, dst)`: простые имена, приватный cwd, новый файл до 16 МиБ, Linux x86_64. |
 | [tempfile](https://docs.python.org/3.12/library/tempfile.html#tempfile.TemporaryDirectory) | Только `with TemporaryDirectory() as name` в явно заданном приватном TMPDIR Linux x86_64. |
 | [glob](https://docs.python.org/3.12/library/glob.html#glob.iglob) | Только перебор видимых имён текущего каталога через `for name in iglob('*')`. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
@@ -1009,6 +1010,40 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## shutil.copyfile: новый локальный файл
+
+~~~python
+from shutil import copyfile
+print(copyfile("source.bin", "new-copy.bin"))
+~~~
+
+Только два позиционных выражения типа str; результат — исходная строка dst.
+Оба имени должны быть непустыми Unicode-скалярами, не более 255 байт UTF-8,
+без NUL, '/', '.' или '..' как имени. Рабочий каталог при запуске нативной
+программы — заранее выделенный владельцем приватный каталог с правами ровно
+0700 и текущим эффективным UID. Запускайте только в таком каталоге с явно
+разрешёнными для чтения и записи файлами. Источник — обычный файл без
+символических ссылок, максимум 16777216 байт включительно; его содержимое
+считывается в ограниченный буфер до создания назначения. Существующее
+назначение никогда не перезаписывается: то же имя или жёсткая ссылка на
+источник отклоняются с SameFileError, прочие существующие записи —
+FileExistsError. Символические ссылки, FIFO, устройства, каталоги как
+источник, вложенные пути, режимы follow_symlinks, именованные аргументы,
+другие API shutil и метаданные исходника (права, даты) не поддержаны.
+
+Linux x86_64: операции привязаны к дескриптору приватного рабочего каталога,
+источник проверяется без открытия для ввода-вывода и затем открывается через
+его дескриптор в /proc/self/fd (требуется обычный procfs). Новый файл
+создаётся исключительно O_EXCL с правами 0600, umask должен разрешать
+владельцу чтение и запись. Проверяются inode, устройство, права и размер.
+При ошибке после создания новый неполный файл может остаться; ничего не
+удаляется автоматически. Одновременное изменение каталога/файлов процессами
+того же владельца и аварийное завершение вне контракта; не используйте
+общие каталоги. Ошибки границ и запрещённых операций — явные диагностики
+подмножества, не точное воспроизведение всех исключений CPython. Импорт и
+трансляция не выполняют копирование. Побайтовая сверка с CPython 3.12.16,
+Linux x86_64; другие платформы не поддерживаются.
+
 ## Проверка
 
 ~~~bash
@@ -1045,6 +1080,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/shutil_conformance.py              # синтетические файлы, без перезаписи
 python3 tests/tempfile_conformance.py            # только синтетический TMPDIR, жизненный цикл и границы
 python3 tests/glob_conformance.py                # синтетические каталоги, границы и диагностика; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O

@@ -246,6 +246,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+SHUTIL_REQUIRED_USE = 'copyfile(two positional str expressions); Linux x86_64 private cwd (0700, current euid), regular source <=16777216 bytes, two basenames <=255 UTF-8 bytes, exclusive new 0600 destination, no symlinks or overwrite; requires procfs and umask permits owner-rw'
 TEMPFILE_REQUIRED_USE = "TemporaryDirectory() in direct single with/as simple name; Linux x86_64 explicit absolute canonical private TMPDIR (0700, current euid), umask permits owner-rwx; verified owned empty directory only, no recursive removal or concurrent external mutation"
 GLOB_REQUIRED_USE = "iglob(one positional literal '*') in direct simple for loop; one working directory, visible Unicode names, <=4096 names/1048576 UTF-8 bytes, unspecified order"
 SYS_REQUIRED_USE = ("argv: read-only list[str]; first runtime argument is the original script argv[0]; "
@@ -317,6 +318,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "colorsys": ModuleAdapter({}, {"rgb_to_hsv": 3}),
     "io": ModuleAdapter({}, {"BytesIO": 0}),
     "os": ModuleAdapter({}, {"getcwd": 0, "getenv": 1}),
+    "shutil": ModuleAdapter({}, {"copyfile": 2}),
     "tempfile": ModuleAdapter({}, {"TemporaryDirectory": 0}),
     "glob": ModuleAdapter({}, {"iglob": 1}),
     "sys": ModuleAdapter({"argv": Value(Type.SYS_ARGV, "")}, {}),
@@ -393,6 +395,7 @@ def capabilities() -> dict:
                 **({"required_use": NTPATH_REQUIRED_USE} if name == "ntpath" else {}),
                 **({"required_use": IO_REQUIRED_USE} if name == "io" else {}),
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
+                **({"required_use": SHUTIL_REQUIRED_USE} if name == "shutil" else {}),
                 **({"required_use": TEMPFILE_REQUIRED_USE} if name == "tempfile" else {}),
                 **({"required_use": GLOB_REQUIRED_USE} if name == "glob" else {}),
                 **({"required_use": SYS_REQUIRED_USE} if name == "sys" else {}),
@@ -514,6 +517,7 @@ class Compiler:
         self.needs_array = False
         self.needs_io = False
         self.needs_os = False
+        self.needs_shutil = False
         self.needs_tempfile = False
         self.needs_glob = False
         self.needs_sys = False
@@ -679,7 +683,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "sys", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "stringprep", "struct", "sys", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2324,6 +2328,13 @@ class Compiler:
             value = self.require(self.expr(source, scope), Type.BYTES, source)
             self.needs_codecs = self.needs_bytes = True
             return Value(Type.STR, f"py_codecs::decode({value}, {self.location(node)})")
+        if binding == ("shutil", "copyfile"):
+            if len(node.args) != 2 or node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
+                self.error(node, "shutil.copyfile requires two positional str expressions")
+            src = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+            dst = self.require(self.expr(node.args[1], scope), Type.STR, node.args[1])
+            self.needs_shutil = True
+            return Value(Type.STR, f"py_shutil::copyfile({src}, {dst}, {self.location(node)})")
         if binding == ("os", "getcwd"):
             if node.args or node.keywords:
                 self.error(node, "os.getcwd requires no arguments")
@@ -2859,6 +2870,7 @@ class Compiler:
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_os, "py_os", "os.rs"),
+                                         (self.needs_shutil, "py_shutil", "shutil.rs"),
                                          (self.needs_tempfile, "py_tempfile", "tempfile.rs"),
                                          (self.needs_glob, "py_glob", "glob.rs"),
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
