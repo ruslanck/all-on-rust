@@ -246,6 +246,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+GZIP_REQUIRED_USE = 'decompress(one positional bytes expression); single RFC1952 gzip member, stored/fixed/dynamic DEFLATE, strict CRC32/ISIZE and header CRC when present, compressed <=1048576 bytes, output <=4194304 bytes; no trailing bytes or other API'
 SHUTIL_REQUIRED_USE = 'copyfile(two positional str expressions); Linux x86_64 private cwd (0700, current euid), regular source <=16777216 bytes, two basenames <=255 UTF-8 bytes, exclusive new 0600 destination, no symlinks or overwrite; requires procfs and umask permits owner-rw'
 TEMPFILE_REQUIRED_USE = "TemporaryDirectory() in direct single with/as simple name; Linux x86_64 explicit absolute canonical private TMPDIR (0700, current euid), umask permits owner-rwx; verified owned empty directory only, no recursive removal or concurrent external mutation"
 GLOB_REQUIRED_USE = "iglob(one positional literal '*') in direct simple for loop; one working directory, visible Unicode names, <=4096 names/1048576 UTF-8 bytes, unspecified order"
@@ -318,6 +319,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "colorsys": ModuleAdapter({}, {"rgb_to_hsv": 3}),
     "io": ModuleAdapter({}, {"BytesIO": 0}),
     "os": ModuleAdapter({}, {"getcwd": 0, "getenv": 1}),
+    "gzip": ModuleAdapter({}, {"decompress": 1}),
     "shutil": ModuleAdapter({}, {"copyfile": 2}),
     "tempfile": ModuleAdapter({}, {"TemporaryDirectory": 0}),
     "glob": ModuleAdapter({}, {"iglob": 1}),
@@ -344,7 +346,7 @@ MODULES: dict[str, ModuleAdapter] = {
 
 # Only these bytes -> bytes operations share the chain lowering below.
 BYTE_CODEC_CALLS = frozenset({("base64", "b64encode"), ("base64", "b64decode"),
-                              ("binascii", "hexlify"), ("binascii", "unhexlify")})
+                              ("binascii", "hexlify"), ("binascii", "unhexlify"), ("gzip", "decompress")})
 
 
 def capabilities() -> dict:
@@ -395,6 +397,7 @@ def capabilities() -> dict:
                 **({"required_use": NTPATH_REQUIRED_USE} if name == "ntpath" else {}),
                 **({"required_use": IO_REQUIRED_USE} if name == "io" else {}),
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
+                **({"required_use": GZIP_REQUIRED_USE} if name == "gzip" else {}),
                 **({"required_use": SHUTIL_REQUIRED_USE} if name == "shutil" else {}),
                 **({"required_use": TEMPFILE_REQUIRED_USE} if name == "tempfile" else {}),
                 **({"required_use": GLOB_REQUIRED_USE} if name == "glob" else {}),
@@ -683,7 +686,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "stringprep", "struct", "sys", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "stringprep", "struct", "sys", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1708,7 +1711,7 @@ class Compiler:
         code = [f"let mut {temp} = {src};"]
         for module, name, pos in reversed(ops):
             self.used_byte_codecs.add(module)
-            where = f", {pos}" if name in {"b64decode", "unhexlify"} else ""
+            where = f", {pos}" if name in {"b64decode", "unhexlify", "decompress"} else ""
             code.append(f"{temp} = py_{module}::{name}({temp}{where});")
         return Value(Type.BYTES, "{ " + " ".join(code) + " " + temp + " }")
 
@@ -2894,6 +2897,7 @@ class Compiler:
                                          (self.needs_fnmatch, "py_fnmatch", "fnmatch.rs"),
                                          ("base64" in self.used_byte_codecs, "py_base64", "base64.rs"),
                                          ("binascii" in self.used_byte_codecs, "py_binascii", "binascii.rs"),
+                                         ("gzip" in self.used_byte_codecs, "py_gzip", "gzip.rs"),
                                          (self.needs_struct, "py_struct", "struct.rs")):
             if needed:
                 src = Path(__file__).with_name("native") / filename

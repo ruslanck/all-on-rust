@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [gzip](https://docs.python.org/3.12/library/gzip.html#gzip.decompress) | Только `decompress(bytes)`: один gzip-участок, чистый Rust, строгая проверка и ограниченный выход. |
 | [shutil](https://docs.python.org/3.12/library/shutil.html#shutil.copyfile) | Только `copyfile(src, dst)`: простые имена, приватный cwd, новый файл до 16 МиБ, Linux x86_64. |
 | [tempfile](https://docs.python.org/3.12/library/tempfile.html#tempfile.TemporaryDirectory) | Только `with TemporaryDirectory() as name` в явно заданном приватном TMPDIR Linux x86_64. |
 | [glob](https://docs.python.org/3.12/library/glob.html#glob.iglob) | Только перебор видимых имён текущего каталога через `for name in iglob('*')`. |
@@ -1010,6 +1011,33 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## gzip.decompress: один участок в памяти
+
+Поддержано `gzip.decompress(data)` (один позиционный аргумент типа bytes), включая
+`import gzip as G` и `from gzip import decompress as D`. Результат — неизменяемые
+bytes. Реализация на Rust без Python, зависимостей, FFI и файлов; используется
+RFC 1951 (DEFLATE) и RFC 1952 (gzip). Поддержаны несжатые блоки и блоки с
+фиксированными и динамическими деревьями Хаффмана, перекрывающиеся обратные ссылки.
+Сжатый ввод не больше 1048576 байт, распакованный выход не больше 4194304 байт;
+лимит проверяется до каждого расширения выходного буфера.
+
+Принимается ровно один gzip-участок с методом DEFLATE, в том числе пустой
+распакованный результат. Заголовок проверяется: зарезервированные флаги
+запрещены, FEXTRA пропускается по объявленной длине, FNAME и FCOMMENT должны
+завершаться NUL, FHCRC (если есть) сверяется с младшими 16 бит CRC32
+заголовка. Проверяются CRC32 данных и ISIZE, длина несжатых блоков,
+деревья Хаффмана, границы ссылок и окончание потока. Допускаются неиспользованные
+биты последнего байта DEFLATE, но не дополнительные байты после участка,
+включая нулевое дополнение или следующий gzip-участок.
+
+Это строгая ограниченная часть API, а не все допустимые для CPython случаи:
+пустой **вход**, конкатенация участков, хвостовые байты и повреждённые заголовки
+отклоняются; диагностические сообщения не воспроизводят все исключения CPython
+дословно. Другие операции gzip, открытие файлов, запись и именованные аргументы
+не поддержаны. Не происходит распаковки в момент трансляции; вызовы выполняются
+только в сгенерированной программе. Проверка с CPython 3.12.16, Rust 1.96 на Linux;
+Windows не проверялась.
+
 ## shutil.copyfile: новый локальный файл
 
 ~~~python
@@ -1080,6 +1108,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/gzip_conformance.py                # gzip в памяти: ограничения, CRC32, ISIZE, debug и -O
 python3 tests/shutil_conformance.py              # синтетические файлы, без перезаписи
 python3 tests/tempfile_conformance.py            # только синтетический TMPDIR, жизненный цикл и границы
 python3 tests/glob_conformance.py                # синтетические каталоги, границы и диагностика; debug и -O

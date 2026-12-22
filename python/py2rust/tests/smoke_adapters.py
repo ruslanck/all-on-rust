@@ -201,6 +201,7 @@ def main():
                 "io": ([], ["BytesIO"]),
                 "os": ([], ["getcwd", "getenv"]),
                 "sys": (["argv"], []),
+                "gzip": ([], ["decompress"]),
                 "shutil": ([], ["copyfile"]),
                 "tempfile": ([], ["TemporaryDirectory"]),
                 "glob": ([], ["iglob"]),
@@ -305,6 +306,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "gzip":
+                    expected["required_use"] = 'decompress(one positional bytes expression); single RFC1952 gzip member, stored/fixed/dynamic DEFLATE, strict CRC32/ISIZE and header CRC when present, compressed <=1048576 bytes, output <=4194304 bytes; no trailing bytes or other API'
                 if name == "shutil":
                     expected["required_use"] = 'copyfile(two positional str expressions); Linux x86_64 private cwd (0700, current euid), regular source <=16777216 bytes, two basenames <=255 UTF-8 bytes, exclusive new 0600 destination, no symlinks or overwrite; requires procfs and umask permits owner-rw'
                 if name == "tempfile":
@@ -511,6 +514,41 @@ def main():
                 assert out.returncode == 0, desc(out)
                 assert (b"mod py_os {" in out.stdout) == used
         check("os: runtime included only on actual use", os_runtime_inclusion)
+        import gzip
+        gz = gzip.compress(b"hello world" * 50 + bytes(range(256)), mtime=0)
+        empty_gz = gzip.compress(b"", mtime=0)
+        check("gzip: aliases, bytes expression and mixed codec chain", positive, f"""
+            import gzip as G
+            from gzip import decompress as D
+            from binascii import hexlify, unhexlify
+            def decode(wire: bytes) -> bytes:
+                return D(wire)
+            payload = {gz!r}
+            print(len(decode(payload)), decode(payload)[-1])
+            print(hexlify(G.decompress({empty_gz!r})))
+            print(decode(unhexlify(hexlify(payload))) == G.decompress(payload))
+            if False:
+                print(D(b"bad"))
+            """)
+        bad_gz = gz[:-8] + bytes([gz[-8] ^ 1]) + gz[-7:]
+        check("gzip: checked CRC failure", runtime_reject,
+              f"from gzip import decompress as D\nprint(D({bad_gz!r}))\n",
+              2, b"gzip CRC32 mismatch", python_error=b"BadGzipFile")
+        for statement in (
+            "D()", "D(b'a',b'b')", "D('text')", "D(1)", "D(data=b'a')",
+            "D(*(b'a',))", "G.compress(b'a')", "G.open('x')",
+            "from gzip import GzipFile", "from gzip import decompress as print", "f=D",
+        ):
+            check("gzip: atomic reject " + statement, rejection,
+                  "import gzip as G\nfrom gzip import decompress as D\n" + statement + "\n", line=3)
+        def gzip_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import gzip\nprint(7)", False),
+                                 ("from gzip import decompress as D\nprint(D(b'x'))", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_gzip {" in out.stdout) == used
+        check("gzip: runtime included only on actual use", gzip_runtime_inclusion)
         def shutil_positive():
             folder, path = case("""
                 import shutil as S
