@@ -188,6 +188,7 @@ def main():
                 "array": ([], ["array"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
+                "html": ([], ["escape"]),
                 "tomllib": ([], ["loads"]),
                 "configparser": ([], ["ConfigParser"]),
                 "shlex": ([], ["split"]),
@@ -266,6 +267,8 @@ def main():
                     )
                 if name == "tomllib":
                     expected["required_use"] = "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"
+                if name == "html":
+                    expected["required_use"] = "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"
                 if name == "configparser":
                     expected["required_use"] = "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"
                 if name == "shlex":
@@ -311,6 +314,42 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        he = "from html import escape as esc\n"
+        check("html: default and explicit quote modes with preescaped text", positive,
+              he + "s = " + repr("<студия> 'ёж' & \"лиса\" &amp; &#x27;\0\r\n🌱") + "\n"
+              + "print(esc(s), esc(s, True), esc(s, False), esc(s, quote=False))\n")
+        check("html: module alias, user-function composition and exact str result", positive, """
+            import html as h
+            def label(value: str) -> str:
+                return h.escape(value, quote=True)
+            label_text = label("альфа & <бета>")
+            print(len(label_text), bool(label_text), label_text == "альфа &amp; &lt;бета&gt;")
+            print(f"метка: {label_text}")
+            print(h.escape(""))
+        """, to_stdout=True)
+        check("html: expression with side effect evaluated exactly once", positive, """
+            import html
+            def title() -> str:
+                print("once")
+                return "чай & кофе"
+            print(html.escape(title()))
+        """)
+        for stmt in (
+            "esc()", "esc('s', True, False)", "esc('s', 1)", "esc('s', None)",
+            "esc('s', flag)", "esc('s', quote=not True)", "esc('s', quote='True')",
+            "esc('s', quote=False, quote=True)", "esc('s', True, quote=False)",
+            "esc(s='s')", "esc('s', unknown=False)", "esc(*('s',))",
+            "esc('s', **{'quote': False})", "esc(b's')", "esc(17)",
+            "esc(True)", "esc(None)", "esc([1])", "esc = 'shadow'",
+        ):
+            check(f"html: reject unsupported call/binding {stmt}", rejection, he + stmt, line=2)
+        check("html: reject import of unsupported unescape", rejection, "from html import unescape\n", line=1)
+        check("html: reject qualified unsupported unescape", rejection, "import html\nhtml.unescape('x')\n", line=2)
+        check("html: reject import shadowing builtin", rejection, "import html as print\n", line=1)
+        check("html: reject member alias shadowing __annotations__", rejection,
+              "from html import escape as __annotations__\n", line=1)
+        check("html: reject shadowed annotation mapping", rejection,
+              "import html\n__annotations__ = False\ns: str = html.escape('ok')\n", line=3)
         tl = "from tomllib import loads as parse\n"
         check("tomllib: look up typed root and table keys with alias", positive, tl + """
 x = parse('color="blue"\\n[room]\\nChecked=true\\nlevel=+1_000')

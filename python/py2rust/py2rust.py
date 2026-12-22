@@ -218,6 +218,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
     "functools": ModuleAdapter({}, {"reduce": 3}),
     "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
+    "html": ModuleAdapter({}, {"escape": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "json": ModuleAdapter({}, {"dumps": 1}),
     "math": ModuleAdapter(
@@ -294,6 +295,8 @@ def capabilities() -> dict:
                    if name == "struct" else {}),
                 **({"required_use": "decode(positional bytes, literal 'utf-8', literal 'strict'); no other encodings or error handlers"}
                    if name == "codecs" else {}),
+                **({"required_use": "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"}
+                   if name == "html" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -402,6 +405,7 @@ class Compiler:
         self.needs_array = False
         self.needs_codecs = False
         self.needs_re = False
+        self.needs_html = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -506,7 +510,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "difflib", "fnmatch", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "difflib", "fnmatch", "html", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1634,6 +1638,19 @@ class Compiler:
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("html", "escape"):
+            if not 1 <= len(node.args) <= 2 or any(isinstance(a, ast.Starred) for a in node.args):
+                self.error(node, "html.escape requires a positional str and optional literal bool quote")
+            if node.keywords and (len(node.args) != 1 or len(node.keywords) != 1 or node.keywords[0].arg != "quote"):
+                self.error(node, "html.escape accepts only the unique optional quote argument")
+            flag = (node.args[1] if len(node.args) == 2 else
+                    node.keywords[0].value if node.keywords else None)
+            if flag is not None and not (isinstance(flag, ast.Constant) and type(flag.value) is bool):
+                self.error(flag, "html.escape quote must be a literal bool")
+            quoted = "true" if flag is None or flag.value else "false"
+            source = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+            self.needs_html = True
+            return Value(Type.STR, f"py_html::escape(&({source}), {quoted})")
         if binding == ("tomllib", "loads"):
             return self.toml_loads(node)
         if binding == ("configparser", "ConfigParser"):
@@ -1834,6 +1851,8 @@ class Compiler:
                 self.error(node, "module annotations with struct require an unshadowed __annotations__")
             if any(mod == "tomllib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
+            if any(mod == "html" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with html require an unshadowed __annotations__")
             if any(mod == "configparser" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with configparser require an unshadowed __annotations__")
             if any(mod == "shlex" for mod, _ in self.imports.values()):
@@ -2085,6 +2104,7 @@ class Compiler:
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
+                                         (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),

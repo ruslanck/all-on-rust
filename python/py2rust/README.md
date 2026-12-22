@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch, shlex, configparser и tomllib. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch, shlex, configparser, tomllib и html. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -89,6 +89,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [shlex](https://docs.python.org/3.12/library/shlex.html#shlex.split) | Разбиение текста на слова с учётом кавычек и экранирования, без выполнения команд. |
 | [configparser](https://docs.python.org/3.12/library/configparser.html#configparser.ConfigParser) | Чтение простого INI из строкового литерала, секции с наследованием DEFAULT и поиск значений. |
 | [tomllib](https://docs.python.org/3.12/library/tomllib.html#tomllib.loads) | Чтение ограниченного TOML из строкового литерала, доступ к скалярным полям и таблицам по известным ключам. |
+| [html](https://docs.python.org/3.12/library/html.html#html.escape) | `escape(s, quote=True)` для строк; необязательный флаг как литерал `True` или `False`. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -541,6 +542,20 @@ print(settings["title"], room["capacity"], room["enabled"])  # Студия 12 T
 
 Таблицу можно присвоить переменной, проверить длину или пустоту и прочитать известный буквальный ключ, например `settings["room"]["enabled"]`. Переприсваивание возможно с той же схемой ключей и типов, при любом порядке полей. Неизвестный либо вычисляемый ключ и синтаксис за рамками подмножества отклоняются при переводе. Дубликат ключа или таблицы и попытка объявить таблицу под именем скалярного значения приводят к нативной ошибке с сообщением CPython 3.12.16 на исполненной ветке. Здесь нет `load`, `parse_float`, массивов, дат, чисел с плавающей точкой и иных систем счисления, вложенных/встроенных таблиц, ключей с точками или кавычками, многострочных строк, вывода, изменения, сравнения или обхода таблиц.
 
+### Экранировать текст
+
+~~~python
+from html import escape
+
+caption = '"Чай & кофе" <меню>'
+print(escape(caption))               # &quot;Чай &amp; кофе&quot; &lt;меню&gt;
+print(escape(caption, quote=False))  # "Чай &amp; кофе" &lt;меню&gt;
+~~~
+
+`escape` принимает один позиционный аргумент типа `str`. Флаг `quote` по умолчанию равен `True`; допускается позиционный или именованный литерал `True` или `False`. За один проход Rust заменяет `&`, `<` и `>`, а при `quote=True` также двойные кавычки на `&quot;` и одинарные на `&#x27;`. Остальной Unicode, пробелы и управляющие символы сохраняются. Существующее `&amp;` не распознаётся как сущность: результат для него `&amp;amp;`, как в CPython 3.12.16.
+
+Функция возвращает обычную строку. Нет вычисляемого флага, именованного `s`, произвольных объектов с `replace`, `unescape`, разбора HTML, очистки произвольной разметки или контекстных преобразований для URL/JavaScript.
+
 ### Границы и ошибки
 
 - Целые ограничены диапазоном −2¹²⁷ … 2¹²⁷ − 1. Слишком большая константа отклоняется при преобразовании. Переполнение при вычислении выдаёт ошибку из готовой программы, а не неверный результат. Для // и % знак учитывается по правилам Python.
@@ -565,6 +580,7 @@ python3 tests/array_conformance.py               # пары байтов, сни
 python3 tests/codecs_conformance.py              # все Unicode-скаляры и ошибки UTF-8, debug и -O
 python3 tests/re_conformance.py                  # совпадение целой строки, debug и -O
 python3 tests/tomllib_conformance.py             # литералы, скаляры, таблицы и конфликты; debug и -O
+python3 tests/html_conformance.py                # точное экранирование строк; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O
