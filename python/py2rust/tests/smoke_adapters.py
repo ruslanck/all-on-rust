@@ -189,6 +189,7 @@ def main():
                 "calendar": ([], ["isleap", "monthrange"]),
                 "time": ([], ["gmtime"]),
                 "zoneinfo": ([], ["ZoneInfo"]),
+                "uuid": ([], ["UUID"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -285,6 +286,11 @@ def main():
                 if name == "email":
                     expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
                                                 "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
+                if name == "uuid":
+                    expected["required_use"] = (
+                        "uuid.UUID(one ASCII string literal <=65536 bytes, positional or hex=).hex; "
+                        "CPython 3.12.16 parsing; immediate access only; no generation"
+                    )
                 if name == "zoneinfo":
                     expected["required_use"] = (
                         "ZoneInfo('UTC').utcoffset(one positional None or inline datetime with signed i32 literals); "
@@ -353,6 +359,55 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        uuid_src = "import uuid as U\nfrom uuid import UUID as V\n"
+        check("uuid: canonical hex, imports, aliases and ordinary string result", positive, """
+            import uuid, math
+            import uuid as U
+            from uuid import UUID, UUID as V
+            s = U.UUID(hex="urn:uuid:{00112233-4455-6677-8899-AABBCCDDEEFF}").hex
+            print(s, len(s), bool(s))
+            print(uuid.UUID("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF").hex)
+            print(UUID("00000000000000000000000000000000").hex)
+            print(V(hex="12345678-9ABC-DEF0-1234-56789ABCDEF0").hex)
+            print(s == V("00112233445566778899aabbccddeeff").hex)
+            print(f"{s}", math.sqrt(4.0))
+        """)
+        check("uuid: CPython ASCII base 16 punctuation and normalization", positive, """
+            from uuid import UUID
+            print(UUID("0x_12345678901234567890123456789").hex)
+            print(UUID("+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF").hex)
+            print(UUID(" 000000000000000000000000000000 ").hex)
+            print(UUID("a_b_c_d_e_f_0_1_2_3_4_5_6_7_8_90").hex)
+            print(UUID("{{}}urn:0000uuid:00000000-00000000-00000000-0000}{{").hex)
+        """)
+        for value in ("", "f"*31, "f"*33, "URN:"+"f"*32, "g"+"f"*31, "_"+"f"*31,
+                      "0x__"+"f"*28, "f"*31+"_", "\x1c"+"f"*31, "\x1d"+"f"*31,
+                      "\x1e"+"f"*31, "\x1f"+"f"*31, "'"+"f"*31, "'"*2+'"'+"f"*29):
+            # For the runtime smoke only, generate the expected error by
+            # executing the pinned CPython reference on our synthetic value.
+            import uuid as reference_uuid
+            try:
+                reference_uuid.UUID(value)
+            except ValueError as exc:
+                error = ("ValueError: " + str(exc)).encode()
+            else:
+                raise AssertionError(f"invalid smoke fixture {value!r} is valid")
+            check(f"uuid: runtime invalid {value!r}", runtime_reject,
+                  uuid_src + f"print(V({value!r}).hex)\n", 3, error, python_error=error)
+        for expression in (
+            "V()", "V('0'*32)", "V('0'*32).hex", "V(1).hex", "V(b'0000000000000000').hex",
+            "V(None).hex", "V('00000000000000000000000000000000', version=4).hex",
+            "V(int=1).hex", "V(bytes=b'0000000000000000').hex", "V(hex='0'*32).hex",
+            "V(hex='٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠').hex",
+            "V('00000000000000000000000000000000').version", "V('0').hex()",
+            "U.uuid4()", "U.NAMESPACE_DNS", "V(*['0']).hex", "V(**{'hex':'0'}).hex",
+            "V(hex='0', hex='1').hex", "V('0', hex='1').hex",
+        ):
+            check(f"uuid: reject {expression}", rejection,
+                  uuid_src + f"print({expression})\n", line=3)
+        for statement in ("from uuid import *", "from uuid import uuid4",
+                          "from uuid import UUID as print", "import uuid as __builtins__"):
+            check(f"uuid: reject import {statement}", rejection, statement + "\n", line=1)
         zone_src = "import zoneinfo as Z\nfrom datetime import datetime as D, UTC, timezone\n"
         check("zoneinfo: UTC, None, literal datetime and aliases", positive, """
             import zoneinfo

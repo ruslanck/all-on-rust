@@ -97,6 +97,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [calendar](https://docs.python.org/3.12/library/calendar.html) | `isleap(year)` и `monthrange(year, month)` для позиционных `int`; понедельник — 0. |
 | [time](https://docs.python.org/3.12/library/time.html#time.gmtime) | `gmtime(целочисленный литерал)` для UTC 0001–9999; фиксированное время, без системных часов. |
 | [zoneinfo](https://docs.python.org/3.12/library/zoneinfo.html) | `ZoneInfo("UTC").utcoffset(None или литеральный datetime(...))`; нулевое смещение UTC. |
+| [uuid](https://docs.python.org/3.12/library/uuid.html) | `UUID(ASCII-литерал).hex` с нормализацией в 32 строчных hex-цифры. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -686,6 +687,22 @@ print(ZoneInfo("UTC").utcoffset(None).seconds)         # 0
 
 Результат — неизменяемое нулевое смещение типа timedelta в данном подмножестве: вывод и `str`, f-строки без форматов, `bool`, сравнение с таким же типом, чтение `days`, `seconds`, `microseconds` и `total_seconds()` без аргументов. Динамические/отдельные datetime, прочие timedelta и их арифметика, полная база часовых поясов, системные часы и ввод-вывод отсутствуют. Все проверки календаря выполняются в Rust; исходный Python, tzdata или Python runtime при исполнении результата не нужны.
 
+### Разбор UUID в строку hex
+
+~~~python
+import uuid
+from uuid import UUID as U
+
+print(uuid.UUID("urn:uuid:{00112233-4455-6677-8899-AABBCCDDEEFF}").hex)
+# 00112233445566778899aabbccddeeff
+value = U(hex="FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF").hex
+print(value, len(value))  # ffffffffffffffffffffffffffffffff 32
+~~~
+
+Поддерживается только непосредственное свойство `.hex` от конструктора `UUID(...)`. Один ASCII-литерал длиной до 65 536 байт, позиционно или `hex=`; импорты и псевдонимы, как в примере. Результат — обычная строка из 32 строчных hex-цифр. Алгоритм Rust повторяет CPython 3.12.16: два последовательных регистрозависимых удаления всех вхождений `urn:` и `uuid:`, удаление скобок `{}` с обоих краёв, удаление дефисов, проверка длины 32 и разбор по правилам `int(str, 16)` для ASCII. В частности, принимаются допустимые для этого разбора пробелы, знак «+», префикс 0x/0X и подчёркивания, если длина после нормализации ровно 32. Некорректная длина или синтаксис приводят при выполнении Rust к точной диагностике `ValueError` CPython.
+
+Не поддерживаются не-ASCII строки, динамические аргументы, хранение объекта UUID, другие конструкторы и свойства, version, случайная генерация UUID, обращение к системе или сети. Трансляция неполных форм отклоняется явно. При выполнении результата Python не нужен.
+
 ## Проверка
 
 ~~~bash
@@ -712,6 +729,7 @@ python3 tests/date_conformance.py                # границы дат, 400-л
 python3 tests/calendar_conformance.py            # високосность, monthrange, 400-летние циклы и ошибки; debug и -O
 python3 tests/time_gmtime_conformance.py          # метки UTC, точный struct_time и границы; debug и -O
 python3 tests/zoneinfo_utc_conformance.py         # нулевое смещение UTC и валидация datetime; debug и -O
+python3 tests/uuid_hex_conformance.py            # разбор ASCII UUID, точный hex и диагностика; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O
