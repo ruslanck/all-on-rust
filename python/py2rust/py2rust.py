@@ -74,6 +74,8 @@ class Type(Enum):
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
     CONFIG = ("ConfigParser", "py_config::Parser")
+    XML_ELEMENT = ("XML Element", "py_xml::Element")
+    XML_TEXT = ("XML text or None", "Option<String>")
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -201,6 +203,13 @@ class ModuleAdapter:
     classinfo: tuple[str, ...] = ()
 
 
+XML_IMPORT = "xml.etree.ElementTree"
+XML_PACKAGE = ("xml", "<package>")
+XML_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,127}")
+XML_REQUIRED_USE = ("xml.etree.ElementTree.fromstring(one positional XML literal <=65536 UTF-8 bytes); "
+                    "Element.findtext(positional literal direct-child tag, optional literal str/None default); "
+                    "plain XML only, no references, namespaces, other markup or I/O")
+
 MODULES: dict[str, ModuleAdapter] = {
     "array": ModuleAdapter({}, {"array": 1}),
     "base64": ModuleAdapter({}, {"b64encode": 1, "b64decode": 1}),
@@ -219,6 +228,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "functools": ModuleAdapter({}, {"reduce": 3}),
     "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
     "html": ModuleAdapter({}, {"escape": 1}),
+    "xml": ModuleAdapter({}, {"fromstring": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "json": ModuleAdapter({}, {"dumps": 1}),
     "math": ModuleAdapter(
@@ -297,6 +307,7 @@ def capabilities() -> dict:
                    if name == "codecs" else {}),
                 **({"required_use": "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"}
                    if name == "html" else {}),
+                **({"required_use": XML_REQUIRED_USE} if name == "xml" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -406,6 +417,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_xml = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -490,27 +502,40 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name == XML_IMPORT:
+                    bindings.append((alias, ("xml", None) if alias.asname else XML_PACKAGE))
+                    continue
+                if alias.name == "xml":
+                    self.error(alias, f"import the supported {XML_IMPORT} module explicitly")
                 self.validate_module(alias, alias.name)
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            adapter = self.validate_module(node, module)
-            for alias in node.names:
-                if (alias.name not in adapter.constants and alias.name not in adapter.functions
-                        and alias.name not in adapter.class_bases and alias.name not in adapter.decorators
-                        and alias.name not in adapter.classinfo):
-                    self.error(alias, f"unsupported {module} member {alias.name!r}")
-                bindings.append((alias, (module, alias.name)))
+            if module == "xml.etree":
+                for alias in node.names:
+                    if alias.name != "ElementTree":
+                        self.error(alias, "xml.etree exposes only the ElementTree module in this subset")
+                    bindings.append((alias, ("xml", None)))
+            else:
+                if module == "xml":
+                    self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
+                adapter = self.validate_module(node, "xml" if module == XML_IMPORT else module)
+                for alias in node.names:
+                    if (alias.name not in adapter.constants and alias.name not in adapter.functions
+                            and alias.name not in adapter.class_bases and alias.name not in adapter.decorators
+                            and alias.name not in adapter.classinfo):
+                        self.error(alias, f"unsupported {module} member {alias.name!r}")
+                    bindings.append((alias, ("xml" if module == XML_IMPORT else module, alias.name)))
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = alias.asname or alias.name
+            name = "xml" if binding == XML_PACKAGE else alias.asname or alias.name
             if binding[0] == "typing" and (
                     name in vars(builtins) or (name.startswith("__") and name.endswith("__"))):
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "difflib", "fnmatch", "html", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "difflib", "fnmatch", "html", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata", "xml"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -668,12 +693,19 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None:
+            if binding is not None and binding[1] is not None and binding != XML_PACKAGE:
                 return binding[0], binding[1]
-        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-            binding = self.imports.get(node.value.id)
-            if binding is not None and binding[1] is None:
-                return binding[0], node.attr
+        elif isinstance(node, ast.Attribute):
+            receiver = node.value
+            if isinstance(receiver, ast.Name):
+                binding = self.imports.get(receiver.id)
+                if binding is not None and binding[1] is None:
+                    return binding[0], node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "ElementTree"
+                    and isinstance(receiver.value, ast.Attribute) and receiver.value.attr == "etree"
+                    and isinstance(receiver.value.value, ast.Name)
+                    and self.imports.get(receiver.value.value.id) == XML_PACKAGE):
+                return "xml", node.attr
         return None
 
     def expr(self, node: ast.expr, scope: Scope) -> Value:
@@ -791,7 +823,7 @@ class Compiler:
                 if value.kind != result.kind:
                     self.error(node, "and/or operands must all have the same type")
                 tmp = self.ident("bool")
-                condition = self.truth(Value(value.kind, tmp))
+                condition = self.truth(Value(value.kind, tmp), node)
                 if isinstance(node.op, ast.Or):
                     condition = f"!({condition})"
                 result = Value(
@@ -813,8 +845,12 @@ class Compiler:
         self.error(node, f"unsupported expression {type(node).__name__}")
         raise AssertionError("unreachable")
 
-    def truth(self, value: Value) -> str:
+    def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
+        if value.kind == Type.XML_ELEMENT:
+            self.error(node, "XML Element truth tests are unsupported; test a .findtext() result")
+        if value.kind == Type.XML_TEXT:
+            return f"({s}).is_some_and(|text| !text.is_empty())"
         if value.kind == Type.BOOL:
             return s
         if value.kind == Type.INT:
@@ -835,6 +871,10 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.XML_ELEMENT:
+            self.error(node, "an XML Element cannot be formatted; use .findtext()")
+        if value.kind == Type.XML_TEXT:
+            return f'({value.text}).unwrap_or_else(|| String::from("None"))'
         if isinstance(value.kind, TomlTableType):
             self.error(node, "a whole TOML table cannot be formatted in this subset; print its fields")
         if value.kind == Type.CONFIG:
@@ -879,7 +919,7 @@ class Compiler:
 
     def unary(self, op: ast.unaryop, value: Value, node: ast.AST) -> Value:
         if isinstance(op, ast.Not):
-            return Value(Type.BOOL, f"!({self.truth(value)})")
+            return Value(Type.BOOL, f"!({self.truth(value, node)})")
         if not isinstance(op, (ast.UAdd, ast.USub)):
             self.error(node, f"unsupported unary operator {type(op).__name__}")
         if value.kind == Type.COMPLEX:
@@ -942,6 +982,17 @@ class Compiler:
                 self.error(node, "these @dataclass records support equality but not ordering")
             # No short-cut based on class alone: both expressions must run.
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
+        if Type.XML_ELEMENT in (left.kind, right.kind):
+            self.error(node, "comparing XML Elements is unsupported")
+        if Type.XML_TEXT in (left.kind, right.kind):
+            if (not isinstance(op, (ast.Eq, ast.NotEq)) or
+                    any(v.kind not in (Type.XML_TEXT, Type.STR, Type.NONE) for v in (left, right))):
+                self.error(node, "XML text supports == and != with str, None or another XML text value")
+            def option(v: Value) -> str:
+                if v.kind == Type.NONE:
+                    return f"{{ let _ = {v.text}; None::<String> }}"
+                return f"Some({v.text})" if v.kind == Type.STR else v.text
+            return Value(Type.BOOL, f"({option(left)}) {token} ({option(right)})")
         if left.kind != right.kind:
             self.error(node, "comparison operands must have the same type")
         if isinstance(left.kind, TomlTableType):
@@ -971,6 +1022,12 @@ class Compiler:
                     test = self.re_test(result, scope)
                     return Value(Type.BOOL, test if isinstance(node.ops[0], ast.IsNot) else f"!({test})")
         values = [self.expr(item, scope) for item in [node.left, *node.comparators]]
+        if len(node.ops) == 1 and isinstance(node.ops[0], (ast.Is, ast.IsNot)):
+            a, b = node.left, node.comparators[0]
+            for value, other in ((values[0], b), (values[1], a)):
+                if value.kind == Type.XML_TEXT and isinstance(other, ast.Constant) and other.value is None:
+                    predicate = "is_some" if isinstance(node.ops[0], ast.IsNot) else "is_none"
+                    return Value(Type.BOOL, f"({value.text}).{predicate}()")
         names = [self.ident("cmp") for _ in values]
         result = "true"
         for i in reversed(range(len(node.ops))):
@@ -1054,7 +1111,7 @@ class Compiler:
         if member == "abs":
             return self.single_builtin("abs", node, first)
         if member == "truth":
-            return Value(Type.BOOL, self.truth(first))
+            return Value(Type.BOOL, self.truth(first, node))
         if member == "index":
             if first.kind == Type.BOOL:
                 return self.single_builtin("int", node, first)
@@ -1303,7 +1360,7 @@ class Compiler:
                 return Value(Type.FLOAT, f"if {arg.text} {{ 1.0_f64 }} else {{ 0.0_f64 }}")
             return Value(Type.FLOAT, self.to_float(arg, node.args[0]))
         if name == "bool":
-            return Value(Type.BOOL, self.truth(arg))
+            return Value(Type.BOOL, self.truth(arg, node))
         if name == "str":
             return Value(Type.STR, self.stringify(arg, node.args[0]))
         self.error(node, f"unsupported function {name!r}")
@@ -1442,7 +1499,7 @@ class Compiler:
     def condition(self, node: ast.AST, scope: Scope) -> str:
         if self.is_fullmatch(node):
             return self.re_test(node, scope)
-        return self.truth(self.expr(node, scope))
+        return self.truth(self.expr(node, scope), node)
 
     def re_test(self, node: ast.Call, scope: Scope) -> str:
         if len(node.args) != 2 or node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
@@ -1633,11 +1690,48 @@ class Compiler:
             self.error(node, f"unsupported INI line {line_num}; use unindented sections and key=value options")
         return rust_string(text)
 
+    def xml_fromstring(self, node: ast.Call) -> Value:
+        if len(node.args) != 1 or node.keywords:
+            self.error(node, "XML fromstring needs one positional XML str literal")
+        arg = node.args[0]
+        if not isinstance(arg, ast.Constant) or type(arg.value) is not str:
+            self.error(arg, "XML fromstring needs a literal str, not bytes or a computed value")
+        if len(arg.value) > 65_536:
+            self.error(arg, "XML literal exceeds 65536 UTF-8 bytes")
+        if any(0xD800 <= ord(c) <= 0xDFFF for c in arg.value):
+            self.error(arg, "XML literal cannot contain lone Unicode surrogates")
+        if len(arg.value.encode("utf-8")) > 65_536:
+            self.error(arg, "XML literal exceeds 65536 UTF-8 bytes")
+        self.needs_xml = True
+        return Value(Type.XML_ELEMENT, f"py_xml::fromstring({rust_string(arg.value)}, {self.location(node)})")
+
+    def xml_findtext(self, node: ast.Call, scope: Scope) -> Value:
+        if (not 1 <= len(node.args) <= 2 or any(isinstance(arg, ast.Starred) for arg in node.args)
+                or (node.keywords and (len(node.args) != 1 or len(node.keywords) != 1
+                                       or node.keywords[0].arg != "default"))):
+            self.error(node, "XML findtext needs a positional tag and optional literal default, no namespaces")
+        key = node.args[0]
+        if not isinstance(key, ast.Constant) or type(key.value) is not str or not XML_NAME.fullmatch(key.value):
+            self.error(key, "XML findtext requires a literal simple ASCII direct-child name (not a path)")
+        default = (node.args[1] if len(node.args) == 2 else node.keywords[0].value if node.keywords else None)
+        receiver = self.require(self.expr(node.func.value, scope), Type.XML_ELEMENT, node.func.value)
+        call = f"({receiver}).findtext({rust_string(key.value)})"
+        if default is None or (isinstance(default, ast.Constant) and default.value is None):
+            return Value(Type.XML_TEXT, call)
+        if not isinstance(default, ast.Constant) or type(default.value) is not str:
+            self.error(default, "XML findtext default must be literal str or None")
+        fallback = self.constant(default).text
+        return Value(Type.STR, f"({call}).unwrap_or_else(|| {fallback})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
             return self.print_call(node, scope)
         binding = self.module_member(node.func)
+        if binding == ("xml", "fromstring"):
+            return self.xml_fromstring(node)
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "findtext":
+            return self.xml_findtext(node, scope)
         if binding == ("html", "escape"):
             if not 1 <= len(node.args) <= 2 or any(isinstance(a, ast.Starred) for a in node.args):
                 self.error(node, "html.escape requires a positional str and optional literal bool quote")
@@ -1853,6 +1947,8 @@ class Compiler:
                 self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
             if any(mod == "html" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with html require an unshadowed __annotations__")
+            if any(mod == "xml" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with XML require an unshadowed __annotations__")
             if any(mod == "configparser" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with configparser require an unshadowed __annotations__")
             if any(mod == "shlex" for mod, _ in self.imports.values()):
@@ -2105,6 +2201,7 @@ class Compiler:
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
+                                         (self.needs_xml, "py_xml", "xml.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),

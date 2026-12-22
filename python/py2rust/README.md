@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch, shlex, configparser, tomllib и html. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch, shlex, configparser, tomllib, html и xml. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -90,6 +90,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [configparser](https://docs.python.org/3.12/library/configparser.html#configparser.ConfigParser) | Чтение простого INI из строкового литерала, секции с наследованием DEFAULT и поиск значений. |
 | [tomllib](https://docs.python.org/3.12/library/tomllib.html#tomllib.loads) | Чтение ограниченного TOML из строкового литерала, доступ к скалярным полям и таблицам по известным ключам. |
 | [html](https://docs.python.org/3.12/library/html.html#html.escape) | `escape(s, quote=True)` для строк; необязательный флаг как литерал `True` или `False`. |
+| [xml](https://docs.python.org/3.12/library/xml.etree.elementtree.html) | `ElementTree.fromstring` для небольшого литерала XML и `.findtext` по имени непосредственного ребёнка. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -556,6 +557,24 @@ print(escape(caption, quote=False))  # "Чай &amp; кофе" &lt;меню&gt;
 
 Функция возвращает обычную строку. Нет вычисляемого флага, именованного `s`, произвольных объектов с `replace`, `unescape`, разбора HTML, очистки произвольной разметки или контекстных преобразований для URL/JavaScript.
 
+### Получить текст простого XML-элемента
+
+~~~python
+from xml.etree import ElementTree as ET
+
+catalog = ET.fromstring('<catalog><title id="1">Чай</title><blank/></catalog>')
+print(catalog.findtext("title"))                    # Чай
+print(catalog.findtext("missing", default="—"))     # —
+print(catalog.findtext("blank") == "")               # True
+print(catalog.findtext("missing") is None)           # True
+~~~
+
+`fromstring` принимает один позиционный литерал `str` до 65 536 байт UTF-8. Данные не читаются из файлов и не запрашиваются через сеть: этот литерал разбирает встроенный Rust-парсер при запуске программы. Распознаются один корневой элемент, простые вложенные и самозакрывающиеся элементы, уникальные атрибуты в кавычках (они проверяются, но не доступны для чтения) и обычный текст XML 1.0. Имена состоят из ASCII-букв, цифр, `_` и `-`, начинаются с буквы или `_`, не длиннее 128 байт. Ограничения: 32 уровня вместе с корнем, 4 096 элементов всего и 32 атрибута на элемент.
+
+`findtext` ищет **первого непосредственного ребёнка** по позиционному имени-литералу. Возвращает его текст до первого вложенного элемента, сохраняет пробелы, нормализует CR и CRLF в LF. Найденный элемент без текста даёт пустую строку. Если ребёнка нет, результат — `None` или переданный позиционно либо как `default=` строковый литерал. Результат с `None` по умолчанию можно вывести, преобразовать через `str`, проверить на истинность, сравнить с `str`/ `None` или проверить через `is None`/ `is not None`. С явным строковым значением по умолчанию результат всегда `str`.
+
+Поддерживаются импорты `import xml.etree.ElementTree`, `import xml.etree.ElementTree as ET`, `from xml.etree import ElementTree` и `from xml.etree.ElementTree import fromstring`. Поддержка не распространяется на чтение атрибутов, обход целого дерева, XPath, пространства имён, DTD, XML-декларации, инструкции обработки, комментарии, CDATA и **любые ссылки на сущности или символы**, включая стандартные. Такие данные и некорректная структура дают нативную ошибку XML с байтовой позицией; её формулировка не обязана совпадать с ошибкой Python. Эталон поддержанных результатов: [ElementTree в CPython 3.12.16](https://docs.python.org/3.12/library/xml.etree.elementtree.html).
+
 ### Границы и ошибки
 
 - Целые ограничены диапазоном −2¹²⁷ … 2¹²⁷ − 1. Слишком большая константа отклоняется при преобразовании. Переполнение при вычислении выдаёт ошибку из готовой программы, а не неверный результат. Для // и % знак учитывается по правилам Python.
@@ -581,6 +600,7 @@ python3 tests/codecs_conformance.py              # все Unicode-скаляры
 python3 tests/re_conformance.py                  # совпадение целой строки, debug и -O
 python3 tests/tomllib_conformance.py             # литералы, скаляры, таблицы и конфликты; debug и -O
 python3 tests/html_conformance.py                # точное экранирование строк; debug и -O
+python3 tests/xml_conformance.py                 # простой XML, первый прямой ребёнок и границы; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

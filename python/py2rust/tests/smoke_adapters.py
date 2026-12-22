@@ -189,6 +189,7 @@ def main():
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
+                "xml": ([], ["fromstring"]),
                 "tomllib": ([], ["loads"]),
                 "configparser": ([], ["ConfigParser"]),
                 "shlex": ([], ["split"]),
@@ -267,6 +268,10 @@ def main():
                     )
                 if name == "tomllib":
                     expected["required_use"] = "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"
+                if name == "xml":
+                    expected["required_use"] = ("xml.etree.ElementTree.fromstring(one positional XML literal <=65536 UTF-8 bytes); "
+                                                "Element.findtext(positional literal direct-child tag, optional literal str/None default); "
+                                                "plain XML only, no references, namespaces, other markup or I/O")
                 if name == "html":
                     expected["required_use"] = "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"
                 if name == "configparser":
@@ -314,6 +319,58 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        xe = "from xml.etree.ElementTree import fromstring as parse\n"
+        check("xml: first direct child, aliases, mixed text, empty and missing", positive, xe + """
+root = parse('<root><name lang="ru">чай<i />tail</name><name>other</name><empty/></root>')
+alias = root
+value = alias.findtext("name")
+empty = alias.findtext("empty", default="-")
+missing = alias.findtext("nonexistent", None)
+print(value, value == "чай", empty == "", bool(empty), missing is None, None is not missing)
+print(str(missing), bool(missing), alias.findtext("i", default="-"))
+print(parse("<root><box><name>inside</name></box><name>direct</name></root>").findtext("name"))
+""")
+        check("xml: canonical alias and from package imports", positive, """
+            import xml.etree.ElementTree as ET
+            from xml.etree import ElementTree as etree
+            import xml.etree.ElementTree
+            print(ET.fromstring("<root/>").findtext("field", "extra") + "!")
+            print(etree.fromstring("<root/>").findtext("field") is None)
+            print(xml.etree.ElementTree.fromstring("<root><field>prefix</field></root>").findtext("field"))
+        """, to_stdout=True)
+        for document, reason in (
+            ("<root><leaf>hi</root>", "mismatched XML end tag"),
+            ("<root a='x' a='y'/>", "duplicate XML attribute"),
+            ("<root/><root/>", "unexpected data after the XML root"),
+            ("<root xmlns='plain'/>", "XML namespaces are unsupported"),
+            ("<root><!----></root>", "comments"),
+            ("<root>чай &amp; кофе</root>", "references are unsupported"),
+            ("<n>" * 33 + "</n>" * 33, "32 levels"),
+            ("<r>" + "<n/>" * 4096 + "</r>", "element limit of 4096"),
+            ("<r " + " ".join(f"a{i}='a'" for i in range(33)) + "/>", "attribute limit of 32"),
+        ):
+            check(f"xml: native rejection {reason}", runtime_reject, xe + f"parse({document!r})\n", 2, reason.encode())
+        for stmt in (
+            "parse()", "parse('<r/>', None)", "parse(b'<r/>')", "parse(text='<r/>')",
+            "parse('<r' + '/>')", "parse(*('<r/>',))", "parse('<r/>').findtext('a/b')",
+            "parse('<r/>').findtext('.//a')", "parse('<r/>').findtext('a', namespaces=None)",
+            "parse('<r/>').findtext('a', 1)", "parse('<r/>').findtext('a', None, None)",
+            "parse('<r/>').findtext('a', 'b', default='c')", "parse('<r/>').findtext(tag)",
+            "parse('<r/>').findtext('a', default=other)", "bool(parse('<r/>'))",
+            "parse('<r/>').text", "parse('<r/>').find('a')", "parse('<r/>').append(1)",
+            "parse('<r/>')[0]", "print(parse('<r/>'))", "parse = 'rebound'",
+            "xml = parse('<r/>')\nxml.findtext('a') + 'text'",
+        ):
+            check(f"xml: reject unsupported expression or binding {stmt}", rejection, xe + stmt,
+                  line=3 if stmt.startswith("xml =") else 2)
+        for statement in (
+            "import xml", "from xml import fromstring", "import xml.etree",
+            "from xml.etree.ElementTree import parse", "from xml.etree.ElementTree import *",
+            "from xml.etree import ElementTree as __annotations__",
+        ):
+            check(f"xml: reject unsupported import {statement}", rejection, statement + "\n", line=1)
+        check("xml: reject UTF-8 length overflow atomically", rejection,
+              xe + "parse(" + repr("<r>" + "茶" * 21844 + "</r>") + ")\n", token="65536", line=2)
         he = "from html import escape as esc\n"
         check("html: default and explicit quote modes with preescaped text", positive,
               he + "s = " + repr("<студия> 'ёж' & \"лиса\" &amp; &#x27;\0\r\n🌱") + "\n"
