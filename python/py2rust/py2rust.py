@@ -83,6 +83,7 @@ class Type(Enum):
     XML_ELEMENT = ("XML Element", "py_xml::Element")
     XML_TEXT = ("XML text or None", "Option<String>")
     ENV_TEXT = ("environment text or None", "Option<String>")
+    SYS_ARGV = ("sys.argv list[str]", "py_sys::Arguments")
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
@@ -245,6 +246,8 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+SYS_REQUIRED_USE = ("argv: read-only list[str]; first runtime argument is the original script argv[0]; "
+                    "1..4096 Unicode scalar arguments, total <=1048576 UTF-8 bytes")
 OS_REQUIRED_USE = ("getcwd(); getenv(positional str[, str or literal None]); "
                    "Unicode scalar values, explicit read-only process queries; no other API")
 COLORSYS_REQUIRED_USE = "rgb_to_hsv(three positional finite float expressions in [0,1]); immutable tuple of three floats, no int/bool coercion or other API"
@@ -312,6 +315,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "colorsys": ModuleAdapter({}, {"rgb_to_hsv": 3}),
     "io": ModuleAdapter({}, {"BytesIO": 0}),
     "os": ModuleAdapter({}, {"getcwd": 0, "getenv": 1}),
+    "sys": ModuleAdapter({"argv": Value(Type.SYS_ARGV, "")}, {}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -385,6 +389,7 @@ def capabilities() -> dict:
                 **({"required_use": NTPATH_REQUIRED_USE} if name == "ntpath" else {}),
                 **({"required_use": IO_REQUIRED_USE} if name == "io" else {}),
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
+                **({"required_use": SYS_REQUIRED_USE} if name == "sys" else {}),
                 **({"required_use": COLORSYS_REQUIRED_USE} if name == "colorsys" else {}),
                 **({"required_use": GRAPHLIB_REQUIRED_USE} if name == "graphlib" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
@@ -460,6 +465,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.IO_BUFFER:
             self.compiler.error(name, "cannot use BytesIO as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.SYS_ARGV:
+            self.compiler.error(name, "cannot use sys.argv as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.ENV_TEXT:
             self.compiler.error(name, "cannot use environment text as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.BYTE_ARRAY:
@@ -501,6 +508,7 @@ class Compiler:
         self.needs_array = False
         self.needs_io = False
         self.needs_os = False
+        self.needs_sys = False
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
@@ -663,7 +671,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "graphlib", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "graphlib", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "sys", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -888,6 +896,9 @@ class Compiler:
                 self.error(node, "datetime is supported only inside email.utils.format_datetime")
             adapter = MODULES[module]
             if member in adapter.constants:
+                if (module, member) == ("sys", "argv"):
+                    self.needs_sys = True
+                    return Value(Type.SYS_ARGV, f"py_sys::argv({self.location(node)})")
                 return adapter.constants[member]
             if member in adapter.functions:
                 self.error(node, f"{module}.{member} is only supported in a direct call")
@@ -948,12 +959,12 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
                 if isinstance(key, ast.Slice):
                     which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time", Type.HSV: "tuple"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
-                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.PATH_PARTS: Type.STR, Type.HSV: Type.FLOAT}.get(obj.kind, Type.INT)
+                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.SYS_ARGV: Type.STR, Type.PATH_PARTS: Type.STR, Type.HSV: Type.FLOAT}.get(obj.kind, Type.INT)
                 return Value(kind, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.DECIMAL_TUPLE:
                 # The record is heterogeneous. Choosing the field at translation
@@ -1040,7 +1051,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, TomlTableType):
             return f"({s}).len() != 0"
@@ -1062,7 +1073,7 @@ class Compiler:
             self.error(node, "a whole BytesIO buffer cannot be formatted in this subset")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
-        if value.kind in (Type.BYTES, Type.TOKENS, Type.PATH_PARTS):
+        if value.kind in (Type.BYTES, Type.TOKENS, Type.SYS_ARGV, Type.PATH_PARTS):
             return f"({value.text}).text()"
         if value.kind == Type.CSV_ROW:
             self.error(node, "a whole CSV row cannot be formatted in this subset; print its fields instead")
@@ -1197,6 +1208,8 @@ class Compiler:
             self.error(node, "whole-array comparisons are not supported; compare .tobytes() snapshots")
         if left.kind == Type.BYTES and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "bytes support only == and != in this subset")
+        if left.kind == Type.SYS_ARGV and not isinstance(op, (ast.Eq, ast.NotEq)):
+            self.error(node, "sys.argv supports only == and != in this subset")
         if left.kind == Type.TOKENS and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "token lists support only == and != in this subset")
         if left.kind == Type.CSV_ROW and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -1542,7 +1555,7 @@ class Compiler:
         if name == "len":
             if isinstance(arg.kind, TomlTableType):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -2551,6 +2564,8 @@ class Compiler:
                 self.error(node, "module annotations with io require an unshadowed __annotations__")
             if any(mod == "os" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with os require an unshadowed __annotations__")
+            if any(mod == "sys" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with sys require an unshadowed __annotations__")
             if any(mod == "array" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with array require an unshadowed __annotations__")
         kind = self.hint(node.annotation, node)
@@ -2624,6 +2639,10 @@ class Compiler:
         if binding == ("csv", "reader"):
             iterator = self.csv_iterator(call, scope)
             kind = Type.CSV_ROW
+        elif (self.module_member(call) == ("sys", "argv") or (isinstance(call, ast.Name)
+              and call.id in scope.variables and scope.variables[call.id].kind == Type.SYS_ARGV)):
+            iterator = f"({self.expr(call, scope).text}).cells()"
+            kind = Type.STR
         elif (binding == ("shlex", "split") or (isinstance(call, ast.Name) and call.id in scope.variables
               and scope.variables[call.id].kind == Type.TOKENS)):
             iterator = f"({self.expr(call, scope).text}).cells()"
@@ -2845,6 +2864,10 @@ pub fn checked_rgb_to_hsv(r: f64, g: f64, b: f64, pos: Pos) -> Hsv {
     rgb_to_hsv(r, g, b).unwrap_or_else(|| fail(pos, "colorsys.rgb_to_hsv requires finite float inputs in [0, 1]"))
 }
 """.strip(), "}"]
+        if self.needs_sys:
+            native = Path(__file__).with_name("native")
+            bytes_runtime += ["mod py_sys {", (native / "sys_argv.rs").read_text(encoding="utf-8").rstrip(),
+                              "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
         if self.needs_shlex:
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_shlex {", (native / "shlex.rs").read_text(encoding="utf-8").rstrip(),

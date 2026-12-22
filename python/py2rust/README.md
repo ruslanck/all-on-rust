@@ -106,6 +106,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [colorsys](https://docs.python.org/3.12/library/colorsys.html) | `rgb_to_hsv` для трёх конечных float в [0,1]; неизменяемый кортеж из трёх float. |
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
+| [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -901,6 +902,47 @@ CPython, остальные ошибки дают явную диагности�
 Именованные аргументы, os.environ, getcwdb/getenvb, chdir, putenv, system,
 остальные os API и внешние эффекты не поддерживаются.
 
+## sys.argv: аргументы запуска
+
+~~~python
+import sys
+from sys import argv as args
+
+print(sys.argv[0], len(args))
+for value in args:
+    print(value)
+~~~
+
+У нативного исполняемого файла своё имя; оно не является именем Python-скрипта.
+Поэтому при запуске переведённого бинарника **первым аргументом после имени
+бинарника передайте исходное имя скрипта**, в том же написании, что у CPython.
+Остальные аргументы передаются без изменения.
+
+~~~sh
+python3 py2rust.py demo.py -o demo.rs
+rustc --edition=2021 demo.rs -o demo
+python3 demo.py "one two" ""
+./demo demo.py "one two" ""
+~~~
+
+В обоих запусках `argv[0]` равно `demo.py`, далее `one two` и пустая строка.
+Путь транслятора, имя скрипта и аргументы при трансляции не считываются для argv.
+Снимок аргументов загружается на первом фактическом обращении к argv и далее
+не меняется; неиспользованный импорт не добавляет нативный модуль. Если argv
+так и не был прочитан, аргументы не проверяются.
+При чтении требуется непустое явно переданное argv[0]; поддерживается от 1 до
+4096 аргументов, включая argv[0], суммарно до 1048576 байт UTF-8. Все аргументы
+должны состоять из скалярных символов Unicode. Непредставимые значения и выход
+за границы дают явные ошибки подмножества; данные аргументов при этом не выводятся.
+Проверено с CPython 3.12.16 в UTF-8 на Linux x86_64; Windows не проверялась.
+
+Поддерживаются `import sys`, псевдонимы, `from sys import argv`, присваивание
+алиасов неизменяемого списка, печать/str, len, bool, целочисленная индексация
+(в том числе отрицательная), ==/!= между снимками argv и простые циклы for.
+Срезы, изменение списка или элементов, другие типы списков в сравнении,
+`sys.orig_argv`, `sys.path`, stdin/stdout, exit и прочие API sys не поддерживаются.
+Аргументы — только строки; не интерпретируются как команды или файлы.
+
 ## Проверка
 
 ~~~bash
@@ -936,6 +978,7 @@ python3 tests/graphlib_conformance.py           # граф, порядок, Cycl
 python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, границы; debug и -O
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
+python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

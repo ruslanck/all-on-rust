@@ -200,6 +200,7 @@ def main():
                 "colorsys": ([], ["rgb_to_hsv"]),
                 "io": ([], ["BytesIO"]),
                 "os": ([], ["getcwd", "getenv"]),
+                "sys": (["argv"], []),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -301,6 +302,9 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "sys":
+                    expected["required_use"] = ("argv: read-only list[str]; first runtime argument is the original script argv[0]; "
+                                                "1..4096 Unicode scalar arguments, total <=1048576 UTF-8 bytes")
                 if name == "os":
                     expected["required_use"] = ("getcwd(); getenv(positional str[, str or literal None]); "
                                                 "Unicode scalar values, explicit read-only process queries; no other API")
@@ -498,6 +502,69 @@ def main():
                 assert out.returncode == 0, desc(out)
                 assert (b"mod py_os {" in out.stdout) == used
         check("os: runtime included only on actual use", os_runtime_inclusion)
+        # Every argument and environment entry is explicitly synthetic.
+        def sys_positive(source, words):
+            folder, path = case(source)
+            synthetic_env = {"PATH": "", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+            oracle = run([sys.executable, "-X", "utf8", path.name, *words], folder, synthetic_env)
+            assert oracle.returncode == 0, desc(oracle)
+            rust, binary = folder / "test.rs", folder / "test"
+            translated = run([sys.executable, converter, path, "-o", rust], folder)
+            assert translated.returncode == 0, desc(translated)
+            built = run([rustc, "--edition=2021", "-O", rust, "-o", binary], folder)
+            assert built.returncode == 0, desc(built)
+            path.unlink()
+            elapsed["native"] += 1
+            actual = run([binary, path.name, *words], folder, synthetic_env)
+            assert actual.returncode == 0 and actual.stdout == oracle.stdout, (desc(actual), desc(oracle))
+        if sys.platform.startswith("linux"):
+            check("sys: explicit argv0, snapshot/alias, repr, Unicode/empty values, direct and indirect for", sys_positive, """
+                import sys as S
+                from sys import argv as A
+                items = other = S.argv
+                print(items, other, str(A), len(S.argv), bool(items), items == A, items != other)
+                print(items[0], A[-1], S.argv[len(items)-1])
+                print(f"{A}")
+                for a in S.argv:
+                    print(a)
+                for b in items:
+                    print(b)
+                for c in A:
+                    print(c)
+            """, ["a b", "", "строка 😀", "'quote", '"quote', "\\newline\n"])
+            check("sys: only argv0, length, dynamic index, function alias read, nested comparisons", sys_positive, """
+                from sys import argv as A
+                def x(i: int) -> str:
+                    return A[i]
+                a = A
+                print(len(a), a[-1], x(0), a == A == a)
+                if A:
+                    print("truthy")
+                for b in A:
+                    print(b)
+            """, [])
+        for statement in (
+            "S.argv()", "A()", "A[1:]", "S.argv[0:2]", "A[True]", "A[1.0]",
+            "S.argv[0]='x'", "S.argv=[]", "A=[]", "a=A\na.append('x')",
+            "A.append('x')", "A.pop()", "A.clear()", "A[0]+= 'x'", "del A[0]",
+            "A == []", "A < S.argv", "A is S.argv", "A + A", "len(S.path)",
+            "S.exit(0)", "from sys import path", "from sys import *",
+            "from sys import argv as print", "import sys as __annotations__",
+            "__annotations__=A", "__builtins__=A",
+        ):
+            check("sys: atomic reject " + statement, rejection,
+                  "import sys as S\nfrom sys import argv as A\n" + statement + "\n",
+                  line=4 if statement.startswith("a=A\n") else 3)
+        def sys_runtime_inclusion():
+            for source, used in (
+                    ("print(7)", False), ("import sys\nprint(7)", False),
+                    ("from sys import argv as A\nprint(7)", False),
+                    ("from sys import argv as A\nprint(A)", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_sys {" in out.stdout) == used
+        check("sys: runtime included only on actual use", sys_runtime_inclusion)
         io_src = "import io as I\nfrom io import BytesIO as B\n"
         check("io: alias cursor, independent buffers and immutable snapshots", positive, """
             import io as I
