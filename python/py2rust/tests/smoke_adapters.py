@@ -190,6 +190,7 @@ def main():
                 "time": ([], ["gmtime"]),
                 "zoneinfo": ([], ["ZoneInfo"]),
                 "uuid": ([], ["UUID"]),
+                "ipaddress": ([], ["IPv4Address"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -286,6 +287,11 @@ def main():
                 if name == "email":
                     expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
                                                 "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
+                if name == "ipaddress":
+                    expected["required_use"] = (
+                        "ipaddress.IPv4Address(one ASCII string literal <=65536 bytes, positional or address=).compressed; "
+                        "CPython 3.12.16 strict decimal octets; immediate access only; no network"
+                    )
                 if name == "uuid":
                     expected["required_use"] = (
                         "uuid.UUID(one ASCII string literal <=65536 bytes, positional or hex=).hex; "
@@ -359,6 +365,48 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        ipv4_src = "import ipaddress as IP\nfrom ipaddress import IPv4Address as I\n"
+        check("ipaddress: four strict decimal octets, imports, aliases and string result", positive, """
+            import ipaddress, math
+            import ipaddress as IP
+            from ipaddress import IPv4Address, IPv4Address as I
+            s = IPv4Address(address="192.0.2.1").compressed
+            print(s, len(s), bool(s))
+            print(ipaddress.IPv4Address("0.0.0.0").compressed)
+            print(IP.IPv4Address("255.255.255.255").compressed)
+            print(I(address="1.10.100.254").compressed)
+            print(s == I("192.0.2.1").compressed)
+            print(f"{s}", math.sqrt(4.0))
+        """)
+        for value in ("", "1.2.3.", "1.2..3", "1.2.3", "1.2.3.4.5", "1.2.3.4/32",
+                      "0.01.2.3", "0000.1.1.1", "256.0.0.0", "999.0.0.0",
+                      "01x.2.3.4", "0000x.1.2.3", "a.02.333.4", "1.2.3.+4",
+                      "1.2.3. 4", "1.2.3.4\t", "1.2.3.'", '1.2.3."',
+                      "1.2.3.'\"\\\x1c", "1000.0000.."):
+            import ipaddress as reference_ip
+            try:
+                reference_ip.IPv4Address(value)
+            except reference_ip.AddressValueError as exc:
+                error = ("ipaddress.AddressValueError: " + str(exc)).encode()
+            else:
+                raise AssertionError(f"invalid smoke fixture {value!r} is valid")
+            check(f"ipaddress: runtime invalid {value!r}", runtime_reject,
+                  ipv4_src + f"print(I({value!r}).compressed)\n", 3, error, python_error=error)
+        for expression in (
+            "I()", "I('1.2.3.4')", "I(1).compressed", "I(b'1234').compressed",
+            "I(None).compressed", "I('1.2.3.' + '4').compressed",
+            "I('１.2.3.4').compressed", "I('١.2.3.4').compressed",
+            "I('1.2.3.4').packed", "I('1.2.3.4').compressed()",
+            "IP.IPv6Address('::1').compressed", "IP.ip_address('1.2.3.4')",
+            "I(*['1.2.3.4']).compressed", "I(**{'address':'1.2.3.4'}).compressed",
+            "I(address='1.2.3.4', address='1.2.3.5').compressed",
+            "I('1.2.3.4', address='1.2.3.5').compressed",
+        ):
+            check(f"ipaddress: reject {expression}", rejection,
+                  ipv4_src + f"print({expression})\n", line=3)
+        for statement in ("from ipaddress import *", "from ipaddress import IPv6Address",
+                          "from ipaddress import IPv4Address as print", "import ipaddress as __builtins__"):
+            check(f"ipaddress: reject import {statement}", rejection, statement + "\n", line=1)
         uuid_src = "import uuid as U\nfrom uuid import UUID as V\n"
         check("uuid: canonical hex, imports, aliases and ordinary string result", positive, """
             import uuid, math

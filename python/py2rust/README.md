@@ -98,6 +98,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [time](https://docs.python.org/3.12/library/time.html#time.gmtime) | `gmtime(целочисленный литерал)` для UTC 0001–9999; фиксированное время, без системных часов. |
 | [zoneinfo](https://docs.python.org/3.12/library/zoneinfo.html) | `ZoneInfo("UTC").utcoffset(None или литеральный datetime(...))`; нулевое смещение UTC. |
 | [uuid](https://docs.python.org/3.12/library/uuid.html) | `UUID(ASCII-литерал).hex` с нормализацией в 32 строчных hex-цифры. |
+| [ipaddress](https://docs.python.org/3.12/library/ipaddress.html) | `IPv4Address(ASCII-литерал).compressed`, строгая проверка четырёх десятичных октетов. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -703,6 +704,21 @@ print(value, len(value))  # ffffffffffffffffffffffffffffffff 32
 
 Не поддерживаются не-ASCII строки, динамические аргументы, хранение объекта UUID, другие конструкторы и свойства, version, случайная генерация UUID, обращение к системе или сети. Трансляция неполных форм отклоняется явно. При выполнении результата Python не нужен.
 
+### Разбор IPv4 в строку
+
+~~~python
+import ipaddress
+from ipaddress import IPv4Address as V4
+
+print(ipaddress.IPv4Address("192.0.2.1").compressed)
+address = V4(address="255.255.255.255").compressed
+print(address, len(address))  # 255.255.255.255 15
+~~~
+
+Поддерживается только непосредственное свойство `.compressed` от `IPv4Address(...)` с одним ASCII-литералом длиной до 65 536 байт, позиционно или `address=`. Результат — обычная строка из четырёх десятичных октетов в диапазоне от 0 до 255. Нативный разбор Rust воспроизводит CPython 3.12.16: сначала проверяет отсутствие символа «/», пустой адрес и количество октетов, затем слева направо — пустой октет, недопустимые символы, длину, ведущие нули и диапазон. При неверном входе выполняется точная диагностика `ipaddress.AddressValueError`, включая ASCII-экранирование.
+
+Динамические и не-ASCII строки, объект IPv4Address, целочисленный или байтовый конструктор, другие свойства и методы, IPv6, сети, маршруты и любые сетевые операции не поддерживаются. Такие формы отклоняются при трансляции. Python при запуске результата не нужен.
+
 ## Проверка
 
 ~~~bash
@@ -730,6 +746,7 @@ python3 tests/calendar_conformance.py            # високосность, mon
 python3 tests/time_gmtime_conformance.py          # метки UTC, точный struct_time и границы; debug и -O
 python3 tests/zoneinfo_utc_conformance.py         # нулевое смещение UTC и валидация datetime; debug и -O
 python3 tests/uuid_hex_conformance.py            # разбор ASCII UUID, точный hex и диагностика; debug и -O
+python3 tests/ipaddress_v4_conformance.py        # ASCII IPv4, точная строка и диагностика; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

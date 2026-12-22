@@ -231,6 +231,8 @@ TIME_REQUIRED_USE = ("time.gmtime(one positional signed integer literal); UTC, P
                      "[-62135596800, 253402300799], CPython 3.12.16 Linux struct_time")
 ZONEINFO_REQUIRED_USE = ("ZoneInfo('UTC').utcoffset(one positional None or inline datetime with signed i32 literals); "
                          "zero timedelta; UTC only, no timezone database or clock")
+IPADDRESS_REQUIRED_USE = ("ipaddress.IPv4Address(one ASCII string literal <=65536 bytes, positional or address=).compressed; "
+                          "CPython 3.12.16 strict decimal octets; immediate access only; no network")
 UUID_REQUIRED_USE = ("uuid.UUID(one ASCII string literal <=65536 bytes, positional or hex=).hex; "
                      "CPython 3.12.16 parsing; immediate access only; no generation")
 TIME_FIELDS = ("tm_year", "tm_mon", "tm_mday", "tm_hour", "tm_min", "tm_sec",
@@ -286,6 +288,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "time": ModuleAdapter({}, {"gmtime": 1}),
     "zoneinfo": ModuleAdapter({}, {"ZoneInfo": 1}),
     "uuid": ModuleAdapter({}, {"UUID": 1}),
+    "ipaddress": ModuleAdapter({}, {"IPv4Address": 1}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -353,6 +356,7 @@ def capabilities() -> dict:
                 **({"required_use": TIME_REQUIRED_USE} if name == "time" else {}),
                 **({"required_use": ZONEINFO_REQUIRED_USE} if name == "zoneinfo" else {}),
                 **({"required_use": UUID_REQUIRED_USE} if name == "uuid" else {}),
+                **({"required_use": IPADDRESS_REQUIRED_USE} if name == "ipaddress" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -473,6 +477,7 @@ class Compiler:
         self.needs_time = False
         self.needs_zoneinfo = False
         self.needs_uuid = False
+        self.needs_ipaddress = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -616,7 +621,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "ipaddress", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -826,6 +831,9 @@ class Compiler:
         if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
                 and self.module_member(node.value.func) == ("uuid", "UUID")):
             return self.uuid_hex(node)
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
+                and self.module_member(node.value.func) == ("ipaddress", "IPv4Address")):
+            return self.ipaddress_compressed(node)
         binding = self.module_member(node)
         if binding is not None:
             module, member = binding
@@ -1926,6 +1934,19 @@ class Compiler:
         rust_code = "i128::MIN" if code == INT_MIN else f"{code}i128"
         return Value(Type.STR, f"py_http::phrase({rust_code}, {self.location(constructor)})")
 
+    def ipaddress_compressed(self, node: ast.Attribute) -> Value:
+        constructor = node.value
+        assert isinstance(constructor, ast.Call)
+        if node.attr != "compressed":
+            self.error(node, "ipaddress.IPv4Address exposes only immediate .compressed in this subset")
+        args = self.restricted_arguments(constructor, ("address",), 1, ("address",), "ipaddress.IPv4Address")
+        arg = args["address"]
+        if not (isinstance(arg, ast.Constant) and type(arg.value) is str
+                and arg.value.isascii() and len(arg.value) <= 65536):
+            self.error(arg, "ipaddress.IPv4Address requires an ASCII string literal of at most 65536 bytes")
+        self.needs_ipaddress = True
+        return Value(Type.STR, f"py_ipaddress::compressed({rust_string(arg.value)}, {self.location(constructor)})")
+
     def uuid_hex(self, node: ast.Attribute) -> Value:
         constructor = node.value
         assert isinstance(constructor, ast.Call)
@@ -2029,6 +2050,8 @@ class Compiler:
             return self.time_gmtime(node)
         if binding == ("http", "HTTPStatus"):
             self.error(node, "use http.HTTPStatus(integer literal).phrase immediately")
+        if binding == ("ipaddress", "IPv4Address"):
+            self.error(node, "use ipaddress.IPv4Address(ASCII string literal).compressed immediately")
         if binding == ("uuid", "UUID"):
             self.error(node, "use uuid.UUID(ASCII string literal).hex immediately")
         if binding == ("zoneinfo", "ZoneInfo"):
@@ -2543,6 +2566,7 @@ class Compiler:
                                          (self.needs_time, "py_time", "time_gmtime.rs"),
                                          (self.needs_zoneinfo, "py_zoneinfo", "zoneinfo_utc.rs"),
                                          (self.needs_uuid, "py_uuid", "uuid_hex.rs"),
+                                         (self.needs_ipaddress, "py_ipaddress", "ipaddress_v4.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),
