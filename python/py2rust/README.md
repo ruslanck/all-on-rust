@@ -105,6 +105,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [graphlib](https://docs.python.org/3.12/library/graphlib.html) | `tuple(TopologicalSorter(литеральный граф).static_order())`, порядок и CycleError; только строковые вершины. |
 | [colorsys](https://docs.python.org/3.12/library/colorsys.html) | `rgb_to_hsv` для трёх конечных float в [0,1]; неизменяемый кортеж из трёх float. |
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
+| [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -861,6 +862,45 @@ Linux x86_64. Целочисленные выражения имеют тип i1
 не входят в это подмножество. Python не нужен готовому Rust-бинарнику.
 
 
+## os: безопасные запросы текущего процесса
+
+~~~python
+from os import getcwd, getenv
+
+print(getcwd())
+print(getenv("DEMO_MODE", "local"))
+value = getenv("DEMO_MODE")
+print(value is None, bool(value), value)
+~~~
+
+`getcwd()` без аргументов возвращает текущий рабочий каталог **запущенного
+Rust-бинарника**, не транслятора. `getenv(key[, default])` принимает один
+позиционный аргумент типа str и необязательный позиционный str или буквальный
+None. Ключ вычисляется один раз; значение по умолчанию вычисляется даже
+при существующей переменной. При отсутствии имени возвращается default
+(по умолчанию None). Пустое найденное значение не считается отсутствующим.
+Пустой ключ отклоняется явной диагностикой границы подмножества; ключ с NUL
+или знаком равенства считается отсутствующим. Окружение должно иметь обычные
+непустые уникальные имена без NUL/равенства; не поддерживаются искусственно
+внедрённые имена и изменения окружения, сделанные самим рантаймом Python.
+Сравнения и значения проверены с CPython 3.12.16 в режиме UTF-8 на Linux x86_64;
+Windows не проверялась.
+
+При строковом default результат — обычный str; без default или с буквальным
+None — ограниченный необязательный текст: вывод, str, интерполяция, проверка
+истинности, == и != со str, None или другим результатом getenv без строкового
+default, is None, is not None. Нет неявного преобразования необязательного
+текста в обычный str и других операций над этим типом. Доступ к данным происходит
+только при исполнении явного запроса, нет чтения окружения при трансляции,
+перечисления переменных, записи, запуска команд, чтения файлов или сети.
+Используйте только разрешённые переменные своего процесса и не выводите секреты.
+Поддерживаются пути и значения из скалярных символов Unicode. Непредставимые
+в Unicode имена каталогов/значения диагностируются без потери данных;
+удалённый рабочий каталог и типичные errno Linux отображаются в исключения
+CPython, остальные ошибки дают явную диагностику границы подмножества.
+Именованные аргументы, os.environ, getcwdb/getenvb, chdir, putenv, system,
+остальные os API и внешние эффекты не поддерживаются.
+
 ## Проверка
 
 ~~~bash
@@ -895,6 +935,7 @@ python3 tests/ntpath_conformance.py             # Windows splitdrive, basename, 
 python3 tests/graphlib_conformance.py           # граф, порядок, CycleError; debug и -O
 python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, границы; debug и -O
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
+python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

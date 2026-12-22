@@ -85,7 +85,8 @@ def main():
             name.write_text(textwrap.dedent(source).lstrip("\n"), encoding="utf-8")
             return folder, name
 
-        def positive(source, *, to_stdout=False, angles=False, exact_floats=False, golden312=None):
+        def positive(source, *, to_stdout=False, angles=False, exact_floats=False, golden312=None,
+                     synthetic_env=None):
             folder, path = case(source)
             # Force LF in the reference even on Windows, keeping every actual
             # word and control byte from string.whitespace / string.printable.
@@ -93,7 +94,10 @@ def main():
                 r"import runpy, sys; sys.stdout.reconfigure(newline='\n'); "
                 "runpy.run_path(sys.argv[1], run_name='__main__')"
             )
-            expected = run([sys.executable, "-c", command, path], folder)
+            isolate = folder / "empty runtime directory"
+            isolate.mkdir()
+            expected = (run([sys.executable, "-X", "utf8", "-c", command, path], isolate, synthetic_env)
+                        if synthetic_env is not None else run([sys.executable, "-c", command, path], folder))
             assert expected.returncode == 0, f"invalid CPython reference: {desc(expected)}"
             build = folder / "build"
             build.mkdir()
@@ -107,10 +111,8 @@ def main():
             binary = build / ("program.exe" if os.name == "nt" else "program")
             compiled = run([rustc, "--edition=2021", "-O", rust, "-o", binary], build)
             assert compiled.returncode == 0, f"rustc failed: {desc(compiled)}"
-            isolate = folder / "empty runtime directory"
-            isolate.mkdir()
             elapsed["native"] += 1
-            executed = run([binary], isolate, run_env=native_env)
+            executed = run([binary], isolate, run_env=native_env if synthetic_env is None else synthetic_env)
             assert executed.returncode == 0, f"native binary failed: {desc(executed)}"
             if angles or exact_floats:
                 # Compare the values independently of float repr differences.
@@ -197,6 +199,7 @@ def main():
                 "graphlib": ([], ["TopologicalSorter"]),
                 "colorsys": ([], ["rgb_to_hsv"]),
                 "io": ([], ["BytesIO"]),
+                "os": ([], ["getcwd", "getenv"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -298,6 +301,9 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "os":
+                    expected["required_use"] = ("getcwd(); getenv(positional str[, str or literal None]); "
+                                                "Unicode scalar values, explicit read-only process queries; no other API")
                 if name == "io":
                     expected["required_use"] = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                                                 "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
@@ -434,6 +440,64 @@ def main():
             "from posixpath import join as print", "import posixpath as __annotations__",
         ):
             check(f"posixpath: reject import {statement}", rejection, statement + "\n", line=1)
+        # These fixture variables are deliberately synthetic: do not inherit real
+        # environment variables when invoking a translated os query.
+        if sys.platform.startswith("linux"):
+            os_test_env = {"PATH": "", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+                           "AOR_TEST_VALUE": "строка 😀", "AOR_TEST_EMPTY": "", "ключ": "значение"}
+            check("os: cwd of the actual execution directory and alias imports", positive, """
+                import os as O
+                from os import getcwd as c
+                print(O.getcwd(), c(), c() == O.getcwd(), len(c()) > 0)
+            """, synthetic_env=os_test_env)
+            check("os: getenv optional text, empty, missing, Unicode and literal None", positive, """
+                import os as O
+                from os import getenv as g
+                a = g("AOR_TEST_VALUE")
+                n = O.getenv("AOR_TEST_MISSING", None)
+                print(a, n, n is None, None is not a, bool(n), bool(a))
+                print(a == "строка 😀", n != a, a != None, n == None)
+                print(a == "строка 😀" == g("AOR_TEST_VALUE"), a == "different" == n)
+                print(g("AOR_TEST_EMPTY"), g("AOR_TEST_EMPTY", "fallback"), bool(g("AOR_TEST_EMPTY")))
+                print(g("AOR_TEST_MISSING", "fallback"), g("ключ", ""), str(n), f"{a}:{n}")
+                print(g("a=b", "fallback"), g("AOR_TEST_VALUE\\x00", "fallback"))
+            """, synthetic_env=os_test_env)
+            check("os: dynamic typed key/default evaluated in order", positive, """
+                from os import getenv as g
+                def key(s: str) -> str:
+                    print("eval", s)
+                    return s
+                print(g(key("AOR_TEST_VALUE"), key("unused")))
+                print(g(key("AOR_TEST_MISSING"), key("used")))
+                print(g(key("AOR_TEST_EMPTY"), key("unused")))
+                if g("AOR_TEST_EMPTY"):
+                    print("not reached")
+                if g("AOR_TEST_VALUE"):
+                    print("truthy")
+                x = g("AOR_TEST_VALUE", "fallback")
+                print(x + "!", len(x))
+            """, synthetic_env=os_test_env)
+        for statement in (
+            "O.getcwd(1)", "O.getcwd(x=1)", "g()", "g(1)", "g(True)", "g(b'X')",
+            "g('X', 1)", "g('X', False)", "g('X', b'x')", "g('X', '', '')",
+            "g(key='X')", "g('X', default='')", "g(*[])", "g(**{})",
+            "O.environ", "O.getenvb(b'X')", "O.getcwdb()", "O.chdir('x')",
+            "O.putenv('X','y')", "O.system('false')", "O.listdir('.')", "O.remove('x')",
+            "g('X') + 'y'", "len(g('X'))", "g('X') < 'y'", "g('X') == 1",
+            "g('X') is 'y'", "g('X')[0]", "from os import *", "from os import environ",
+            "from os import getenv as print", "import os as __annotations__",
+            "__annotations__=g('X')", "__builtins__=g('X')",
+        ):
+            check("os: atomic reject " + statement, rejection,
+                  "import os as O\nfrom os import getenv as g\n" + statement + "\n", line=3)
+        def os_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import os\nprint(7)", False),
+                                 ("from os import getcwd as C\nprint(C())", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_os {" in out.stdout) == used
+        check("os: runtime included only on actual use", os_runtime_inclusion)
         io_src = "import io as I\nfrom io import BytesIO as B\n"
         check("io: alias cursor, independent buffers and immutable snapshots", positive, """
             import io as I
