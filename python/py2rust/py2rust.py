@@ -240,6 +240,7 @@ POSIXPATH_REQUIRED_USE = ("posixpath.join(1..8 positional str expressions or sol
                            "basename(one str expression, positional or p=); lexical POSIX only, no filesystem")
 NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=); "
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
+GRAPHLIB_REQUIRED_USE = 'tuple(TopologicalSorter(literal str graph).static_order()); <=256 mapping pairs and nodes, <=4096 dependency occurrences, <=65536 UTF-8 bytes; ordered list/tuple predecessors; no other API'
 UUID_REQUIRED_USE = ("uuid.UUID(one ASCII string literal <=65536 bytes, positional or hex=).hex; "
                      "CPython 3.12.16 parsing; immediate access only; no generation")
 TIME_FIELDS = ("tm_year", "tm_mon", "tm_mday", "tm_hour", "tm_min", "tm_sec",
@@ -299,6 +300,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pathlib": ModuleAdapter({}, {"PurePosixPath": 0}),
     "posixpath": ModuleAdapter({}, {"join": 1, "basename": 1}),
     "ntpath": ModuleAdapter({}, {"splitdrive": 1, "basename": 1}),
+    "graphlib": ModuleAdapter({}, {"TopologicalSorter": 1}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -370,6 +372,7 @@ def capabilities() -> dict:
                 **({"required_use": PATHLIB_REQUIRED_USE} if name == "pathlib" else {}),
                 **({"required_use": POSIXPATH_REQUIRED_USE} if name == "posixpath" else {}),
                 **({"required_use": NTPATH_REQUIRED_USE} if name == "ntpath" else {}),
+                **({"required_use": GRAPHLIB_REQUIRED_USE} if name == "graphlib" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -495,6 +498,7 @@ class Compiler:
         self.needs_posixpath = False
         self.needs_ntpath = False
         self.needs_ntpath_pair = False
+        self.needs_graphlib = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -517,7 +521,7 @@ class Compiler:
         # complex and isinstance could be ordinary variables in older versions;
         # a replacement module __builtins__ also makes builtin lookup ambiguous.
         return {n.id for stmt in body for n in ast.walk(stmt) if isinstance(n, ast.Name)
-                and n.id in {"complex", "bytes", "isinstance", "__builtins__", "__annotations__"} and isinstance(n.ctx, ast.Store)}
+                and n.id in {"complex", "bytes", "isinstance", "tuple", "__builtins__", "__annotations__"} and isinstance(n.ctx, ast.Store)}
 
     def shadowed_builtin(self, name: str, scope: Scope) -> bool:
         return (name in self.imports or name in scope.variables or name in scope.builtin_stores
@@ -638,7 +642,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "ipaddress", "json", "numbers", "ntpath", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "graphlib", "html", "http", "ipaddress", "json", "numbers", "ntpath", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2047,6 +2051,44 @@ class Compiler:
             return Value(Type.PATH_PARTS, f"py_pathlib::from_pair(py_ntpath::splitdrive(&({value})))")
         return Value(Type.STR, f"py_ntpath::basename(&({value}))")
 
+    def graphlib_order(self, node: ast.Call, order: ast.Call, constructor: ast.Call, scope: Scope) -> Value:
+        if (node.keywords or len(node.args) != 1 or self.shadowed_builtin("tuple", scope)
+                or self.declared("tuple") or self.declared("__builtins__")
+                or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores):
+            self.error(node, "graphlib requires immediate consumption by the unshadowed tuple builtin")
+        if order.args or order.keywords:
+            self.error(order, "graphlib static_order() takes no arguments")
+        graph = self.restricted_arguments(constructor, ("graph",), 1, ("graph",),
+                                          "graphlib.TopologicalSorter")["graph"]
+        if not isinstance(graph, ast.Dict) or len(graph.keys) > 256:
+            self.error(graph, "graphlib needs a literal dict with at most 256 mapping pairs")
+        names = set()
+        size = count = 0
+        def name(arg):
+            nonlocal size
+            if (not isinstance(arg, ast.Constant) or type(arg.value) is not str
+                    or any(0xd800 <= ord(c) <= 0xdfff for c in arg.value)):
+                self.error(graph if arg is None else arg, "graphlib nodes must be Unicode scalar str literals")
+            names.add(arg.value)
+            size += len(arg.value.encode("utf-8"))
+            if size > 65536 or len(names) > 256:
+                self.error(arg, "graphlib exceeds 256 distinct nodes or 65536 UTF-8 literal bytes")
+            return rust_string(arg.value)
+        entries = []
+        for key, deps in zip(graph.keys, graph.values):
+            key_text = name(key)
+            if not isinstance(deps, (ast.List, ast.Tuple)):
+                self.error(deps, "graphlib predecessors must be an ordered literal list or tuple of str")
+            count += len(deps.elts)
+            if count > 4096:
+                self.error(deps, "graphlib exceeds 4096 predecessor occurrences")
+            values = ", ".join(name(dep) for dep in deps.elts)
+            entries.append(f"({key_text}, &[{values}])")
+        self.needs_graphlib = True
+        return Value(Type.PATH_PARTS,
+                     f"py_pathlib::graph_order(&[{', '.join(entries)}], {self.location(node)})")
+
     def urllib_quote(self, node: ast.Call, scope: Scope) -> Value:
         api = URLLIB_IMPORT + ".quote"
         args = self.restricted_arguments(node, ("string", "safe"), 2, ("string",), api)
@@ -2113,7 +2155,16 @@ class Compiler:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
             return self.print_call(node, scope)
+        if name == "tuple" and len(node.args) == 1:
+            order = node.args[0]
+            if (isinstance(order, ast.Call) and isinstance(order.func, ast.Attribute)
+                    and order.func.attr == "static_order"
+                    and isinstance(constructor := order.func.value, ast.Call)
+                    and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
+                return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("graphlib", "TopologicalSorter"):
+            self.error(node, "use tuple(graphlib.TopologicalSorter(literal graph).static_order()) immediately")
         if binding == ("xml", "fromstring"):
             return self.xml_fromstring(node)
         if binding == ("email", "format_datetime"):
@@ -2389,6 +2440,8 @@ class Compiler:
                 self.error(node, "module annotations with configparser require an unshadowed __annotations__")
             if any(mod == "pathlib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with pathlib require an unshadowed __annotations__")
+            if any(mod == "graphlib" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with graphlib require an unshadowed __annotations__")
             if any(mod == "ntpath" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with ntpath require an unshadowed __annotations__")
             if any(mod == "posixpath" for mod, _ in self.imports.values()):
@@ -2655,6 +2708,7 @@ class Compiler:
                                          (self.needs_ipaddress, "py_ipaddress", "ipaddress_v4.rs"),
                                          (self.needs_posixpath, "py_posixpath", "posixpath.rs"),
                                          (self.needs_ntpath, "py_ntpath", "ntpath.rs"),
+                                         (self.needs_graphlib, "py_graphlib", "graphlib.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),
@@ -2669,7 +2723,7 @@ class Compiler:
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_shlex {", (native / "shlex.rs").read_text(encoding="utf-8").rstrip(),
                               "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
-        if self.needs_pathlib or self.needs_ntpath_pair:
+        if self.needs_pathlib or self.needs_ntpath_pair or self.needs_graphlib:
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_pathlib {", (native / "pathlib_posix.rs").read_text(encoding="utf-8").rstrip(),
                               "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
@@ -2679,6 +2733,19 @@ class Compiler:
                 # preserving prior generated Rust byte-for-byte.
                 bytes_runtime.insert(len(bytes_runtime) - 1,
                                      "pub fn from_pair(pair: (String, String)) -> Parts { Parts(vec![pair.0, pair.1].into()) }")
+            if self.needs_graphlib:
+                bytes_runtime.insert(len(bytes_runtime) - 1, r"""
+pub fn graph_order(graph: &[(&str, &[&str])], pos: Pos) -> Parts {
+    match super::py_graphlib::static_order(graph) {
+        Ok(nodes) => Parts(nodes.into()),
+        Err(cycle) => {
+            let repr = Parts(cycle.into()).to_string();
+            let list = &repr[1..repr.len()-1];
+            fail(pos, &format!("CycleError: ('nodes are in a cycle', [{}])", list))
+        }
+    }
+}
+""".strip())
         csv_runtime: list[str] = []
         if self.needs_csv:
             src = Path(__file__).with_name("native") / "csv_reader.rs"

@@ -102,6 +102,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [pathlib](https://docs.python.org/3.12/library/pathlib.html) | `PurePosixPath(...).name`, `.suffix`, `.parts` для позиционных строковых литералов, без файлов. |
 | [posixpath](https://docs.python.org/3.12/library/os.path.html) | `join` (1–8 строк), `basename` (одна строка); лексические POSIX-правила, без файлов. |
 | [ntpath](https://docs.python.org/3.12/library/os.path.html) | `splitdrive` и `basename` одной строки; лексические Windows-правила, без файлов. |
+| [graphlib](https://docs.python.org/3.12/library/graphlib.html) | `tuple(TopologicalSorter(литеральный граф).static_order())`, порядок и CycleError; только строковые вершины. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -774,6 +775,30 @@ print(np.basename("C:/folder/") == "")  # True
 
 `splitdrive` возвращает неизменяемый кортеж из двух строк: его можно сохранить, вывести с точным представлением Python, читать по индексам целых i128 (отрицательные индексы и ошибки IndexError), использовать `len`, `bool` и сравнивать с таким же типом строкового кортежа (включая `PurePosixPath.parts`). `basename` возвращает обычную строку. Допустимы скалярные символы Unicode, включая управляющие символы как лексические данные; одиночные суррогаты не представимы в Rust. Нет распаковки кортежа, срезов, произвольных литералов кортежа, итерации и изменения, распаковки аргументов, других API, байтов и объектов пути. Нет файлового ввода-вывода или обращения к ОС, без проверки существования и разрешения ссылок. Проверки выполнены на Linux, нативный запуск на Windows не проверялся. Python при запуске результата не нужен.
 
+### Топологическая сортировка графа
+
+~~~python
+from graphlib import TopologicalSorter as T
+
+order = tuple(T({"report": ["collect", "format"], "format": ("collect",)}).static_order())
+print(order)  # ('collect', 'format', 'report')
+print(order[0], order[-1], len(order), bool(order))
+~~~
+
+`tuple(TopologicalSorter(graph).static_order())` принимает один буквальный словарь
+(позиционно или `graph=`): ключи и элементы списков либо кортежей предшественников
+должны быть строковыми литералами из скалярных символов Unicode. Максимум 256
+пар словаря и 256 различных вершин, 4096 вхождений предшественников и 65536
+байт UTF-8 всех исходных строк, включая перезаписанные ключи. Ключ с повтором
+сохраняет позицию первого вхождения и последнее значение. Повторные ребра
+учитываются, отсутствующие в ключах предшественники добавляются в граф.
+Порядок соответствует CPython 3.12.16, включая очередность готовых групп.
+При цикле нативное выполнение завершается CycleError с точным списком
+пути цикла до выдачи результата. Результат — неизменяемый кортеж строк с
+выводом, сравнением, len, bool и целочисленной индексацией, без срезов и распаковки.
+Иные типы, вычисляемые графы, множества, итераторы, list-потребление,
+изменение состояния TopologicalSorter и прочие API graphlib не поддерживаются.
+
 ## Проверка
 
 ~~~bash
@@ -805,6 +830,7 @@ python3 tests/ipaddress_v4_conformance.py        # ASCII IPv4, точная ст
 python3 tests/pathlib_posix_conformance.py       # лексические POSIX-пути, точный кортеж и ошибки; debug и -O
 python3 tests/posixpath_conformance.py           # соединение и basename, Unicode, пустые строки и слеши; debug и -O
 python3 tests/ntpath_conformance.py             # Windows splitdrive, basename, UNC, Unicode; debug и -O
+python3 tests/graphlib_conformance.py           # граф, порядок, CycleError; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

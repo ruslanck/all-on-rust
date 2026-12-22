@@ -194,6 +194,7 @@ def main():
                 "pathlib": ([], ["PurePosixPath"]),
                 "posixpath": ([], ["join", "basename"]),
                 "ntpath": ([], ["splitdrive", "basename"]),
+                "graphlib": ([], ["TopologicalSorter"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -295,6 +296,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "graphlib":
+                    expected["required_use"] = 'tuple(TopologicalSorter(literal str graph).static_order()); <=256 mapping pairs and nodes, <=4096 dependency occurrences, <=65536 UTF-8 bytes; ordered list/tuple predecessors; no other API'
                 if name == "ntpath":
                     expected["required_use"] = (
                         "ntpath.splitdrive(one str expression, positional or p=); "
@@ -424,6 +427,55 @@ def main():
             "from posixpath import join as print", "import posixpath as __annotations__",
         ):
             check(f"posixpath: reject import {statement}", rejection, statement + "\n", line=1)
+        graph_src = "import graphlib as G\nfrom graphlib import TopologicalSorter as T\n"
+        check("graphlib: order, aliases, tuple consumption, Unicode", positive, r"""
+            import graphlib as G
+            from graphlib import TopologicalSorter as T
+            from pathlib import PurePosixPath as P
+            x = tuple(T({"end":["b","a","a"], "c":(), "b":["c"]}).static_order())
+            print(x, x[0], x[-1], len(x), bool(x), str(x), f"{x}")
+            print(tuple(G.TopologicalSorter(graph={}).static_order()))
+            print(tuple(T({"a": ["x"], "a":[], "z":["a"]}).static_order()) == P("a","z").parts)
+            print(tuple(T({"😃":["雪","\x00",'"',"'"]}).static_order()))
+            print(tuple(T({"a":[]}).static_order()) < tuple(T({"z":[]}).static_order()))
+        """)
+        check("graphlib: cycles in unexecuted branch", positive, """
+            from graphlib import TopologicalSorter as T
+            if False:
+                print(tuple(T({"a":["a"]}).static_order()))
+            print(tuple(T({"x":[]}).static_order()))
+        """)
+        for graph in (
+            {"a":["a"]}, {"a":["b"],"b":["a"]}, {"x":[], "a":["b"],"b":["a"]},
+            {"雪":["'"],"'":["雪"]},
+        ):
+            import graphlib
+            try:
+                tuple(graphlib.TopologicalSorter(graph).static_order())
+            except graphlib.CycleError as exc:
+                token = ("CycleError: " + str(exc)).encode()
+            check(f"graphlib: exact cycle {graph!r}", runtime_reject,
+                  graph_src + f"print(tuple(T({graph!r}).static_order()))\n", 3, token, python_error=token)
+        for expression in (
+            "T({})", "T({}).static_order()", "list(T({}).static_order())",
+            "tuple(T().static_order())", "tuple(T(graph=None).static_order())",
+            "tuple(T([]).static_order())", "tuple(T({1:[]}).static_order())",
+            "tuple(T({'a':[1]}).static_order())", "tuple(T({'a':{'b'}}).static_order())",
+            "tuple(T({'a':'b'}).static_order())", "tuple(T({**{}}).static_order())",
+            "tuple(T({'a':[*[]]}).static_order())", "tuple(T({'a'+ 'b':[]}).static_order())",
+            "tuple(T({}).static_order(1))", "tuple(T({}).static_order(x=1))",
+            "tuple(T({}).get_ready())", "tuple(T({}, graph={}).static_order())",
+            "tuple(T({}).static_order())[:1]", "tuple(T({}).static_order()).append('x')",
+        ):
+            check(f"graphlib: reject {expression}", rejection,
+                  graph_src + f"print({expression})\n", line=3)
+        for statement in (
+            "from graphlib import *", "from graphlib import CycleError",
+            "from graphlib import TopologicalSorter as print", "import graphlib as __annotations__",
+        ):
+            check(f"graphlib: reject import {statement}", rejection, statement + "\n", line=1)
+        check("graphlib: reject shadowed tuple", rejection,
+              graph_src + "tuple = 4\nprint(tuple(T({}).static_order()))\n", line=4)
         nt_src = "import ntpath as NP\nfrom ntpath import splitdrive as S, basename as B\n"
         check("ntpath: Windows drives, UNC, aliases, tuple use and Unicode", positive, r"""
             import ntpath, math
