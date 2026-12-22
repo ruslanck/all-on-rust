@@ -81,6 +81,7 @@ class Type(Enum):
     XML_ELEMENT = ("XML Element", "py_xml::Element")
     XML_TEXT = ("XML text or None", "Option<String>")
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
+    PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
     COUNT_PAIR = ("tuple[int, int]", "py_rt::CountPair")
@@ -233,6 +234,8 @@ ZONEINFO_REQUIRED_USE = ("ZoneInfo('UTC').utcoffset(one positional None or inlin
                          "zero timedelta; UTC only, no timezone database or clock")
 IPADDRESS_REQUIRED_USE = ("ipaddress.IPv4Address(one ASCII string literal <=65536 bytes, positional or address=).compressed; "
                           "CPython 3.12.16 strict decimal octets; immediate access only; no network")
+PATHLIB_REQUIRED_USE = ("pathlib.PurePosixPath(0..8 positional Unicode string literals, total <=65536 UTF-8 bytes)."
+                        "name/suffix/parts; read-only tuple[str], no filesystem")
 UUID_REQUIRED_USE = ("uuid.UUID(one ASCII string literal <=65536 bytes, positional or hex=).hex; "
                      "CPython 3.12.16 parsing; immediate access only; no generation")
 TIME_FIELDS = ("tm_year", "tm_mon", "tm_mday", "tm_hour", "tm_min", "tm_sec",
@@ -289,6 +292,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "zoneinfo": ModuleAdapter({}, {"ZoneInfo": 1}),
     "uuid": ModuleAdapter({}, {"UUID": 1}),
     "ipaddress": ModuleAdapter({}, {"IPv4Address": 1}),
+    "pathlib": ModuleAdapter({}, {"PurePosixPath": 0}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -357,6 +361,7 @@ def capabilities() -> dict:
                 **({"required_use": ZONEINFO_REQUIRED_USE} if name == "zoneinfo" else {}),
                 **({"required_use": UUID_REQUIRED_USE} if name == "uuid" else {}),
                 **({"required_use": IPADDRESS_REQUIRED_USE} if name == "ipaddress" else {}),
+                **({"required_use": PATHLIB_REQUIRED_USE} if name == "pathlib" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -478,6 +483,7 @@ class Compiler:
         self.needs_zoneinfo = False
         self.needs_uuid = False
         self.needs_ipaddress = False
+        self.needs_pathlib = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -621,7 +627,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "ipaddress", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "ipaddress", "json", "numbers", "pathlib", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -834,6 +840,9 @@ class Compiler:
         if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
                 and self.module_member(node.value.func) == ("ipaddress", "IPv4Address")):
             return self.ipaddress_compressed(node)
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
+                and self.module_member(node.value.func) == ("pathlib", "PurePosixPath")):
+            return self.pathlib_property(node)
         binding = self.module_member(node)
         if binding is not None:
             module, member = binding
@@ -903,12 +912,12 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME):
                 if isinstance(key, ast.Slice):
-                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.STRUCT_TIME: "struct_time"}.get(obj.kind, "list")
+                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
-                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR}.get(obj.kind, Type.INT)
+                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.PATH_PARTS: Type.STR}.get(obj.kind, Type.INT)
                 return Value(kind, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.DECIMAL_TUPLE:
                 # The record is heterogeneous. Choosing the field at translation
@@ -993,7 +1002,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, TomlTableType):
             return f"({s}).len() != 0"
@@ -1013,7 +1022,7 @@ class Compiler:
             self.error(node, "a ConfigParser cannot be formatted in this subset; use .get()")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
-        if value.kind in (Type.BYTES, Type.TOKENS):
+        if value.kind in (Type.BYTES, Type.TOKENS, Type.PATH_PARTS):
             return f"({value.text}).text()"
         if value.kind == Type.CSV_ROW:
             self.error(node, "a whole CSV row cannot be formatted in this subset; print its fields instead")
@@ -1478,7 +1487,7 @@ class Compiler:
         if name == "len":
             if isinstance(arg.kind, TomlTableType):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -1934,6 +1943,28 @@ class Compiler:
         rust_code = "i128::MIN" if code == INT_MIN else f"{code}i128"
         return Value(Type.STR, f"py_http::phrase({rust_code}, {self.location(constructor)})")
 
+    def pathlib_property(self, node: ast.Attribute) -> Value:
+        constructor = node.value
+        assert isinstance(constructor, ast.Call)
+        if node.attr not in ("name", "suffix", "parts"):
+            self.error(node, "pathlib.PurePosixPath exposes only immediate .name, .suffix and .parts in this subset")
+        if constructor.keywords or len(constructor.args) > 8:
+            self.error(constructor, "pathlib.PurePosixPath requires 0..8 positional string literals")
+        literals = []
+        size = 0
+        for arg in constructor.args:
+            if not (isinstance(arg, ast.Constant) and type(arg.value) is str):
+                self.error(arg, "pathlib.PurePosixPath requires positional string literals")
+            if any(0xD800 <= ord(c) <= 0xDFFF for c in arg.value):
+                self.error(arg, "pathlib.PurePosixPath literals cannot contain lone Unicode surrogates")
+            size += len(arg.value.encode("utf-8"))
+            if size > 65536:
+                self.error(arg, "pathlib.PurePosixPath literals exceed 65536 UTF-8 bytes in total")
+            literals.append(rust_string(arg.value))
+        self.needs_pathlib = True
+        kind = Type.PATH_PARTS if node.attr == "parts" else Type.STR
+        return Value(kind, f"py_pathlib::{node.attr}(&[{', '.join(literals)}])")
+
     def ipaddress_compressed(self, node: ast.Attribute) -> Value:
         constructor = node.value
         assert isinstance(constructor, ast.Call)
@@ -2050,6 +2081,8 @@ class Compiler:
             return self.time_gmtime(node)
         if binding == ("http", "HTTPStatus"):
             self.error(node, "use http.HTTPStatus(integer literal).phrase immediately")
+        if binding == ("pathlib", "PurePosixPath"):
+            self.error(node, "use pathlib.PurePosixPath(...).name, .suffix or .parts immediately")
         if binding == ("ipaddress", "IPv4Address"):
             self.error(node, "use ipaddress.IPv4Address(ASCII string literal).compressed immediately")
         if binding == ("uuid", "UUID"):
@@ -2307,6 +2340,8 @@ class Compiler:
                 self.error(node, "module annotations with XML require an unshadowed __annotations__")
             if any(mod == "configparser" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with configparser require an unshadowed __annotations__")
+            if any(mod == "pathlib" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with pathlib require an unshadowed __annotations__")
             if any(mod == "shlex" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with shlex require an unshadowed __annotations__")
             if any(mod == "fnmatch" for mod, _ in self.imports.values()):
@@ -2580,6 +2615,10 @@ class Compiler:
         if self.needs_shlex:
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_shlex {", (native / "shlex.rs").read_text(encoding="utf-8").rstrip(),
+                              "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
+        if self.needs_pathlib:
+            native = Path(__file__).with_name("native")
+            bytes_runtime += ["mod py_pathlib {", (native / "pathlib_posix.rs").read_text(encoding="utf-8").rstrip(),
                               "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
         csv_runtime: list[str] = []
         if self.needs_csv:

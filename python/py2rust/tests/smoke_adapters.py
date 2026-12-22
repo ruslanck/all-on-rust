@@ -191,6 +191,7 @@ def main():
                 "zoneinfo": ([], ["ZoneInfo"]),
                 "uuid": ([], ["UUID"]),
                 "ipaddress": ([], ["IPv4Address"]),
+                "pathlib": ([], ["PurePosixPath"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -287,6 +288,11 @@ def main():
                 if name == "email":
                     expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
                                                 "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
+                if name == "pathlib":
+                    expected["required_use"] = (
+                        "pathlib.PurePosixPath(0..8 positional Unicode string literals, total <=65536 UTF-8 bytes)."
+                        "name/suffix/parts; read-only tuple[str], no filesystem"
+                    )
                 if name == "ipaddress":
                     expected["required_use"] = (
                         "ipaddress.IPv4Address(one ASCII string literal <=65536 bytes, positional or address=).compressed; "
@@ -365,6 +371,54 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        path_src = "import pathlib as PL\nfrom pathlib import PurePosixPath as P\n"
+        check("pathlib: name and suffix, joined literal paths, imports and string result", positive, """
+            import pathlib, math
+            import pathlib as PL
+            from pathlib import PurePosixPath, PurePosixPath as P
+            name = P("one", "/two/./three", "../archive.tar.gz/").name
+            print(name, len(name), bool(name), name + "!")
+            print(pathlib.PurePosixPath().suffix, PL.PurePosixPath("/").name)
+            print(PurePosixPath("//", "a", "foo..txt").suffix, math.sqrt(4.0))
+            print(P("a", "", "./", "..").name, P("a.").suffix, P(".hidden").suffix)
+        """)
+        check("pathlib: parts exact tuple display, aliases, indexing, truth and ordering", positive, r"""
+            import pathlib as PL
+            from pathlib import PurePosixPath as P
+            a = P("//", "a/./b", "../file").parts
+            b = a
+            print(a, len(b), bool(a), a[0], b[-1], f"{a}")
+            print(a == P("//a/b/../file").parts, a != P("/a/b/../file").parts)
+            print(P("a").parts < P("a/b").parts, P("a/b").parts > P("a").parts)
+            print(P().parts, bool(P(".").parts), P("///").parts)
+            print(P("é/🦆/​/\x00/'\"").parts)
+            i = -2
+            print(a[i + 1])
+        """)
+        for value in (0, -1, 2**63, -(2**63)-1):
+            try:
+                ()[value]
+            except IndexError as exc:
+                error = ("IndexError: " + str(exc)).encode()
+            check(f"pathlib: empty tuple index {value}", runtime_reject,
+                  path_src + f"print(P().parts[{value}])\n", 3, error, python_error=error)
+        for expression in (
+            "P()", "P('a')", "P(4).name", "P(b'a').suffix", "P(None).parts",
+            "P('a' + 'b').name", "P(path='a').parts", "P(*['a']).parts",
+            "P(**{'path':'a'}).parts", "P('x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x').name",
+            "P('a').parent", "P('a').suffixes", "P('a').name()",
+            "P('a').resolve()", "PL.Path('a').name", "PL.PureWindowsPath('a').parts",
+            "P('a').parts[:1]", "P('a').parts[True]",
+            "P('a').parts.append('b')", "P('a').parts == ['a']",
+            r"P('\ud800').name",
+        ):
+            check(f"pathlib: reject {expression}", rejection,
+                  path_src + f"print({expression})\n", line=3)
+        for statement in (
+            "from pathlib import *", "from pathlib import Path", "from pathlib import PurePosixPath as print",
+            "import pathlib as __builtins__",
+        ):
+            check(f"pathlib: reject import {statement}", rejection, statement + "\n", line=1)
         ipv4_src = "import ipaddress as IP\nfrom ipaddress import IPv4Address as I\n"
         check("ipaddress: four strict decimal octets, imports, aliases and string result", positive, """
             import ipaddress, math

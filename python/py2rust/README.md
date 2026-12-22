@@ -99,6 +99,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [zoneinfo](https://docs.python.org/3.12/library/zoneinfo.html) | `ZoneInfo("UTC").utcoffset(None или литеральный datetime(...))`; нулевое смещение UTC. |
 | [uuid](https://docs.python.org/3.12/library/uuid.html) | `UUID(ASCII-литерал).hex` с нормализацией в 32 строчных hex-цифры. |
 | [ipaddress](https://docs.python.org/3.12/library/ipaddress.html) | `IPv4Address(ASCII-литерал).compressed`, строгая проверка четырёх десятичных октетов. |
+| [pathlib](https://docs.python.org/3.12/library/pathlib.html) | `PurePosixPath(...).name`, `.suffix`, `.parts` для позиционных строковых литералов, без файлов. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -719,6 +720,22 @@ print(address, len(address))  # 255.255.255.255 15
 
 Динамические и не-ASCII строки, объект IPv4Address, целочисленный или байтовый конструктор, другие свойства и методы, IPv6, сети, маршруты и любые сетевые операции не поддерживаются. Такие формы отклоняются при трансляции. Python при запуске результата не нужен.
 
+### Лексические POSIX-пути
+
+~~~python
+import pathlib
+from pathlib import PurePosixPath as P
+
+print(pathlib.PurePosixPath("//home", "./user", "report.tar.gz").name)
+print(P("/home/user/report.tar.gz").suffix)
+parts = P("a/./b", "../file", "").parts
+print(parts, parts[-1], len(parts))  # ('a', 'b', '..', 'file') file 4
+~~~
+
+Поддерживаются только непосредственные свойства `.name`, `.suffix`, `.parts` от `PurePosixPath(...)` с 0–8 позиционными строковыми литералами; суммарно до 65 536 байт UTF-8. Допустимы скалярные символы Unicode (включая управляющие символы как лексические данные), но не одиночные суррогаты. Абсолютный аргумент начинает путь заново; повторные разделители и компонент `.` устраняются, а `..` сохраняется. Ровно два ведущих слеша сохраняются, как в CPython 3.12.16; три и более дают один. Последний суффикс — от последней точки, если она не первая и не последняя в имени.
+
+`.name` и `.suffix` возвращают обычную строку, `.parts` — неизменяемый кортеж строк с точным представлением CPython 3.12.16, `len`, логической проверкой, индексированием целыми i128 (включая отрицательные индексы и ошибки IndexError) и сравнением с другим таким кортежем. Кортеж можно сохранить и читать по имени; нет срезов, произвольных литералов кортежа, распаковки, итерации и изменения. Не поддерживаются динамические аргументы конструктора, ключевые аргументы, хранение объекта пути, другие методы/свойства, Windows-пути и файловый ввод-вывод. Символические ссылки не разрешаются; алгоритм не обращается к файловой системе.
+
 ## Проверка
 
 ~~~bash
@@ -747,6 +764,7 @@ python3 tests/time_gmtime_conformance.py          # метки UTC, точный
 python3 tests/zoneinfo_utc_conformance.py         # нулевое смещение UTC и валидация datetime; debug и -O
 python3 tests/uuid_hex_conformance.py            # разбор ASCII UUID, точный hex и диагностика; debug и -O
 python3 tests/ipaddress_v4_conformance.py        # ASCII IPv4, точная строка и диагностика; debug и -O
+python3 tests/pathlib_posix_conformance.py       # лексические POSIX-пути, точный кортеж и ошибки; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O
