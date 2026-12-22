@@ -201,6 +201,7 @@ def main():
                 "io": ([], ["BytesIO"]),
                 "os": ([], ["getcwd", "getenv"]),
                 "sys": (["argv"], []),
+                "tempfile": ([], ["TemporaryDirectory"]),
                 "glob": ([], ["iglob"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
@@ -303,6 +304,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "tempfile":
+                    expected["required_use"] = "TemporaryDirectory() in direct single with/as simple name; Linux x86_64 explicit absolute canonical private TMPDIR (0700, current euid), umask permits owner-rwx; verified owned empty directory only, no recursive removal or concurrent external mutation"
                 if name == "glob":
                     expected["required_use"] = "iglob(one positional literal '*') in direct simple for loop; one working directory, visible Unicode names, <=4096 names/1048576 UTF-8 bytes, unspecified order"
                 if name == "sys":
@@ -505,6 +508,42 @@ def main():
                 assert out.returncode == 0, desc(out)
                 assert (b"mod py_os {" in out.stdout) == used
         check("os: runtime included only on actual use", os_runtime_inclusion)
+        def tempfile_positive():
+            folder, path = case("""
+                from tempfile import TemporaryDirectory as T
+                with T() as d:
+                    print(d)
+                print(d)
+            """)
+            isolate = folder / "private synthetic"
+            isolate.mkdir(mode=0o700)
+            env = {"PATH": "", "TMPDIR": str(isolate.resolve()), "PYTHONUTF8": "1"}
+            oracle = run([sys.executable, path], folder, env)
+            assert oracle.returncode == 0 and not list(isolate.iterdir()), desc(oracle)
+            rust, binary = folder / "test.rs", folder / "test"
+            translated = run([sys.executable, converter, path, "-o", rust], folder)
+            assert translated.returncode == 0, desc(translated)
+            built = run([rustc, "--edition=2021", "-O", rust, "-o", binary], folder)
+            assert built.returncode == 0, desc(built)
+            elapsed["native"] += 1
+            actual = run([binary], folder, env)
+            assert actual.returncode == 0 and not list(isolate.iterdir()), desc(actual)
+            for raw in (oracle.stdout, actual.stdout):
+                first, second = raw.decode().splitlines()
+                assert first == second and Path(first).parent == isolate.resolve()
+                assert Path(first).name.startswith("tmp")
+        if sys.platform.startswith("linux"):
+            check("tempfile: private directory lifetime", tempfile_positive)
+        for statement in (
+            "T()", "x=T()", "with T():\n    pass",
+            "with T(prefix='a') as d:\n    pass",
+            "with T() as a, T() as b:\n    pass",
+            "with T() as (a,b):\n    pass",
+            "from tempfile import mkdtemp",
+            "from tempfile import TemporaryDirectory as print",
+        ):
+            check("tempfile: reject " + statement, rejection,
+                  "from tempfile import TemporaryDirectory as T\n" + statement + "\n", line=2)
         # Dedicated synthetic working directory; no actual cwd entries are read.
         def glob_positive(source, names):
             folder, path = case(source)

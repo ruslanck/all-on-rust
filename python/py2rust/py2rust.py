@@ -246,6 +246,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+TEMPFILE_REQUIRED_USE = "TemporaryDirectory() in direct single with/as simple name; Linux x86_64 explicit absolute canonical private TMPDIR (0700, current euid), umask permits owner-rwx; verified owned empty directory only, no recursive removal or concurrent external mutation"
 GLOB_REQUIRED_USE = "iglob(one positional literal '*') in direct simple for loop; one working directory, visible Unicode names, <=4096 names/1048576 UTF-8 bytes, unspecified order"
 SYS_REQUIRED_USE = ("argv: read-only list[str]; first runtime argument is the original script argv[0]; "
                     "1..4096 Unicode scalar arguments, total <=1048576 UTF-8 bytes")
@@ -316,6 +317,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "colorsys": ModuleAdapter({}, {"rgb_to_hsv": 3}),
     "io": ModuleAdapter({}, {"BytesIO": 0}),
     "os": ModuleAdapter({}, {"getcwd": 0, "getenv": 1}),
+    "tempfile": ModuleAdapter({}, {"TemporaryDirectory": 0}),
     "glob": ModuleAdapter({}, {"iglob": 1}),
     "sys": ModuleAdapter({"argv": Value(Type.SYS_ARGV, "")}, {}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
@@ -391,6 +393,7 @@ def capabilities() -> dict:
                 **({"required_use": NTPATH_REQUIRED_USE} if name == "ntpath" else {}),
                 **({"required_use": IO_REQUIRED_USE} if name == "io" else {}),
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
+                **({"required_use": TEMPFILE_REQUIRED_USE} if name == "tempfile" else {}),
                 **({"required_use": GLOB_REQUIRED_USE} if name == "glob" else {}),
                 **({"required_use": SYS_REQUIRED_USE} if name == "sys" else {}),
                 **({"required_use": COLORSYS_REQUIRED_USE} if name == "colorsys" else {}),
@@ -511,6 +514,7 @@ class Compiler:
         self.needs_array = False
         self.needs_io = False
         self.needs_os = False
+        self.needs_tempfile = False
         self.needs_glob = False
         self.needs_sys = False
         self.needs_codecs = False
@@ -675,7 +679,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "sys", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "sys", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2351,6 +2355,8 @@ class Compiler:
             return self.struct_call(binding[1], node, scope)
         if binding in BYTE_CODEC_CALLS:
             return self.byte_codec_call(node, scope)
+        if binding == ("tempfile", "TemporaryDirectory"):
+            self.error(node, "tempfile.TemporaryDirectory is supported only in a direct with/as statement")
         if binding == ("glob", "iglob"):
             self.error(node, "glob.iglob is supported only in a direct for loop header")
         if binding == ("csv", "reader"):
@@ -2570,6 +2576,8 @@ class Compiler:
                 self.error(node, "module annotations with io require an unshadowed __annotations__")
             if any(mod == "os" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with os require an unshadowed __annotations__")
+            if any(mod == "tempfile" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with tempfile require an unshadowed __annotations__")
             if any(mod == "glob" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with glob require an unshadowed __annotations__")
             if any(mod == "sys" for mod, _ in self.imports.values()):
@@ -2695,6 +2703,24 @@ class Compiler:
         ]
 
     def stmt(self, node: ast.stmt, scope: Scope) -> list[str]:
+        if isinstance(node, ast.With):
+            if len(node.items) != 1:
+                self.error(node, "tempfile requires a single with/as context")
+            item = node.items[0]
+            call = item.context_expr
+            if (not isinstance(call, ast.Call) or
+                    self.module_member(call.func) != ("tempfile", "TemporaryDirectory") or
+                    call.args or call.keywords or not isinstance(item.optional_vars, ast.Name)):
+                self.error(node, "use with tempfile.TemporaryDirectory() as simple_name")
+            self.needs_tempfile = True
+            if item.optional_vars.id.startswith("__") and item.optional_vars.id.endswith("__"):
+                self.error(item.optional_vars, "tempfile requires an ordinary name")
+            variable = scope.bind(item.optional_vars, Type.STR)
+            resource = self.ident("temporary")
+            body = self.block(node.body, scope)
+            return ["{", *self.indent([
+                f"let {resource} = py_tempfile::Guard::new({self.location(call)});",
+                f"{variable.rust_name} = Some({resource}.path());", *body]), "}"]
         if isinstance(node, ast.Assign):
             return self.assignment(node, scope)
         if isinstance(node, ast.AnnAssign):
@@ -2765,6 +2791,8 @@ class Compiler:
         for node in statements:
             if isinstance(node, ast.Return):
                 return True
+            if isinstance(node, ast.With) and cls.returns(node.body):
+                return True
             if isinstance(node, ast.If) and cls.returns(node.body) and cls.returns(node.orelse):
                 return True
         return False
@@ -2822,11 +2850,16 @@ class Compiler:
             a1_runtime = ["mod py_stringprep {", (native / "stringprep_a1.rs").read_text(encoding="utf-8").rstrip(),
                           "mod data {", (native / "stringprep_a1_data.rs").read_text(encoding="utf-8").rstrip(),
                           "}", "}"]
+        if self.needs_tempfile:
+            needle = "        std::process::exit(1)"
+            assert runtime.count(needle) == 1
+            runtime = runtime.replace(needle, "        super::py_tempfile::cleanup_all();\n" + needle)
         bytes_runtime: list[str] = []
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_os, "py_os", "os.rs"),
+                                         (self.needs_tempfile, "py_tempfile", "tempfile.rs"),
                                          (self.needs_glob, "py_glob", "glob.rs"),
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_html, "py_html", "html.rs"),

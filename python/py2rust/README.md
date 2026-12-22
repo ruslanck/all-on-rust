@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [tempfile](https://docs.python.org/3.12/library/tempfile.html#tempfile.TemporaryDirectory) | Только `with TemporaryDirectory() as name` в явно заданном приватном TMPDIR Linux x86_64. |
 | [glob](https://docs.python.org/3.12/library/glob.html#glob.iglob) | Только перебор видимых имён текущего каталога через `for name in iglob('*')`. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
@@ -973,6 +974,41 @@ for name in iglob("*"):
 Пути, вычисляемый шаблон, любые другие маски, именованные аргументы,
 рекурсия, glob.glob, сохранение итератора и дополнительные glob API не поддержаны.
 
+## tempfile.TemporaryDirectory: приватный временный каталог
+
+~~~python
+from tempfile import TemporaryDirectory
+with TemporaryDirectory() as name:
+    print(name)
+print(name)
+~~~
+
+Поддерживается только один вызов конструктора без аргументов непосредственно в
+`with ... as имя`; импорты и псевдонимы допустимы. Имя остаётся обычной Unicode
+строкой после выхода, но сам каталог удаляется. Допустимы вложенные блоки,
+return, break и continue; при контролируемой ошибке выполнения Py2Rust также
+очищает зарегистрированные каталоги. Для Linux x86_64 требуется заранее созданный
+владельцем приватный каталог TMPDIR: абсолютный канонический путь без
+символических ссылок, права ровно 0700, владелец — текущий эффективный UID;
+`umask` должен разрешать владельцу rwx. TMPDIR обязателен, системный каталог
+по умолчанию не используется. Пример создания **новой синтетической** папки
+для эксперимента: `mkdir -m 700 "$(pwd)/synthetic-private"`, затем запуск
+нативной программы с `TMPDIR="$(pwd)/synthetic-private" ./program`.
+
+Нативный Rust использует Linux getrandom, mkdirat и unlinkat с дескриптором
+исходного родителя; случайные имена отличаются от Python. Сопоставляются
+идентификаторы устройства и inode родителя и созданного дочернего каталога,
+проверяются тип, владелец и права. Удаляется только созданный пустой каталог,
+никогда не рекурсивно. При обнаружении замены или непустого каталога очистка
+отклоняется; каталог сохраняется, программа сообщает об ошибке. Внешнее
+одновременное изменение приватного каталога процессами того же владельца,
+включая узкое окно между проверкой и удалением, вне контракта; не используйте
+общие каталоги. Если после создания невозможно подтвердить принадлежность
+каталога, он консервативно остаётся на месте, без попытки удалить чужой путь.
+Аварийное завершение ОС/kill также не гарантирует очистку.
+Нет файловой записи, иных аргументов/способов создания или API tempfile.
+Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
+
 ## Проверка
 
 ~~~bash
@@ -1009,6 +1045,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/tempfile_conformance.py            # только синтетический TMPDIR, жизненный цикл и границы
 python3 tests/glob_conformance.py                # синтетические каталоги, границы и диагностика; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
