@@ -193,6 +193,7 @@ def main():
                 "ipaddress": ([], ["IPv4Address"]),
                 "pathlib": ([], ["PurePosixPath"]),
                 "posixpath": ([], ["join", "basename"]),
+                "ntpath": ([], ["splitdrive", "basename"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -293,6 +294,11 @@ def main():
                     expected["required_use"] = (
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
+                    )
+                if name == "ntpath":
+                    expected["required_use"] = (
+                        "ntpath.splitdrive(one str expression, positional or p=); "
+                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem"
                     )
                 if name == "pathlib":
                     expected["required_use"] = (
@@ -418,6 +424,59 @@ def main():
             "from posixpath import join as print", "import posixpath as __annotations__",
         ):
             check(f"posixpath: reject import {statement}", rejection, statement + "\n", line=1)
+        nt_src = "import ntpath as NP\nfrom ntpath import splitdrive as S, basename as B\n"
+        check("ntpath: Windows drives, UNC, aliases, tuple use and Unicode", positive, r"""
+            import ntpath, math
+            import ntpath as NP
+            from ntpath import splitdrive, splitdrive as S, basename, basename as B
+            from pathlib import PurePosixPath as P
+            name = "🦆:" + "dir\\é"
+            pair = S(name)
+            print(pair, pair[0], pair[-1], len(pair), bool(pair), f"{pair}")
+            print(pair == P("🦆:", "dir\\é").parts, S("a:b") < S("z:a"))
+            print(NP.splitdrive(p="//?/uNc/sérver/shäre/file"), ntpath.basename("/\\host\\share/file"))
+            print(splitdrive("x:/dir"), B(p=name), basename("a\\b/"), math.sqrt(4.0))
+            print(S(""), bool(S("")), S("//abc"), B("//server/share"))
+            print(S("\x00:\x7f/'\""), B("é:foo"), S("//./pipe/thing"))
+            i = -2
+            print(pair[i+1], B(S("C:/tmp/file")[1]))
+        """)
+        check("ntpath: supported expressions and evaluation", positive, """
+            from ntpath import splitdrive, basename
+            def echo(s: str)->str:
+                print(s)
+                return s
+            name = "x:/first/"
+            print(splitdrive(echo(name)))
+            for i in range(3):
+                name = splitdrive(name)[0] + basename("a/file")
+                print(name, basename(echo(name)), bool(splitdrive(name)))
+            print(basename("x") if len(name)>0 else "")
+        """)
+        for value in (2, -3, 2**63, -(2**63)-1):
+            try:
+                ("", "")[value]
+            except IndexError as exc:
+                error = ("IndexError: " + str(exc)).encode()
+            check(f"ntpath: tuple index {value}", runtime_reject,
+                  nt_src + f"print(S('x')[{value}])\n", 3, error, python_error=error)
+        for expression in (
+            "S()", "S(2)", "S(b'a')", "S(None)", "S(p='x', q='y')",
+            "S('x', p='y')", "S(x='x')", "S(*['a'])", "S(**{'p':'x'})",
+            "S('x','y')", r"S('\ud800')", "S('a')[:1]", "S('a')[True]",
+            "S('a').append('x')", "S('a') == ['','a']",
+            "B()", "B('a','b')", "B(1)", "B(b'a')", "B(p='a', q='b')",
+            "B('a',p='b')", "B(x='a')", "B(*['a'])", "B(**{'p':'x'})",
+            "NP.normpath('abc')", "NP.exists('a')", "NP.abspath('x')",
+            "NP.join('a','b')", "B(True)",
+        ):
+            check(f"ntpath: reject {expression}", rejection,
+                  nt_src + f"print({expression})\n", line=3)
+        for statement in (
+            "from ntpath import *", "from ntpath import exists",
+            "from ntpath import splitdrive as print", "import ntpath as __annotations__",
+        ):
+            check(f"ntpath: reject import {statement}", rejection, statement + "\n", line=1)
         path_src = "import pathlib as PL\nfrom pathlib import PurePosixPath as P\n"
         check("pathlib: name and suffix, joined literal paths, imports and string result", positive, """
             import pathlib, math

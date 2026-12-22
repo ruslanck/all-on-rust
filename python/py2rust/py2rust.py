@@ -238,6 +238,8 @@ PATHLIB_REQUIRED_USE = ("pathlib.PurePosixPath(0..8 positional Unicode string li
                         "name/suffix/parts; read-only tuple[str], no filesystem")
 POSIXPATH_REQUIRED_USE = ("posixpath.join(1..8 positional str expressions or sole a=); "
                            "basename(one str expression, positional or p=); lexical POSIX only, no filesystem")
+NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=); "
+                       "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 UUID_REQUIRED_USE = ("uuid.UUID(one ASCII string literal <=65536 bytes, positional or hex=).hex; "
                      "CPython 3.12.16 parsing; immediate access only; no generation")
 TIME_FIELDS = ("tm_year", "tm_mon", "tm_mday", "tm_hour", "tm_min", "tm_sec",
@@ -296,6 +298,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "ipaddress": ModuleAdapter({}, {"IPv4Address": 1}),
     "pathlib": ModuleAdapter({}, {"PurePosixPath": 0}),
     "posixpath": ModuleAdapter({}, {"join": 1, "basename": 1}),
+    "ntpath": ModuleAdapter({}, {"splitdrive": 1, "basename": 1}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -366,6 +369,7 @@ def capabilities() -> dict:
                 **({"required_use": IPADDRESS_REQUIRED_USE} if name == "ipaddress" else {}),
                 **({"required_use": PATHLIB_REQUIRED_USE} if name == "pathlib" else {}),
                 **({"required_use": POSIXPATH_REQUIRED_USE} if name == "posixpath" else {}),
+                **({"required_use": NTPATH_REQUIRED_USE} if name == "ntpath" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -489,6 +493,8 @@ class Compiler:
         self.needs_ipaddress = False
         self.needs_pathlib = False
         self.needs_posixpath = False
+        self.needs_ntpath = False
+        self.needs_ntpath_pair = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -632,7 +638,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "ipaddress", "json", "numbers", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "ipaddress", "json", "numbers", "ntpath", "pathlib", "posixpath", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2030,6 +2036,17 @@ class Compiler:
         joined = ", ".join(f"&({value})" for value in values)
         return Value(Type.STR, f"py_posixpath::join(&[{joined}])")
 
+    def ntpath_call(self, node: ast.Call, scope: Scope, member: str) -> Value:
+        api = f"ntpath.{member}"
+        fields = self.restricted_arguments(node, ("p",), 1, ("p",), api)
+        arg = fields["p"]
+        value = self.require(self.expr(arg, scope), Type.STR, arg)
+        self.needs_ntpath = True
+        if member == "splitdrive":
+            self.needs_ntpath_pair = True
+            return Value(Type.PATH_PARTS, f"py_pathlib::from_pair(py_ntpath::splitdrive(&({value})))")
+        return Value(Type.STR, f"py_ntpath::basename(&({value}))")
+
     def urllib_quote(self, node: ast.Call, scope: Scope) -> Value:
         api = URLLIB_IMPORT + ".quote"
         args = self.restricted_arguments(node, ("string", "safe"), 2, ("string",), api)
@@ -2101,6 +2118,8 @@ class Compiler:
             return self.xml_fromstring(node)
         if binding == ("email", "format_datetime"):
             return self.email_format_datetime(node)
+        if binding and binding[0] == "ntpath" and binding[1] in ("splitdrive", "basename"):
+            return self.ntpath_call(node, scope, binding[1])
         if binding and binding[0] == "posixpath" and binding[1] in ("join", "basename"):
             return self.posixpath_call(node, scope, binding[1])
         if binding == ("urllib", "quote"):
@@ -2370,6 +2389,8 @@ class Compiler:
                 self.error(node, "module annotations with configparser require an unshadowed __annotations__")
             if any(mod == "pathlib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with pathlib require an unshadowed __annotations__")
+            if any(mod == "ntpath" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with ntpath require an unshadowed __annotations__")
             if any(mod == "posixpath" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with posixpath require an unshadowed __annotations__")
             if any(mod == "shlex" for mod, _ in self.imports.values()):
@@ -2633,6 +2654,7 @@ class Compiler:
                                          (self.needs_uuid, "py_uuid", "uuid_hex.rs"),
                                          (self.needs_ipaddress, "py_ipaddress", "ipaddress_v4.rs"),
                                          (self.needs_posixpath, "py_posixpath", "posixpath.rs"),
+                                         (self.needs_ntpath, "py_ntpath", "ntpath.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),
@@ -2647,10 +2669,16 @@ class Compiler:
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_shlex {", (native / "shlex.rs").read_text(encoding="utf-8").rstrip(),
                               "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
-        if self.needs_pathlib:
+        if self.needs_pathlib or self.needs_ntpath_pair:
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_pathlib {", (native / "pathlib_posix.rs").read_text(encoding="utf-8").rstrip(),
                               "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
+            if self.needs_ntpath_pair:
+                # The shared string-tuple type keeps its existing repr, indexing,
+                # and comparison semantics. Inject only when splitdrive is used,
+                # preserving prior generated Rust byte-for-byte.
+                bytes_runtime.insert(len(bytes_runtime) - 1,
+                                     "pub fn from_pair(pair: (String, String)) -> Parts { Parts(vec![pair.0, pair.1].into()) }")
         csv_runtime: list[str] = []
         if self.needs_csv:
             src = Path(__file__).with_name("native") / "csv_reader.rs"

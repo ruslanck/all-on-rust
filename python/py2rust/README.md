@@ -101,6 +101,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [ipaddress](https://docs.python.org/3.12/library/ipaddress.html) | `IPv4Address(ASCII-литерал).compressed`, строгая проверка четырёх десятичных октетов. |
 | [pathlib](https://docs.python.org/3.12/library/pathlib.html) | `PurePosixPath(...).name`, `.suffix`, `.parts` для позиционных строковых литералов, без файлов. |
 | [posixpath](https://docs.python.org/3.12/library/os.path.html) | `join` (1–8 строк), `basename` (одна строка); лексические POSIX-правила, без файлов. |
+| [ntpath](https://docs.python.org/3.12/library/os.path.html) | `splitdrive` и `basename` одной строки; лексические Windows-правила, без файлов. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -754,6 +755,25 @@ print(p.basename("/home/user/") == "")  # True
 
 Другие ключевые аргументы, распаковка аргументов, более восьми аргументов `join`, байты, объекты пути и прочие API модуля явно отклоняются при трансляции. Нет обращения к файловой системе, сетям, символическим ссылкам или ОС; лексический результат не зависит от ОС хоста. Python при запуске результата не нужен.
 
+### Диск и последний компонент Windows-пути
+
+~~~python
+import ntpath as np
+from ntpath import splitdrive as sd, basename
+
+path = "C:/Users/Катя/file.txt"
+drive_and_tail = sd(path)
+print(drive_and_tail)  # ('C:', '/Users/Катя/file.txt')
+print(drive_and_tail[0], drive_and_tail[-1], len(drive_and_tail))
+print(np.splitdrive("//server/share/a"))  # ('//server/share', '/a')
+print(basename(p=path))  # file.txt
+print(np.basename("C:/folder/") == "")  # True
+~~~
+
+`ntpath.splitdrive` и `ntpath.basename` принимают ровно одно поддерживаемое выражение типа `str`, позиционно или `p=`. Нативная реализация воспроизводит лексическое поведение CPython 3.12.16 независимо от ОС хоста: оба разделителя, диски с двоеточием после первого символа Unicode, UNC-пути (в том числе расширенный префикс `//?/UNC/` без учёта регистра), пути устройств, пустые и незавершённые UNC, ведущие и завершающие разделители. В `splitdrive` сохраняется исходное написание, первая часть плюс вторая всегда дают исходную строку. `basename` исключает диск/UNC и возвращает последний компонент, в том числе пустой при завершающем разделителе.
+
+`splitdrive` возвращает неизменяемый кортеж из двух строк: его можно сохранить, вывести с точным представлением Python, читать по индексам целых i128 (отрицательные индексы и ошибки IndexError), использовать `len`, `bool` и сравнивать с таким же типом строкового кортежа (включая `PurePosixPath.parts`). `basename` возвращает обычную строку. Допустимы скалярные символы Unicode, включая управляющие символы как лексические данные; одиночные суррогаты не представимы в Rust. Нет распаковки кортежа, срезов, произвольных литералов кортежа, итерации и изменения, распаковки аргументов, других API, байтов и объектов пути. Нет файлового ввода-вывода или обращения к ОС, без проверки существования и разрешения ссылок. Проверки выполнены на Linux, нативный запуск на Windows не проверялся. Python при запуске результата не нужен.
+
 ## Проверка
 
 ~~~bash
@@ -784,6 +804,7 @@ python3 tests/uuid_hex_conformance.py            # разбор ASCII UUID, то
 python3 tests/ipaddress_v4_conformance.py        # ASCII IPv4, точная строка и диагностика; debug и -O
 python3 tests/pathlib_posix_conformance.py       # лексические POSIX-пути, точный кортеж и ошибки; debug и -O
 python3 tests/posixpath_conformance.py           # соединение и basename, Unicode, пустые строки и слеши; debug и -O
+python3 tests/ntpath_conformance.py             # Windows splitdrive, basename, UNC, Unicode; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O
