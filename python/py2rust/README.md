@@ -94,6 +94,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [email](https://docs.python.org/3.12/library/email.utils.html#email.utils.format_datetime) | Только `email.utils.format_datetime` для прямо записанного конструктора из целочисленных литералов с явным UTC. |
 | [urllib](https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.quote) | Только `urllib.parse.quote` для текста UTF-8 и необязательного литерала `safe`, без сетевого ввода/вывода. |
 | [http](https://docs.python.org/3.12/library/http.html#http.HTTPStatus) | Только `HTTPStatus(целочисленный литерал).phrase`, 62 кода CPython 3.12.16; без HTTP-ввода/вывода. |
+| [calendar](https://docs.python.org/3.12/library/calendar.html) | `isleap(year)` и `monthrange(year, month)` для позиционных `int`; понедельник — 0. |
 | [datetime](https://docs.python.org/3.12/library/datetime.html#datetime.date.fromisoformat) | Только `date.fromisoformat(строковый литерал YYYY-MM-DD).isoformat()`, с проверкой григорианской даты. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
@@ -639,6 +640,20 @@ print(date.fromisoformat("0001-01-01").isoformat())
 
 Поддерживается только один позиционный строковый литерал из ASCII-цифр и дефисов в формате `YYYY-MM-DD` с немедленным вызовом `.isoformat()` без аргументов. Можно импортировать `date` напрямую или через `datetime`, в том числе с псевдонимами. Результат — обычная строка. Нативный код проверяет год (1–9999), месяц и день по григорианскому календарю, включая високосные годы. Для числа вне диапазона генерируется `ValueError` при запуске бинарника, как в CPython 3.12.16. Динамические строки, сокращённые ISO-формы, ISO-недели, годы со знаком, хранение объекта даты, другие методы, арифметика дат и текущее время не поддерживаются. Для UTC-форматирования через `email.utils.format_datetime` сохраняется прежний синтаксис.
 
+### Високосные годы и границы месяца
+
+~~~python
+from calendar import isleap, monthrange
+
+first_weekday, day_count = monthrange(2024, 2)
+print(isleap(2024), first_weekday, day_count)  # True 3 29; понедельник — 0
+print(monthrange(0, 2)[1])                    # 29
+~~~
+
+`calendar.isleap(year)` проверяет високосность. `calendar.monthrange(year, month)` возвращает пару из дня недели первого числа и количества дней. Аргументы — только позиционные выражения типа `int` в диапазоне i128: год может быть нулём или отрицательным, месяц должен быть от 1 до 12. При неверном месяце бинарник выдаёт `calendar.IllegalMonthError`.
+
+Пару можно распаковать в два разных имени, читать по целочисленному литералу (также `-1` и `-2`), напечатать, преобразовать в строку, проверить через `bool` и `len` или сравнить с другой такой парой. Полное отображение зафиксировано по CPython **3.12.16**: например, `(calendar.THURSDAY, 29)`. Отдельный день недели печатается как число, допускает `int`, `float`, `bool`, `str` и сравнение с `int` или другим таким днём. Для арифметики или хранения в списке сначала преобразуй день через `int`. Нет произвольных кортежей, динамических индексов, срезов, обхода пары, атрибутов перечисления, именованных аргументов или других API календаря.
+
 ## Проверка
 
 ~~~bash
@@ -662,6 +677,7 @@ python3 tests/email_datetime_conformance.py      # формат даты UTC, к
 python3 tests/urllib_quote_conformance.py        # ASCII, Unicode и safe; debug и -O
 python3 tests/http_status_conformance.py         # 62 кода/фразы и неверные коды; debug и -O
 python3 tests/date_conformance.py                # границы дат, 400-летний цикл и ошибки; debug и -O
+python3 tests/calendar_conformance.py            # високосность, monthrange, 400-летние циклы и ошибки; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

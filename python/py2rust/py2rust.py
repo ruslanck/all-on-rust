@@ -73,6 +73,8 @@ class Type(Enum):
     BYTES = ("bytes", "py_bytes::Bytes")
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
+    MONTH_RANGE = ("calendar monthrange tuple", "py_calendar::MonthRange")
+    CALENDAR_DAY = ("calendar.Day", "i128")
     CONFIG = ("ConfigParser", "py_config::Parser")
     XML_ELEMENT = ("XML Element", "py_xml::Element")
     XML_TEXT = ("XML text or None", "Option<String>")
@@ -221,6 +223,8 @@ HTTP_REQUIRED_USE = ("http.HTTPStatus(one positional signed i128 integer literal
                      "CPython 3.12.16 registry; immediate access only; no HTTP I/O")
 DATE_REQUIRED_USE = ("datetime.date.fromisoformat(one positional literal ASCII YYYY-MM-DD).isoformat(); "
                      "immediate use only; no compact or week dates, clock or arithmetic")
+CALENDAR_REQUIRED_USE = ("calendar.isleap(one positional int); calendar.monthrange(two positional int values); "
+                         "signed i128, Gregorian, CPython 3.12.16 tuple display and literal indexing")
 DATE_ISO_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
@@ -230,6 +234,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "base64": ModuleAdapter({}, {"b64encode": 1, "b64decode": 1}),
     "binascii": ModuleAdapter({}, {"hexlify": 1, "unhexlify": 1}),
     "bisect": ModuleAdapter({}, {"bisect_left": 2, "bisect_right": 2}),
+    "calendar": ModuleAdapter({}, {"isleap": 1, "monthrange": 2}),
     "cmath": ModuleAdapter({}, {"phase": 1}),
     "codecs": ModuleAdapter({}, {"decode": 3}),
     "collections": ModuleAdapter({}, {"Counter": 1}),
@@ -331,6 +336,7 @@ def capabilities() -> dict:
                 **({"required_use": URLLIB_REQUIRED_USE} if name == "urllib" else {}),
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
+                **({"required_use": CALENDAR_REQUIRED_USE} if name == "calendar" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -398,7 +404,7 @@ class Scope:
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.CONFIG:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
-        if self.signature is None and name.id == "__annotations__" and kind == Type.STRUCT_ONE:
+        if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
         if self.signature is None and name.id == "__annotations__" and kind == Type.BYTE_ARRAY:
             self.compiler.error(name, "cannot replace the module annotation mapping with an array")
@@ -445,6 +451,7 @@ class Compiler:
         self.needs_urllib = False
         self.needs_http = False
         self.needs_date = False
+        self.needs_calendar = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -588,7 +595,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata", "urllib", "xml"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "calendar", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata", "urllib", "xml"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -841,6 +848,20 @@ class Compiler:
                 method = ("table" if isinstance(field, TomlTableType) else
                           {Type.INT: "int", Type.BOOL: "boolean", Type.STR: "string"}[field])
                 return Value(field, f"({obj.text}).{method}({rust_string(key.value)})")
+            if obj.kind == Type.MONTH_RANGE:
+                literal = key
+                sign = 1
+                if isinstance(literal, ast.UnaryOp) and isinstance(literal.op, (ast.UAdd, ast.USub)):
+                    sign = -1 if isinstance(literal.op, ast.USub) else 1
+                    literal = literal.operand
+                if not (isinstance(literal, ast.Constant) and type(literal.value) is int):
+                    self.error(key, "calendar.monthrange tuple requires a signed integer literal index")
+                signed = sign * literal.value
+                if not INT_MIN <= signed <= INT_MAX:
+                    self.error(key, "calendar.monthrange index is outside the signed 128-bit range")
+                index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
+                kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
+                return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
             if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE):
                 if isinstance(key, ast.Slice):
                     which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple"}.get(obj.kind, "list")
@@ -921,7 +942,7 @@ class Compiler:
             return f"({s}).is_some_and(|text| !text.is_empty())"
         if value.kind == Type.BOOL:
             return s
-        if value.kind == Type.INT:
+        if value.kind in (Type.INT, Type.CALENDAR_DAY):
             return f"({s}) != 0"
         if value.kind == Type.FLOAT:
             return f"({s}) != 0.0"
@@ -933,7 +954,7 @@ class Compiler:
             return f"({s}).len() != 0"
         if isinstance(value.kind, TomlTableType):
             return f"({s}).len() != 0"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
             return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
@@ -955,13 +976,13 @@ class Compiler:
             self.error(node, "a whole CSV row cannot be formatted in this subset; print its fields instead")
         if value.kind == Type.STR:
             return value.text
-        if value.kind == Type.INT:
+        if value.kind in (Type.INT, Type.CALENDAR_DAY):
             return f"({value.text}).to_string()"
         if value.kind == Type.FLOAT:
             return f"py_rt::fstr({value.text})"
         if value.kind == Type.COMPLEX:
             return f"({value.text}).text()"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
@@ -1061,7 +1082,7 @@ class Compiler:
                     return f"{{ let _ = {v.text}; None::<String> }}"
                 return f"Some({v.text})" if v.kind == Type.STR else v.text
             return Value(Type.BOOL, f"({option(left)}) {token} ({option(right)})")
-        if left.kind != right.kind:
+        if left.kind != right.kind and {left.kind, right.kind} != {Type.INT, Type.CALENDAR_DAY}:
             self.error(node, "comparison operands must have the same type")
         if isinstance(left.kind, TomlTableType):
             self.error(node, "comparing TOML tables is unsupported")
@@ -1391,6 +1412,13 @@ class Compiler:
         if module == "collections":
             self.error(node, "collections.Counter requires an immediate .most_common(n) in this subset")
         values = [self.expr(arg, scope) for arg in node.args]
+        if module == "calendar":
+            args = [self.require(value, Type.INT, arg) for value, arg in zip(values, node.args)]
+            self.needs_calendar = True
+            if member == "isleap":
+                return Value(Type.BOOL, f"py_calendar::isleap({args[0]})")
+            assert member == "monthrange"
+            return Value(Type.MONTH_RANGE, f"py_calendar::monthrange({args[0]}, {args[1]}, {self.location(node)})")
         if module == "math":
             return self.math_call(member, node, values[0])
         if module == "cmath" and member == "phase":
@@ -1405,7 +1433,7 @@ class Compiler:
         if name == "len":
             if isinstance(arg.kind, TomlTableType):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.BYTE_ARRAY, Type.CONFIG):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.BYTE_ARRAY, Type.CONFIG):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -1417,13 +1445,15 @@ class Compiler:
             value = self.require(arg, Type.FLOAT, node.args[0])
             return Value(Type.FLOAT, f"({value}).abs()")
         if name == "int":
-            if arg.kind == Type.INT:
-                return arg
+            if arg.kind in (Type.INT, Type.CALENDAR_DAY):
+                return Value(Type.INT, arg.text)
             if arg.kind == Type.BOOL:
                 return Value(Type.INT, f"if {arg.text} {{ 1_i128 }} else {{ 0_i128 }}")
             value = self.require(arg, Type.FLOAT, node.args[0])
             return Value(Type.INT, f"py_rt::float_to_int({value}, {loc})")
         if name == "float":
+            if arg.kind == Type.CALENDAR_DAY:
+                return Value(Type.FLOAT, f"({arg.text}) as f64")
             if arg.kind == Type.BOOL:
                 return Value(Type.FLOAT, f"if {arg.text} {{ 1.0_f64 }} else {{ 0.0_f64 }}")
             return Value(Type.FLOAT, self.to_float(arg, node.args[0]))
@@ -2101,6 +2131,17 @@ class Compiler:
             rhs = self.require(self.expr(node.value, scope), Type.STRUCT_ONE, node.value)
             variable = scope.bind(target, Type.INT)
             return [f"{variable.rust_name} = Some(({rhs}).0);"]
+        if (len(node.targets) == 1 and isinstance(node.targets[0], (ast.Tuple, ast.List))
+                and len(node.targets[0].elts) == 2 and all(isinstance(e, ast.Name) for e in node.targets[0].elts)):
+            targets = node.targets[0].elts
+            if targets[0].id == targets[1].id:
+                self.error(node, "calendar.monthrange unpacking requires two distinct names")
+            rhs = self.require(self.expr(node.value, scope), Type.MONTH_RANGE, node.value)
+            first = scope.bind(targets[0], Type.CALENDAR_DAY)
+            second = scope.bind(targets[1], Type.INT)
+            tmp = self.ident("month_range")
+            return [f"let {tmp} = {rhs};", f"{first.rust_name} = Some({tmp}.0);",
+                    f"{second.rust_name} = Some({tmp}.1);"]
         if not all(isinstance(target, ast.Name) for target in node.targets):
             self.error(node, "assignment targets must be simple variable names")
         value = self.expr(node.value, scope)
@@ -2388,6 +2429,7 @@ class Compiler:
                                          (self.needs_urllib, "py_urllib", "urllib_quote.rs"),
                                          (self.needs_http, "py_http", "http_status.rs"),
                                          (self.needs_date, "py_date", "date.rs"),
+                                         (self.needs_calendar, "py_calendar", "calendar.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),

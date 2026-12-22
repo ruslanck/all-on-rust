@@ -186,6 +186,7 @@ def main():
             ), desc(version)
             manifest = {
                 "array": ([], ["array"]),
+                "calendar": ([], ["isleap", "monthrange"]),
                 "codecs": ([], ["decode"]),
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
@@ -282,6 +283,11 @@ def main():
                 if name == "email":
                     expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
                                                 "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
+                if name == "calendar":
+                    expected["required_use"] = (
+                        "calendar.isleap(one positional int); calendar.monthrange(two positional int values); "
+                        "signed i128, Gregorian, CPython 3.12.16 tuple display and literal indexing"
+                    )
                 if name == "http":
                     expected["required_use"] = ("http.HTTPStatus(one positional signed i128 integer literal).phrase; "
                                                 "CPython 3.12.16 registry; immediate access only; no HTTP I/O")
@@ -335,6 +341,77 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        calendar_src = "import calendar as cal\n"
+        check("calendar: proleptic extremes and imported aliases", positive, """
+            import calendar
+            import calendar as cal
+            from calendar import isleap as leap, monthrange as mr
+            from calendar import isleap, monthrange
+            print(leap(-400), cal.isleap(0), calendar.isleap(1900), isleap(2000))
+            print(mr(-170141183460469231731687303715884105728, 2)[0])
+            print(monthrange(170141183460469231731687303715884105727, 2)[-1])
+        """)
+        check("calendar: typed tuple fields, unpacking, comparison and evaluation order", positive, """
+            import calendar as cal
+            from datetime import date
+
+            def year() -> int:
+                print("year")
+                return -100
+
+            def month() -> int:
+                print("month")
+                return 2
+
+            pair = cal.monthrange(year(), month())
+            day, days = pair
+            [other, count] = cal.monthrange(300, 2)
+            print(day, int(day), float(day), bool(day), str(day), days, count, day == other)
+            print(pair[-2], pair[-1], len(pair), bool(pair), pair == cal.monthrange(300, 2))
+            print(day == 3, 5 > day, day < days, int(day) + days)
+            print(date.fromisoformat("2000-02-29").isoformat())
+            if False:
+                print(cal.monthrange(0, 99)[1])
+        """)
+        if sys.version_info[:3] == (3, 12, 16):
+            check("calendar: exact CPython tuple representation", positive, calendar_src + """
+p = cal.monthrange(2024, 2)
+print(p, str(p), f"{p}", p[0], str(p[0]))
+print(cal.monthrange(2024, 4), cal.monthrange(2024, 12))
+""")
+        for expression, error in (
+            ("cal.monthrange(0, 0)", b"calendar.IllegalMonthError: bad month number 0; must be 1-12"),
+            ("cal.monthrange(-400, 13)", b"calendar.IllegalMonthError: bad month number 13; must be 1-12"),
+            ("cal.monthrange(2024, -170141183460469231731687303715884105728)",
+             b"calendar.IllegalMonthError: bad month number -170141183460469231731687303715884105728; must be 1-12"),
+            ("cal.monthrange(0, 1)[2]", b"IndexError: tuple index out of range"),
+            ("cal.monthrange(0, 1)[-3]", b"IndexError: tuple index out of range"),
+            ("cal.monthrange(0, 1)[170141183460469231731687303715884105727]",
+             b"IndexError: cannot fit 'int' into an index-sized integer"),
+        ):
+            check(f"calendar: runtime error {expression}", runtime_reject,
+                  calendar_src + f"print({expression})\n", 2, error, python_error=error)
+        for expression in (
+            "cal.isleap()", "cal.isleap(1, 2)", "cal.isleap(2024.0)", "cal.isleap(True)",
+            "cal.isleap(year=2024)", "cal.isleap(*[2024])",
+            "cal.isleap(170141183460469231731687303715884105728)",
+            "cal.monthrange(2024)", "cal.monthrange(2024, 1, 2)", "cal.monthrange(2024, True)",
+            "cal.monthrange(2024, '1')", "cal.monthrange(year=2024, month=1)",
+            "cal.monthrange(2024, 2)[True]", "cal.monthrange(2024, 2)[1.0]",
+            "cal.monthrange(2024, 2)[0:1]", "cal.monthrange(2024, 2)[1-1]",
+            "cal.monthrange(2024, 2)[0].name", "[cal.monthrange(2024, 2)[0]]",
+            "cal.weekday(2024, 2, 1)", "cal.isleap",
+        ):
+            check(f"calendar: reject {expression}", rejection, calendar_src + f"print({expression})\n")
+        for statement in (
+            "from calendar import *", "from calendar import Day", "from calendar import monthrange as print",
+            "import calendar as __annotations__", "import calendar.other",
+        ):
+            check(f"calendar: reject import {statement}", rejection, statement + "\n", line=1)
+        check("calendar: reject dynamic tuple index", rejection,
+              calendar_src + "p = cal.monthrange(2000, 1)\ni = 0\nprint(p[i])\n", line=4)
+        check("calendar: reject repeated unpacking name", rejection,
+              calendar_src + "a, a = cal.monthrange(2000, 1)\n", line=2)
         iso_src = "from datetime import date as CalendarDate\n"
         check("datetime: date boundaries and string result", positive, iso_src + """
 stamp = CalendarDate.fromisoformat("2000-02-29").isoformat()
