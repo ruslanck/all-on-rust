@@ -190,6 +190,7 @@ def main():
                 "re": ([], ["fullmatch"]),
                 "html": ([], ["escape"]),
                 "xml": ([], ["fromstring"]),
+                "email": ([], ["format_datetime"]),
                 "tomllib": ([], ["loads"]),
                 "configparser": ([], ["ConfigParser"]),
                 "shlex": ([], ["split"]),
@@ -272,6 +273,9 @@ def main():
                     expected["required_use"] = ("xml.etree.ElementTree.fromstring(one positional XML literal <=65536 UTF-8 bytes); "
                                                 "Element.findtext(positional literal direct-child tag, optional literal str/None default); "
                                                 "plain XML only, no references, namespaces, other markup or I/O")
+                if name == "email":
+                    expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
+                                                "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
                 if name == "html":
                     expected["required_use"] = "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"
                 if name == "configparser":
@@ -319,6 +323,63 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        date_src = "from datetime import datetime as Date, UTC\nfrom email.utils import format_datetime as fmt\n"
+        check("email: exact UTC date string and optional GMT argument", positive, date_src + """
+date = fmt(Date(1, +1, 1, tzinfo=UTC))
+print(date, date == "Mon, 01 Jan 0001 00:00:00 +0000")
+print(fmt(Date(2000, 2, 29, 9, 8, 7, 999999, tzinfo=UTC), True))
+print(fmt(usegmt=False, dt=Date(month=12, year=9999, day=31, tzinfo=UTC)))
+""", to_stdout=True)
+        check("email: module aliases, named members and timezone.utc", positive, """
+            import datetime
+            import datetime as d
+            import email.utils
+            import email.utils as u
+            from email import utils as m
+            from datetime import timezone as tz
+            print(email.utils.format_datetime(datetime.datetime(1900, 3, 1, tzinfo=datetime.UTC)))
+            print(u.format_datetime(d.datetime(2024, 2, 29, 0, 0, 1, tzinfo=d.timezone.utc)))
+            print(m.format_datetime(d.datetime(2026, 12, 22, tzinfo=tz.utc), usegmt=True))
+        """)
+        for field, stamp, message in (
+            ("year", "10000, 1, 1", b"year 10000 is out of range"),
+            ("month", "2024, 13, 1", b"month must be in 1..12"),
+            ("century", "1900, 2, 29", b"day is out of range for month"),
+            ("month length", "2024, 4, 31", b"day is out of range for month"),
+            ("hour", "2024, 1, 1, 24", b"hour must be in 0..23"),
+            ("minute", "2024, 1, 1, 0, 60", b"minute must be in 0..59"),
+            ("second", "2024, 1, 1, 0, 0, 60", b"second must be in 0..59"),
+            ("microsecond", "2024, 1, 1, 0, 0, 0, -1", b"microsecond must be in 0..999999"),
+        ):
+            error = b"ValueError: " + message
+            check(f"email: native rejects invalid {field}", runtime_reject,
+                  date_src + f"fmt(Date({stamp}, tzinfo=UTC))\n", 3, error, python_error=error)
+        for expression, message in (
+            ("fmt(Date(2020, 1, 1))", "requires the 'tzinfo' argument"),
+            ("fmt(Date(2020, 1, 1, tzinfo=None))", "must be explicit datetime.UTC"),
+            ("fmt(Date(2020, 1, 1, 0, 0, 0, 0, UTC))", "unsupported positional arguments"),
+            ("fmt(Date(2020, 1, 1, fold=0, tzinfo=UTC))", "unexpected or duplicate argument"),
+            ("fmt(Date(True, 1, 1, tzinfo=UTC))", "signed 32-bit integer literal"),
+            ("fmt(Date(1 + 1, 1, 1, tzinfo=UTC))", "signed 32-bit integer literal"),
+            ("fmt(Date(2147483648, 1, 1, tzinfo=UTC))", "signed 32-bit integer literal"),
+            ("fmt(Date(1, 1, 1, year=2, tzinfo=UTC))", "unexpected or duplicate argument"),
+            ("fmt(Date(1, 1, 1, tzinfo=UTC), 1)", "usegmt must be a literal bool"),
+            ("fmt(Date(1, 1, 1, tzinfo=UTC), True, usegmt=False)", "unexpected or duplicate argument"),
+            ("fmt(**args)", "unexpected or duplicate argument"),
+            ("fmt('2026-01-01')", "direct inline datetime"),
+            ("Date(2026, 1, 1, tzinfo=UTC)", "supported only inside"),
+            ("print(UTC)", "supported only inside"),
+        ):
+            check(f"email: reject unsupported form {expression}", rejection,
+                  date_src + expression + "\n", line=3, token=message)
+        for statement in (
+            "import email", "from email import message", "import email.message",
+            "from email.utils import parsedate", "from email.utils import *",
+            "from datetime import date", "from datetime import timedelta",
+            "from email.utils import format_datetime as __annotations__",
+            "from datetime import UTC as str",
+        ):
+            check(f"email: reject unsupported import {statement}", rejection, statement + "\n", line=1)
         xe = "from xml.etree.ElementTree import fromstring as parse\n"
         check("xml: first direct child, aliases, mixed text, empty and missing", positive, xe + """
 root = parse('<root><name lang="ru">чай<i />tail</name><name>other</name><empty/></root>')

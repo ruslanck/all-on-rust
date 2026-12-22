@@ -209,6 +209,12 @@ XML_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,127}")
 XML_REQUIRED_USE = ("xml.etree.ElementTree.fromstring(one positional XML literal <=65536 UTF-8 bytes); "
                     "Element.findtext(positional literal direct-child tag, optional literal str/None default); "
                     "plain XML only, no references, namespaces, other markup or I/O")
+EMAIL_IMPORT = "email.utils"
+EMAIL_PACKAGE = ("email", "<package>")
+EMAIL_REQUIRED_USE = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
+                      "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
+EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
+EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
 
 MODULES: dict[str, ModuleAdapter] = {
     "array": ModuleAdapter({}, {"array": 1}),
@@ -223,6 +229,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "dataclasses": ModuleAdapter({}, {}, decorators=("dataclass",)),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "difflib": ModuleAdapter({}, {"SequenceMatcher": 3}),
+    "email": ModuleAdapter({}, {"format_datetime": 1}),
     "enum": ModuleAdapter({}, {}, ("IntEnum",)),
     "fractions": ModuleAdapter({}, {"Fraction": 2}),
     "functools": ModuleAdapter({}, {"reduce": 3}),
@@ -308,6 +315,7 @@ def capabilities() -> dict:
                 **({"required_use": "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"}
                    if name == "html" else {}),
                 **({"required_use": XML_REQUIRED_USE} if name == "xml" else {}),
+                **({"required_use": EMAIL_REQUIRED_USE} if name == "email" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -418,6 +426,7 @@ class Compiler:
         self.needs_re = False
         self.needs_html = False
         self.needs_xml = False
+        self.needs_email = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -505,8 +514,16 @@ class Compiler:
                 if alias.name == XML_IMPORT:
                     bindings.append((alias, ("xml", None) if alias.asname else XML_PACKAGE))
                     continue
+                if alias.name == EMAIL_IMPORT:
+                    bindings.append((alias, ("email", None) if alias.asname else EMAIL_PACKAGE))
+                    continue
+                if alias.name == "datetime":
+                    bindings.append((alias, ("datetime", None)))
+                    continue
                 if alias.name == "xml":
                     self.error(alias, f"import the supported {XML_IMPORT} module explicitly")
+                if alias.name == "email":
+                    self.error(alias, f"import the supported {EMAIL_IMPORT} module explicitly")
                 self.validate_module(alias, alias.name)
                 bindings.append((alias, (alias.name, None)))
         else:
@@ -516,26 +533,37 @@ class Compiler:
                     if alias.name != "ElementTree":
                         self.error(alias, "xml.etree exposes only the ElementTree module in this subset")
                     bindings.append((alias, ("xml", None)))
+            elif module == "email":
+                for alias in node.names:
+                    if alias.name != "utils":
+                        self.error(alias, "email exposes only the utils module in this subset")
+                    bindings.append((alias, ("email", None)))
+            elif module == "datetime":
+                for alias in node.names:
+                    if alias.name not in EMAIL_DATETIME_INPUTS:
+                        self.error(alias, "datetime exposes only the constructor and UTC markers inside email.utils.format_datetime")
+                    bindings.append((alias, (module, alias.name)))
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                adapter = self.validate_module(node, "xml" if module == XML_IMPORT else module)
+                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email"}.get(module, module)
+                adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
                             and alias.name not in adapter.class_bases and alias.name not in adapter.decorators
                             and alias.name not in adapter.classinfo):
                         self.error(alias, f"unsupported {module} member {alias.name!r}")
-                    bindings.append((alias, ("xml" if module == XML_IMPORT else module, alias.name)))
+                    bindings.append((alias, (canonical, alias.name)))
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = "xml" if binding == XML_PACKAGE else alias.asname or alias.name
+            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE) else alias.asname or alias.name
             if binding[0] == "typing" and (
                     name in vars(builtins) or (name.startswith("__") and name.endswith("__"))):
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "difflib", "fnmatch", "html", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata", "xml"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata", "xml"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -693,7 +721,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding != XML_PACKAGE:
+            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -706,6 +734,10 @@ class Compiler:
                     and isinstance(receiver.value.value, ast.Name)
                     and self.imports.get(receiver.value.value.id) == XML_PACKAGE):
                 return "xml", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "utils"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == EMAIL_PACKAGE):
+                return "email", node.attr
         return None
 
     def expr(self, node: ast.expr, scope: Scope) -> Value:
@@ -734,6 +766,8 @@ class Compiler:
         binding = self.module_member(node)
         if binding is not None:
             module, member = binding
+            if module == "datetime":
+                self.error(node, "datetime is supported only inside email.utils.format_datetime")
             adapter = MODULES[module]
             if member in adapter.constants:
                 return adapter.constants[member]
@@ -1723,6 +1757,53 @@ class Compiler:
         fallback = self.constant(default).text
         return Value(Type.STR, f"({call}).unwrap_or_else(|| {fallback})")
 
+    def email_literals(self, node: ast.Call, fields: tuple[str, ...], positional: int,
+                       required: tuple[str, ...], api: str) -> dict[str, ast.expr]:
+        if len(node.args) > positional or any(isinstance(arg, ast.Starred) for arg in node.args):
+            self.error(node, f"unsupported positional arguments for {api}")
+        values = dict(zip(fields, node.args))
+        for arg in node.keywords:
+            if arg.arg not in fields or arg.arg in values:
+                self.error(arg, f"unexpected or duplicate argument for {api}: {arg.arg!r}")
+            values[arg.arg] = arg.value
+        for name in required:
+            if name not in values:
+                self.error(node, f"{api} requires the {name!r} argument")
+        return values
+
+    def email_i32(self, value: ast.expr, field: str) -> int:
+        sign = 1
+        literal = value
+        if isinstance(value, ast.UnaryOp) and isinstance(value.op, (ast.UAdd, ast.USub)):
+            sign = -1 if isinstance(value.op, ast.USub) else 1
+            literal = value.operand
+        if isinstance(literal, ast.Constant) and type(literal.value) is int:
+            n = sign * literal.value
+            if -(1 << 31) <= n < (1 << 31):
+                return n
+        self.error(value, f"datetime {field} must be a signed 32-bit integer literal")
+        raise AssertionError("unreachable")
+
+    def email_format_datetime(self, node: ast.Call) -> Value:
+        args = self.email_literals(node, ("dt", "usegmt"), 2, ("dt",), EMAIL_IMPORT + ".format_datetime")
+        dt = args["dt"]
+        if not (isinstance(dt, ast.Call) and self.module_member(dt.func) == ("datetime", "datetime")):
+            self.error(dt, "format_datetime requires a direct inline datetime(...) constructor")
+        fields = EMAIL_DATETIME_FIELDS
+        values = self.email_literals(dt, fields + ("tzinfo",), len(fields), fields[:3] + ("tzinfo",), "datetime")
+        timezone = values["tzinfo"]
+        if not (self.module_member(timezone) == ("datetime", "UTC")
+                or isinstance(timezone, ast.Attribute) and timezone.attr == "utc"
+                and self.module_member(timezone.value) == ("datetime", "timezone")):
+            self.error(timezone, "datetime tzinfo must be explicit datetime.UTC or datetime.timezone.utc")
+        flag = args.get("usegmt")
+        if flag is not None and not (isinstance(flag, ast.Constant) and type(flag.value) is bool):
+            self.error(flag, "format_datetime usegmt must be a literal bool")
+        gmt = "true" if flag is not None and flag.value else "false"
+        parts = ", ".join(str(self.email_i32(values[field], field) if field in values else 0) for field in fields)
+        self.needs_email = True
+        return Value(Type.STR, f"py_email::format_datetime([{parts}], {gmt}, {self.location(dt)})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
@@ -1730,6 +1811,10 @@ class Compiler:
         binding = self.module_member(node.func)
         if binding == ("xml", "fromstring"):
             return self.xml_fromstring(node)
+        if binding == ("email", "format_datetime"):
+            return self.email_format_datetime(node)
+        if binding and binding[0] == "datetime":
+            self.error(node, "datetime is supported only inside email.utils.format_datetime")
         if isinstance(node.func, ast.Attribute) and node.func.attr == "findtext":
             return self.xml_findtext(node, scope)
         if binding == ("html", "escape"):
@@ -2202,6 +2287,7 @@ class Compiler:
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),
+                                         (self.needs_email, "py_email", "email_datetime.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),
