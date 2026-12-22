@@ -217,6 +217,8 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 URLLIB_REQUIRED_USE = ("urllib.parse.quote(one str expression, optional literal str safe default '/'; "
                        "UTF-8; no bytes, alternate encodings, decoding or I/O)")
+HTTP_REQUIRED_USE = ("http.HTTPStatus(one positional signed i128 integer literal).phrase; "
+                     "CPython 3.12.16 registry; immediate access only; no HTTP I/O")
 EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
 
@@ -239,6 +241,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "functools": ModuleAdapter({}, {"reduce": 3}),
     "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
     "html": ModuleAdapter({}, {"escape": 1}),
+    "http": ModuleAdapter({}, {"HTTPStatus": 1}),
     "xml": ModuleAdapter({}, {"fromstring": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "json": ModuleAdapter({}, {"dumps": 1}),
@@ -322,6 +325,7 @@ def capabilities() -> dict:
                 **({"required_use": XML_REQUIRED_USE} if name == "xml" else {}),
                 **({"required_use": EMAIL_REQUIRED_USE} if name == "email" else {}),
                 **({"required_use": URLLIB_REQUIRED_USE} if name == "urllib" else {}),
+                **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -434,6 +438,7 @@ class Compiler:
         self.needs_xml = False
         self.needs_email = False
         self.needs_urllib = False
+        self.needs_http = False
         self.needs_toml = False
         self.needs_config = False
         self.needs_shlex = False
@@ -580,7 +585,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata", "urllib", "xml"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "codecs", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "html", "http", "json", "numbers", "pprint", "re", "shlex", "stringprep", "struct", "textwrap", "tomllib", "unicodedata", "urllib", "xml"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -784,6 +789,9 @@ class Compiler:
         if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
                 and self.module_member(node.value.func) == ("fractions", "Fraction")):
             return self.fraction_attribute(node, scope)
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
+                and self.module_member(node.value.func) == ("http", "HTTPStatus")):
+            return self.http_status_phrase(node)
         binding = self.module_member(node)
         if binding is not None:
             module, member = binding
@@ -1825,6 +1833,27 @@ class Compiler:
         self.needs_email = True
         return Value(Type.STR, f"py_email::format_datetime([{parts}], {gmt}, {self.location(dt)})")
 
+    def http_status_phrase(self, node: ast.Attribute) -> Value:
+        constructor = node.value
+        assert isinstance(constructor, ast.Call)
+        if node.attr != "phrase":
+            self.error(node, "http.HTTPStatus exposes only immediate .phrase in this subset")
+        if len(constructor.args) != 1 or constructor.keywords or isinstance(constructor.args[0], ast.Starred):
+            self.error(constructor, "http.HTTPStatus requires one positional signed i128 integer literal")
+        arg = literal = constructor.args[0]
+        sign = 1
+        if isinstance(arg, ast.UnaryOp) and isinstance(arg.op, (ast.UAdd, ast.USub)):
+            sign = -1 if isinstance(arg.op, ast.USub) else 1
+            literal = arg.operand
+        if not (isinstance(literal, ast.Constant) and type(literal.value) is int):
+            self.error(arg, "http.HTTPStatus requires a signed i128 integer literal")
+        code = sign * literal.value
+        if not INT_MIN <= code <= INT_MAX:
+            self.error(arg, "http.HTTPStatus integer literal exceeds i128")
+        self.needs_http = True
+        rust_code = "i128::MIN" if code == INT_MIN else f"{code}i128"
+        return Value(Type.STR, f"py_http::phrase({rust_code}, {self.location(constructor)})")
+
     def urllib_quote(self, node: ast.Call, scope: Scope) -> Value:
         api = URLLIB_IMPORT + ".quote"
         args = self.restricted_arguments(node, ("string", "safe"), 2, ("string",), api)
@@ -1851,6 +1880,8 @@ class Compiler:
             return self.email_format_datetime(node)
         if binding == ("urllib", "quote"):
             return self.urllib_quote(node, scope)
+        if binding == ("http", "HTTPStatus"):
+            self.error(node, "use http.HTTPStatus(integer literal).phrase immediately")
         if binding and binding[0] == "datetime":
             self.error(node, "datetime is supported only inside email.utils.format_datetime")
         if isinstance(node.func, ast.Attribute) and node.func.attr == "findtext":
@@ -2327,6 +2358,7 @@ class Compiler:
                                          (self.needs_xml, "py_xml", "xml.rs"),
                                          (self.needs_email, "py_email", "email_datetime.rs"),
                                          (self.needs_urllib, "py_urllib", "urllib_quote.rs"),
+                                         (self.needs_http, "py_http", "http_status.rs"),
                                          (self.needs_config, "py_config", "configparser.rs"),
                                          (self.needs_codecs, "py_codecs", "codecs.rs"),
                                          (self.needs_re, "py_re", "re.rs"),

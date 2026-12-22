@@ -47,7 +47,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Строки и вывод | + для строк, len для длины в символах, простые f-строки без спецификаторов формата, print с позиционными аргументами и необязательными sep/end. |
 | Функции | def верхнего уровня с аннотациями всех параметров и результата, позиционные аргументы и return. Для результата не None возврат нужен на каждом пути. Тело видит параметры, свои переменные, функции и разрешённые импорты, но не глобальные переменные скрипта. |
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
-| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch, shlex, configparser, tomllib, html, xml, email и urllib. Полный список по именам приведён ниже. |
+| Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch, shlex, configparser, tomllib, html, xml, email, urllib и http. Полный список по именам приведён ниже. |
 
 Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
@@ -93,6 +93,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [xml](https://docs.python.org/3.12/library/xml.etree.elementtree.html) | `ElementTree.fromstring` для небольшого литерала XML и `.findtext` по имени непосредственного ребёнка. |
 | [email](https://docs.python.org/3.12/library/email.utils.html#email.utils.format_datetime) | Только `email.utils.format_datetime` для прямо записанного конструктора из целочисленных литералов с явным UTC. |
 | [urllib](https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.quote) | Только `urllib.parse.quote` для текста UTF-8 и необязательного литерала `safe`, без сетевого ввода/вывода. |
+| [http](https://docs.python.org/3.12/library/http.html#http.HTTPStatus) | Только `HTTPStatus(целочисленный литерал).phrase`, 62 кода CPython 3.12.16; без HTTP-ввода/вывода. |
 | [csv](https://docs.python.org/3.12/library/csv.html#csv.reader) | Цикл по `reader([...])` с диалектом `excel` по умолчанию; поля записи можно читать по индексу или в цикле. |
 | [json](https://docs.python.org/3.12/library/json.html#json.dumps) | `dumps` для `None`, `bool`, целых i128, строк и плоских списков целых. Только запись в строку, без чтения. |
 | [typing](https://docs.python.org/3.12/library/typing.html#typing.cast) | Только `cast(тип, значение)` с подсказкой `int`, `float`, `bool` или `str`. Возвращает само значение, **не преобразует его тип**. |
@@ -608,6 +609,17 @@ print(quote("a/b + café", safe=""))
 
 Поддерживаются `import urllib.parse`, `import urllib.parse as p`, `from urllib import parse` и `from urllib.parse import quote`, включая псевдонимы. Нет поддержки `bytes`, `encoding` и `errors`, динамического `safe`, других операций из `urllib.parse` или сетевых запросов. Изолированные суррогаты во входном тексте не представимы в Rust-строке и отклоняются при переводе. [Эталон: CPython 3.12.16](https://docs.python.org/3.12/library/urllib.parse.html#urllib.parse.quote).
 
+### Получить стандартную фразу HTTP по коду
+
+```python
+from http import HTTPStatus
+
+print(HTTPStatus(404).phrase)
+print(HTTPStatus(418).phrase)
+```
+
+Результат: `Not Found` и `I'm a Teapot`. Переводчик использует таблицу из 62 кодов CPython 3.12.16; формулировки справочников HTTP других версий могут отличаться. Поддерживаются `import http` и `from http import HTTPStatus`, в том числе с псевдонимами. Конструктор принимает только один позиционный целочисленный литерал в диапазоне i128 со знаком или без него, а `.phrase` необходимо прочитать сразу. Результат — обычная строка. Неизвестный код вызывает `ValueError` во время выполнения Rust-бинарника. Переменные и вычисления в аргументе, хранение объекта статуса, именованные члены, другие атрибуты, клиент, сервер и сетевые запросы не поддерживаются.
+
 ### Границы и ошибки
 
 - Целые ограничены диапазоном −2¹²⁷ … 2¹²⁷ − 1. Слишком большая константа отклоняется при преобразовании. Переполнение при вычислении выдаёт ошибку из готовой программы, а не неверный результат. Для // и % знак учитывается по правилам Python.
@@ -636,6 +648,7 @@ python3 tests/html_conformance.py                # точное экраниро
 python3 tests/xml_conformance.py                 # простой XML, первый прямой ребёнок и границы; debug и -O
 python3 tests/email_datetime_conformance.py      # формат даты UTC, календарь и ошибки; debug и -O
 python3 tests/urllib_quote_conformance.py        # ASCII, Unicode и safe; debug и -O
+python3 tests/http_status_conformance.py         # 62 кода/фразы и неверные коды; debug и -O
 python3 tests/configparser_conformance.py        # данные, наследование, ошибки; debug и -O
 python3 tests/shlex_conformance.py               # строки, кавычки, ошибки и вывод списка, debug и -O
 python3 tests/fnmatch_conformance.py             # маски имён: результат CLI сверяется с CPython в debug и -O

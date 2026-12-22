@@ -192,6 +192,7 @@ def main():
                 "xml": ([], ["fromstring"]),
                 "email": ([], ["format_datetime"]),
                 "urllib": ([], ["quote"]),
+                "http": ([], ["HTTPStatus"]),
                 "tomllib": ([], ["loads"]),
                 "configparser": ([], ["ConfigParser"]),
                 "shlex": ([], ["split"]),
@@ -277,6 +278,9 @@ def main():
                 if name == "email":
                     expected["required_use"] = ("email.utils.format_datetime(inline datetime with signed i32 literals and explicit UTC "
                                                 "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
+                if name == "http":
+                    expected["required_use"] = ("http.HTTPStatus(one positional signed i128 integer literal).phrase; "
+                                                "CPython 3.12.16 registry; immediate access only; no HTTP I/O")
                 if name == "urllib":
                     expected["required_use"] = ("urllib.parse.quote(one str expression, optional literal str safe default '/'; "
                                                 "UTF-8; no bytes, alternate encodings, decoding or I/O)")
@@ -327,6 +331,57 @@ def main():
             assert bad.returncode != 0 and not output.exists(), desc(bad)
 
         check("metadata enumerates actual partial modules and members", verify_manifest)
+        http_src = "from http import HTTPStatus as Status\n"
+        check("http: integer status and phrase result is a str", positive, http_src + """
+p = Status(404).phrase
+print(p, len(p), p == "Not Found")
+print(Status(+4_18).phrase)
+print(Status(0x67).phrase)
+if False:
+    print(Status(-1).phrase)
+""", to_stdout=True)
+        check("http: direct and aliased module and class imports", positive, """
+import http
+import http as h
+from http import HTTPStatus
+from http import HTTPStatus as S
+print(http.HTTPStatus(200).phrase, h.HTTPStatus(451).phrase)
+print(HTTPStatus(0o310).phrase, S(0b11001000).phrase)
+""")
+        check("http: composition of native phrase with urllib.quote", positive, """
+from http import HTTPStatus as Status
+from urllib.parse import quote
+def label() -> str:
+    return Status(203).phrase
+print(quote(label(), safe=""))
+print(quote(Status(404).phrase))
+""")
+        for code in (-((1 << 127)), -1, 0, 306, 509, 600, (1 << 127) - 1):
+            message = f"ValueError: {code} is not a valid HTTPStatus".encode()
+            check(f"http: invalid runtime status {code}", runtime_reject,
+                  http_src + f"print(Status({code}).phrase)\n", 2, message, python_error=message)
+        for expression in (
+            "Status(404)", "Status.NOT_FOUND", "Status.NOT_FOUND.phrase", "Status(404).name",
+            "Status(404).value", "Status(404).description", "Status(404).is_client_error",
+            "Status(404).phrase()", "Status(True).phrase", "Status(200.0).phrase",
+            "Status('200').phrase", "Status(None).phrase", "Status([200]).phrase",
+            "Status(403 + 1).phrase", "Status(abs(404)).phrase", "Status(-(-200)).phrase",
+            "Status(value=404).phrase", "Status(*[404]).phrase", "Status(404, 405).phrase",
+            "Status().phrase", f"Status({1 << 127}).phrase",
+            f"Status({-1 - (1 << 127)}).phrase",
+        ):
+            check(f"http: reject unsupported form {expression}", rejection,
+                  http_src + f"print({expression})\n")
+        for statement in (
+            "from http import HTTPMethod", "from http import *", "import http.client",
+            "import http.server", "import http.cookies", "from http import client",
+            "from http import HTTPStatus as print", "from http import HTTPStatus as __annotations__",
+        ):
+            check(f"http: reject unsupported import {statement}", rejection, statement + "\n", line=1)
+        check("http: reject dynamic status variable", rejection,
+              http_src + "code = 404\nprint(Status(code).phrase)\n", line=3)
+        check("http: reject import shadowing", rejection,
+              http_src + "Status = 404\n", line=2)
         quote_src = "from urllib.parse import quote as encode\n"
         check("urllib: positional, keyword and default safe", positive, quote_src + r"""
 part = encode("чай / a+b%")
