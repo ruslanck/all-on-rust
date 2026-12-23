@@ -191,6 +191,7 @@ def main():
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
                 "weakref": ([], ["ref"]),
+                "concurrent": ([], ["Future"]),
                 "asyncio": ([], ["run", "sleep"]),
                 "threading": ([], ["Event"]),
                 "queue": ([], ["SimpleQueue"]),
@@ -328,6 +329,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "concurrent":
+                    expected["required_use"] = 'concurrent.futures.Future() no arguments; set_result(one positional signed i128 int, not bool) -> None (no binding of None), result() -> int only completed; shared single-threaded state, aliases/reassignment, object truth, identity/equality with Future; repeat set_result emits InvalidStateError: FINISHED without object repr; pending result fails explicitly (no wait); no timeout, cancellation, executors, threads, formatting, ordering or other API'
                 if name == "asyncio":
                     expected["required_use"] = 'Top-level typed async def (existing scalar/bytes positional arguments and return or None); direct run(name(args)) in module-level expressions only; await sleep(literal int 0) in coroutine returns None, no binding None; actual Rust single-task Future/yield, sequential runs; no stored coroutine, arbitrary await, nested run, tasks, timers, event-loop access, concurrency or other API'
                 if name == "threading":
@@ -785,6 +788,48 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("concurrent: completed Future, aliases and identity", positive, """
+            import concurrent.futures
+            import concurrent.futures as F
+            from concurrent import futures as M
+            from concurrent.futures import Future as C
+            a=C()
+            b=a
+            c=F.Future()
+            print(bool(a), a is b, a == b, a != c)
+            print(b.set_result(5), a.result(), b.result())
+            a=M.Future()
+            a.set_result(-11)
+            c.set_result(b.result()+a.result())
+            print(b.result(), a.result(), c.result())
+            d=concurrent.futures.Future()
+            d.set_result(0)
+            print(d.result(), bool(d), C() is C())
+        """)
+        check("concurrent: repeated set_result runtime failure", runtime_reject, """
+            from concurrent.futures import Future as F
+            a=F()
+            a.set_result(2)
+            a.set_result(3)
+        """, 4, b"concurrent.futures.InvalidStateError: FINISHED", python_error=b"InvalidStateError: FINISHED")
+        concurrent_prefix="import concurrent.futures as M\nfrom concurrent.futures import Future as F\na=F()\n"
+        for statement in (
+            "F(1)", "F(x=1)", "a.set_result()", "a.set_result(True)", "a.set_result(1.0)",
+            "a.set_result(value=1)", "a.set_result(*[1])", "a.result(0)", "a.result(timeout=0)",
+            "a.cancel()", "a.done()", "M.ThreadPoolExecutor()", "M.wait([])",
+            "print(a)", "a < a", "a == 0", "a is None", "x=a.set_result(1)", "x=a.result",
+            "from concurrent.futures import wait", "from concurrent import Future", "import concurrent",
+        ):
+            check("concurrent: atomic reject "+statement, rejection, concurrent_prefix+statement+"\n", line=4)
+        def concurrent_runtime_inclusion():
+            for source, used in (("print(7)",False),
+                                 ("import concurrent.futures\nprint(7)",False),
+                                 ("from concurrent.futures import Future as F\nprint(F().set_result(1))",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_concurrent {" in out.stdout)==used
+        check("concurrent: runtime included only on actual use", concurrent_runtime_inclusion)
         check("asyncio: typed coroutine and sleep zero ordering", positive, """
             import asyncio as A
             from asyncio import sleep as pause, run as go

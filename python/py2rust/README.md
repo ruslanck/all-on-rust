@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [concurrent.futures](https://docs.python.org/3.12/library/concurrent.futures.html) | Future() с однократным set_result(int/i128), result() после завершения, общая идентичность; без ожидания и executor. |
 | [asyncio](https://docs.python.org/3.12/library/asyncio.html) | Типизированная одиночная корутина, asyncio.run и await sleep(0), Rust Future, без параллельных задач и таймеров. |
 | [threading](https://docs.python.org/3.12/library/threading.html) | Event(), set/clear/is_set, общий флаг и сравнение идентичности; только один поток, без ожидания. |
 | [queue](https://docs.python.org/3.12/library/queue.html) | SimpleQueue с FIFO до 4096 ожидающих int/i128; put/get_nowait/empty, общие алиасы, без блокировок и потоков. |
@@ -1033,6 +1034,37 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## concurrent.futures: завершённый Future
+
+```python
+import concurrent.futures as F
+from concurrent.futures import Future
+
+f = F.Future()
+alias = f
+print(f.set_result(42))  # None
+print(alias.result())   # 42
+print(alias is f)       # True
+f = Future()
+f.set_result(-3)
+print(alias.result(), f.result())  # 42 -3
+```
+
+Нативная однопоточная ячейка `Rc<Cell<Option<i128>>>`, без Python runtime.
+Конструктор без аргументов, `set_result` принимает один позиционный int/i128
+(не bool) и возвращает None без сохранения None, `result()` читает завершённый
+результат. Алиасы разделяют состояние, поддерживаются bool объекта и
+is/is not/==/!= только между Future. Повторный set_result завершает программу с
+диагностикой `concurrent.futures.InvalidStateError: FINISHED` и координатами
+в исходнике (без зависимого от адреса repr). На незавершённом Future result()
+явно отклоняется во время исполнения вместо блокирующего ожидания.
+Допустимы `import concurrent.futures`, импорт с псевдонимом,
+`from concurrent import futures` и `from concurrent.futures import Future`.
+Нет ожидания, потоков, процессов, executor, отмены, timeout, форматирования,
+порядковых сравнений и других методов. Это не реализация многозадачности.
+
+Проверка: `python3 tests/concurrent_conformance.py` (CPython 3.12.16, Rust debug и -O).
+
 ## asyncio: запуск одной корутины
 
 ```python
@@ -1740,6 +1772,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/concurrent_conformance.py         # Future: завершение, ошибки, debug и -O
 python3 tests/asyncio_conformance.py            # одиночная корутина, run, sleep(0), debug и -O
 python3 tests/threading_conformance.py          # Event, общий однопоточный флаг, debug и -O
 python3 tests/queue_conformance.py              # FIFO SimpleQueue, кап 4096, debug и -O
