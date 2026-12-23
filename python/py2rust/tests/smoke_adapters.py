@@ -189,6 +189,7 @@ def main():
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
                 "ast": ([], ["parse", "dump", "walk"]),
+                "dis": (["opname"], []),
                 "keyword": ([], ["iskeyword", "issoftkeyword"]),
                 "tokenize": (["tok_name"], ["generate_tokens"]),
                 "inspect": ([], ["signature"]),
@@ -319,6 +320,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "dis":
+                    expected["required_use"] = 'opname[one signed i128 int expression]; CPython 3.12.16 immutable 267-name table including placeholders, negative indices and IndexError bounds; no bool, slices, whole table, mutation, bytecode processing or other API'
                 if name == "keyword":
                     expected["required_use"] = "iskeyword(one positional str expression), issoftkeyword(one positional str expression); exact case-sensitive CPython 3.12.16 hard/soft keyword tables (35/4), Unicode without normalization; no lists, mutation or other API"
                 if name == "tokenize":
@@ -758,6 +761,39 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("dis: all opcode names including placeholders and negative indices", positive, """
+            import dis as D
+            from dis import opname as Names
+            def lookup(i: int) -> str:
+                return D.opname[i]
+            for i in range(-267,267):
+                print(i, lookup(i), Names[i])
+            print(Names[1+2], D.opname[-1])
+            """)
+        for index in ("267", "-268", "170141183460469231731687303715884105727",
+                      "-170141183460469231731687303715884105728"):
+            token = (b"cannot fit 'int' into an index-sized integer" if len(index)>5 else b"list index out of range")
+            check("dis: runtime boundary "+index, runtime_reject,
+                  "import dis as D\nprint(D.opname["+index+"])\n", 2, token, python_error=b"IndexError")
+        dis_imports = "import dis as D\nfrom dis import opname as Names\n"
+        for statement in (
+            "print(D.opname)", "print(Names)", "alias=Names", "print(D.opname[:])",
+            "print(Names[0:2])", "print(Names[True])", "print(Names[1.0])",
+            "print(Names['0'])", "print(Names[b'0'])", "print(Names[None])",
+            "print(Names[1,2])", "Names[0]='x'", "D.opname=[]", "Names=[]",
+            "Names.append('x')", "D.other(0)", "print(D.opmap)",
+        ):
+            check("dis: atomic reject "+statement, rejection, dis_imports+statement+"\n", line=3)
+        for statement in ("from dis import *", "from dis import opmap", "import dis as print", "from dis import opname as __annotations__"):
+            check("dis: atomic reject "+statement, rejection, statement+"\n", line=1)
+        def dis_runtime_inclusion():
+            for source, used in (("print(7)",False),("import dis\nprint(7)",False),
+                                 ("from dis import opname as N\nprint(N[0])",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_dis {" in out.stdout)==used
+        check("dis: runtime included only on actual use", dis_runtime_inclusion)
         check("keyword: complete hard and soft tables, dynamic strings/aliases", positive, r"""
             import keyword as K
             from keyword import iskeyword as H, issoftkeyword as S

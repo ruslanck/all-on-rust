@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [dis](https://docs.python.org/3.12/library/dis.html) | Только `opname[int]`: неизменяемая таблица CPython 3.12.16, 267 названий, отрицательные индексы и ошибки границ; без дизассемблирования. |
 | [keyword](https://docs.python.org/3.12/library/keyword.html) | `iskeyword(str)`, `issoftkeyword(str)`: точные таблицы CPython 3.12.16; регистр важен, без нормализации или иных API. |
 | [tokenize](https://docs.python.org/3.12/library/tokenize.html) | `generate_tokens(io.StringIO(ASCII-литерал).readline)` в непосредственном for: NAME = целочисленный токен, TokenInfo, координаты, имена типов. |
 | [ast](https://docs.python.org/3.12/library/ast.html) | `parse(ASCII-литерал, mode='eval')`, неизменяемые узлы выражения, `dump` с координатами, `walk` в for; без вычисления выражения. |
@@ -1024,6 +1025,27 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## dis: названия инструкций CPython
+
+~~~python
+import dis as D
+from dis import opname as names
+for index in range(0, 10):
+    print(D.opname[index])
+print(names[-1])
+~~~
+
+Поддержано только непосредственное индексирование `dis.opname[i]` либо
+`names[i]` при импорте `from dis import opname as names`: одно целочисленное
+выражение i128 (без bool). Нативная неизменяемая таблица CPython 3.12.16
+содержит 267 строк, в том числе 127 заполнителей вида `<номер>`.
+Отрицательные индексы от −267 до −1 соответствуют CPython; вне диапазона
+возникает IndexError с координатой исходника. Для индекса за границей
+машинного isize используется отдельная диагностика CPython.
+Нельзя сохранять таблицу целиком, брать срезы, менять её или использовать
+остальные API. Это только справочник названий CPython; Rust не исполняет
+и не читает байткод CPython. Нет Python runtime или файлового ввода/вывода.
+
 ## keyword: ключевые и контекстные слова
 
 ~~~python
@@ -1490,6 +1512,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/dis_conformance.py                  # все 267 названий и индексы
 python3 tests/keyword_conformance.py              # точные hard/soft таблицы и строки
 python3 tests/tokenize_conformance.py             # лексер TokenInfo, имена, координаты и границы
 python3 tests/ast_conformance.py                  # дерево выражения: dump, обход, координаты и границы

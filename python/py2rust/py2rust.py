@@ -259,6 +259,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+DIS_REQUIRED_USE = 'opname[one signed i128 int expression]; CPython 3.12.16 immutable 267-name table including placeholders, negative indices and IndexError bounds; no bool, slices, whole table, mutation, bytecode processing or other API'
 KEYWORD_REQUIRED_USE = 'iskeyword(one positional str expression), issoftkeyword(one positional str expression); exact case-sensitive CPython 3.12.16 hard/soft keyword tables (35/4), Unicode without normalization; no lists, mutation or other API'
 TOKENIZE_REQUIRED_USE = "generate_tokens(io.StringIO(literal ASCII assignment <=4096 bytes).readline) in direct simple for loop; NAME, =, unsigned decimal/base-prefixed integer token with single underscore separators, spaces/tabs around = and trailing, optional LF/CRLF; native TokenInfo fields type/string/start/end/line/exact_type and print/str, tok_name[token.type or token.exact_type], coordinate literal index; no evaluation, stream/generator storage, other syntax or APIs"
 _TOKENIZE_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*(?:0[xX]_?[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0[bB]_?[01](?:_?[01])*|0[oO]_?[0-7](?:_?[0-7])*|[0-9](?:_?[0-9])*)[ \t]*(?:\r?\n)?")
@@ -366,6 +367,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
+    "dis": ModuleAdapter({"opname": Value(Type.STR, "")}, {}),
     "keyword": ModuleAdapter({}, {"iskeyword": 1, "issoftkeyword": 1}),
     "fnmatch": ModuleAdapter({}, {"fnmatchcase": 2}),
     "struct": ModuleAdapter({}, {"pack": 2, "unpack": 2}),
@@ -440,6 +442,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": DIS_REQUIRED_USE} if name == "dis" else {}),
                 **({"required_use": KEYWORD_REQUIRED_USE} if name == "keyword" else {}),
                 **({"required_use": TOKENIZE_REQUIRED_USE} if name == "tokenize" else {}),
                 **({"required_use": AST_REQUIRED_USE} if name == "ast" else {}),
@@ -594,6 +597,7 @@ class Compiler:
         self.needs_glob = False
         self.needs_ast = False
         self.needs_tokenize = False
+        self.needs_dis = False
         self.needs_keyword = False
         self.needs_inspect = False
         self.needs_contextlib = False
@@ -762,7 +766,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "keyword", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "keyword", "dis", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -987,6 +991,8 @@ class Compiler:
                 self.error(node, "datetime is supported only inside email.utils.format_datetime")
             adapter = MODULES[module]
             if member in adapter.constants:
+                if (module, member) == ("dis", "opname"):
+                    self.error(node, "dis.opname requires immediate integer indexing")
                 if (module, member) == ("tokenize", "tok_name"):
                     self.error(node, "tokenize.tok_name requires immediate indexing by token.type or token.exact_type")
                 if (module, member) == ("sys", "argv"):
@@ -1039,6 +1045,12 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.module_member(node.value) == ("dis", "opname"):
+                if isinstance(key, ast.Slice):
+                    self.error(node, "dis.opname slices are unsupported")
+                idx = self.require(self.expr(key, scope), Type.INT, key)
+                self.needs_dis = True
+                return Value(Type.STR, f"py_dis::opname({idx}, {self.location(node)})")
             if self.module_member(node.value) == ("tokenize", "tok_name"):
                 if not isinstance(key, ast.Attribute) or key.attr not in ("type", "exact_type"):
                     self.error(node, "tokenize.tok_name requires immediate indexing by token.type or token.exact_type")
@@ -2935,6 +2947,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "dis" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with dis require an unshadowed __annotations__")
             if any(mod == "keyword" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with keyword require an unshadowed __annotations__")
             if any(mod == "tokenize" for mod, _ in self.imports.values()):
@@ -3391,6 +3405,7 @@ class Compiler:
                                          (self.needs_contextlib, "py_contextlib", "contextlib.rs"),
                                          (self.needs_ast, "py_ast", "ast.rs"),
                                          (self.needs_tokenize, "py_tokenize", "tokenize.rs"),
+                                         (self.needs_dis, "py_dis", "dis.rs"),
                                          (self.needs_keyword, "py_keyword", "keyword.rs"),
                                          (self.needs_inspect, "py_inspect", "inspect.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
