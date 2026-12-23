@@ -75,6 +75,7 @@ class Type(Enum):
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     WEAK_ARRAY_REF = ("weakref.ref(array('B'))", "py_array::weakref::Ref")
     WEAK_ARRAY_RESULT = ("array('B') or None", "Option<py_array::UnsignedBytes>")
+    EVENT = ("threading.Event", "py_threading::Event")
     SIMPLE_QUEUE = ("queue.SimpleQueue[int]", "py_queue::SimpleQueue")
     IO_BUFFER = ("io.BytesIO", "py_io::Buffer")
     ZIP_ARCHIVE = ("zipfile.ZipFile", "py_zipfile::Archive")
@@ -264,6 +265,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+THREADING_REQUIRED_USE = 'Event() no arguments; single-threaded shared boolean flag initially false; set()/clear() -> None (no binding of None), is_set() -> bool, aliases/reassignment, object truth, Event-to-Event identity and equality; no waits, threads, timeout, synchronization, GIL, formatting, ordering or other API'
 QUEUE_REQUIRED_USE = "SimpleQueue() no arguments; shared FIFO of up to 4096 signed i128 int values (not bool); put(one positional int expression) -> None (no binding of None), get_nowait() -> int (queue.Empty on empty), empty() -> bool, alias/reassignment and object truth; no blocking, concurrency, timeout, qsize, formatting, object comparisons or other API"
 WEAKREF_REQUIRED_USE = "ref(one positional array('B') expression), no callback; stored/cloned weak refs, zero-arg dereference yields optional strong handle, aliases/reassignment and single-name del for array/ref/result; identity comparisons involving result with array/None/result, bool/truth; no repr, equality/hash of weak refs, optional array methods, other object types, cycles or other APIs"
 DOCTEST_REQUIRED_USE = 'DocTestParser().get_examples(one positional literal printable ASCII/LF <=65536 bytes, <=4096 split lines, <=256 PS1 prompts) in direct simple for loop; zero-arg constructor; same-indent immediate >>> and ... prompts followed by space or empty, output indentation and blank lines; read-only Example.source/want/lineno/indent; no tabs/CR, doctest: directives, Traceback (, stored parser/result, example execution or other API'
@@ -395,6 +397,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "stringprep": ModuleAdapter({}, {"in_table_a1": 1}),
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "weakref": ModuleAdapter({}, {"ref": 1}),
+    "threading": ModuleAdapter({}, {"Event": 0}),
     "queue": ModuleAdapter({}, {"SimpleQueue": 0}),
     "types": ModuleAdapter({}, {"SimpleNamespace": 0}),  # zero positional arguments
     "typing": ModuleAdapter({}, {"cast": 2}),
@@ -461,6 +464,7 @@ def capabilities() -> dict:
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
+                **({"required_use": THREADING_REQUIRED_USE} if name == "threading" else {}),
                 **({"required_use": QUEUE_REQUIRED_USE} if name == "queue" else {}),
                 **({"required_use": UNITTEST_REQUIRED_USE} if name == "unittest" else {}),
                 **({"required_use": WARNINGS_REQUIRED_USE} if name == "warnings" else {}),
@@ -558,6 +562,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.EVENT:
+            self.compiler.error(name, "cannot use an Event as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.SIMPLE_QUEUE:
             self.compiler.error(name, "cannot use a SimpleQueue as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.WEAK_ARRAY_REF, Type.WEAK_ARRAY_RESULT):
@@ -622,6 +628,7 @@ class Compiler:
         self.needs_bytes = False
         self.needs_array = False
         self.needs_weakref = False
+        self.needs_threading = False
         self.needs_queue = False
         self.needs_io = False
         self.needs_zipfile = False
@@ -806,7 +813,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1216,7 +1223,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind in (Type.SIMPLE_QUEUE, Type.WEAK_ARRAY_REF):
+        if value.kind in (Type.EVENT, Type.SIMPLE_QUEUE, Type.WEAK_ARRAY_REF):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.WEAK_ARRAY_RESULT:
             return f"({s}).as_ref().is_some_and(|array| array.len() != 0)"
@@ -1248,6 +1255,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.EVENT:
+            self.error(node, "Event objects cannot be formatted in this subset")
         if value.kind == Type.SIMPLE_QUEUE:
             self.error(node, "SimpleQueue objects cannot be formatted in this subset")
         if value.kind in (Type.WEAK_ARRAY_REF, Type.WEAK_ARRAY_RESULT):
@@ -1373,6 +1382,12 @@ class Compiler:
     def comparison(
         self, op: ast.cmpop, left: Value, right: Value, node: ast.AST
     ) -> Value:
+        if Type.EVENT in (left.kind, right.kind):
+            if (left.kind != right.kind or
+                    not isinstance(op, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq))):
+                self.error(node, "Event supports only identity/equality with another Event")
+            test = f"({left.text}).same(&({right.text}))"
+            return Value(Type.BOOL, f"!({test})" if isinstance(op, (ast.IsNot, ast.NotEq)) else test)
         if Type.SIMPLE_QUEUE in (left.kind, right.kind):
             self.error(node, "SimpleQueue object comparisons are unsupported")
         if Type.WEAK_ARRAY_REF in (left.kind, right.kind):
@@ -2604,6 +2619,19 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("threading", "Event"):
+            if node.args or node.keywords:
+                self.error(node, "threading.Event takes no arguments in this subset")
+            self.needs_threading = True
+            return Value(Type.EVENT, "py_threading::Event::new()")
+        if (binding is None and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"set", "clear", "is_set"}
+                and any(mod == "threading" for mod, _ in self.imports.values())):
+            receiver = self.require(self.expr(node.func.value, scope), Type.EVENT, node.func.value)
+            if node.args or node.keywords:
+                self.error(node, "Event.set(), clear() and is_set() take no arguments")
+            method = node.func.attr
+            return Value(Type.BOOL if method == "is_set" else Type.NONE, f"({receiver}).{method}()")
         if binding == ("queue", "SimpleQueue"):
             if node.args or node.keywords:
                 self.error(node, "queue.SimpleQueue takes no arguments in this subset")
@@ -3629,6 +3657,7 @@ class Compiler:
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
+                                         (self.needs_threading, "py_threading", "threading.rs"),
                                          (self.needs_queue, "py_queue", "queue.rs"),
                                          (self.needs_os, "py_os", "os.rs"),
                                          (self.needs_shutil, "py_shutil", "shutil.rs"),

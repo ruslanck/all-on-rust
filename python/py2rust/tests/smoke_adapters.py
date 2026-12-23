@@ -191,6 +191,7 @@ def main():
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
                 "weakref": ([], ["ref"]),
+                "threading": ([], ["Event"]),
                 "queue": ([], ["SimpleQueue"]),
                 "unittest": ([], ["TestCase"]),
                 "warnings": ([], ["simplefilter", "warn"]),
@@ -326,6 +327,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "threading":
+                    expected["required_use"] = 'Event() no arguments; single-threaded shared boolean flag initially false; set()/clear() -> None (no binding of None), is_set() -> bool, aliases/reassignment, object truth, Event-to-Event identity and equality; no waits, threads, timeout, synchronization, GIL, formatting, ordering or other API'
                 if name == "queue":
                     expected["required_use"] = "SimpleQueue() no arguments; shared FIFO of up to 4096 signed i128 int values (not bool); put(one positional int expression) -> None (no binding of None), get_nowait() -> int (queue.Empty on empty), empty() -> bool, alias/reassignment and object truth; no blocking, concurrency, timeout, qsize, formatting, object comparisons or other API"
                 if name == "weakref":
@@ -779,6 +782,43 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("threading: Event shared flag and identity", positive, """
+            import threading as T
+            from threading import Event as E
+            a=E()
+            b=a
+            c=T.Event()
+            print(bool(a), a.is_set(), a is b, a == b, a == c)
+            print(b.set(), a.is_set(), c.is_set())
+            print(a.clear(), b.is_set(), bool(b))
+            a.set()
+            a=E()
+            print(a.is_set(), b.is_set(), a is not b, a != b)
+            print(E().set(), E().is_set(), E() is E())
+            for i in range(10):
+                a.set()
+                print(a.is_set())
+                a.clear()
+                print(a.is_set())
+        """)
+        threading_imports = "import threading as T\nfrom threading import Event as E\na=E()\n"
+        for statement in (
+            "E(1)", "E(flag=True)", "T.Thread()", "T.Lock()", "a.wait()", "a.wait(1)",
+            "a.isSet()", "a.set(1)", "a.clear(flag=True)", "a.is_set(*[])", "print(a)",
+            "str(a)", "a < a", "a == 0", "a is None", "a._flag", "a._flag=True",
+            "x=a.set()", "x=a.clear()", "x=a.set", "a=1", "from threading import Lock",
+            "from threading import Event as bool", "x=E",
+        ):
+            check("threading: atomic reject "+statement, rejection, threading_imports+statement+"\n", line=4)
+        def threading_runtime_inclusion():
+            for source, used in (("print(7)",False),
+                                 ("import threading\nprint(7)",False),
+                                 ("from threading import Event as E\nprint(E().is_set())",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_threading {" in out.stdout)==used
+        check("threading: runtime included only on actual use", threading_runtime_inclusion)
         check("queue: FIFO aliases and evaluation order", positive, """
             import queue as Q
             from queue import SimpleQueue as S

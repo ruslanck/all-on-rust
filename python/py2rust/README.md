@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [threading](https://docs.python.org/3.12/library/threading.html) | Event(), set/clear/is_set, общий флаг и сравнение идентичности; только один поток, без ожидания. |
 | [queue](https://docs.python.org/3.12/library/queue.html) | SimpleQueue с FIFO до 4096 ожидающих int/i128; put/get_nowait/empty, общие алиасы, без блокировок и потоков. |
 | [weakref](https://docs.python.org/3.12/library/weakref.html) | Слабые ссылки только на поддерживаемый array('B'); Rc/Weak, вызов ссылки, None/identity, булевы проверки и удаление переменных. |
 | [doctest](https://docs.python.org/3.12/library/doctest.html) | Только непосредственный for по DocTestParser().get_examples(ASCII-литерал); поля source, want, lineno, indent, без выполнения. |
@@ -1031,6 +1032,34 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## threading: флаг Event в одном потоке
+
+~~~python
+from threading import Event
+flag = Event()
+alias = flag
+print(flag.is_set())      # False
+alias.set()
+print(flag.is_set())      # True
+print(flag is alias)      # True
+flag.clear()
+print(alias.is_set())     # False
+~~~
+
+Нативный Rust `Rc<Cell<bool>>`, только однопоточное состояние, без Python runtime.
+Конструктор `Event()` и методы `set()`, `clear()`, `is_set()` не принимают аргументы.
+Начальное состояние False; set/clear возвращают None (можно вывести, нельзя сохранить
+в переменной); is_set возвращает bool. Алиасы разделяют флаг, новые объекты
+независимы. Сам объект всегда истинен. `is`, `is not`, `==`, `!=` между
+двумя Event сравнивают идентичность, а не значения флага. Сохраняется порядок
+вычисления, получатель метода вычисляется один раз. Форматирование объекта,
+сравнение с другими типами, порядок, произвольные атрибуты, ссылки на методы,
+wait/timeout, потоки, блокировки, синхронизация, GIL, перехват исключений и
+прочие API threading не поддерживаются. Это не реализация многопоточности.
+
+Проверка CPython 3.12.16 и скомпилированного Rust debug/-O:
+`python3 tests/threading_conformance.py`.
+
 ## queue: ограниченная очередь FIFO
 
 ~~~python
@@ -1682,6 +1711,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/threading_conformance.py          # Event, общий однопоточный флаг, debug и -O
 python3 tests/queue_conformance.py              # FIFO SimpleQueue, кап 4096, debug и -O
 python3 tests/weakref_conformance.py            # lifecycle Rc/Weak, alias, None, CPython 3.12.16
 python3 tests/doctest_conformance.py            # лексический парсер, поля и границы, без исполнения
