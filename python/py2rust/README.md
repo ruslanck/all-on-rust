@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [bz2](https://docs.python.org/3.12/library/bz2.html) | `decompress(bytes)` одного потока BZh1–9, обычные блоки, CRC; чистый Rust. |
 | [zlib](https://docs.python.org/3.12/library/zlib.html) | `compress(bytes)` и `decompress(bytes)`, RFC1950, один поток, Adler32; чистый Rust. Кодировщик хранит несжатые блоки. |
 | [gzip](https://docs.python.org/3.12/library/gzip.html#gzip.decompress) | Только `decompress(bytes)`: один gzip-участок, чистый Rust, строгая проверка и ограниченный выход. |
 | [shutil](https://docs.python.org/3.12/library/shutil.html#shutil.copyfile) | Только `copyfile(src, dst)`: простые имена, приватный cwd, новый файл до 16 МиБ, Linux x86_64. |
@@ -1012,6 +1013,26 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## bz2.decompress: один поток в памяти
+
+Поддержано `bz2.decompress(data)` (один позиционный аргумент bytes), включая
+`import bz2 as B` и `from bz2 import decompress as D`. Результат — неизменяемые
+bytes. Реализация на Rust без Python, зависимостей, FFI или доступа к файлам.
+Принимается ровно один поток BZh1–9 (блоки 100000–900000 байт), до 4096
+непустых обычных блоков; допустим пустой поток без блоков. Вход не больше
+4300000 байт, выход не больше 4194304 байт; ограничения проверяются до
+расширения буферов.
+
+Проверяются заголовок, маркеры, алфавит, селекторы и длины кодов Хаффмана;
+декодируются MTF, RLE, обратное преобразование Барроуза — Уилера и CRC
+каждого блока и всего потока. Отклоняются повреждения, обрезанные данные,
+неиспользованные селекторы, переполненные деревья Хаффмана (даже неиспользованные),
+исторические рандомизированные блоки, ненулевые биты дополнения и любые дополнительные байты после потока. В отличие от
+CPython, конкатенация потоков и пустой вход не поддержаны. Другие API bz2
+(включая compress, BZ2Decompressor, BZ2File), файлы и дополнительные
+аргументы не поддержаны. Диагностики подмножества.
+Проверено на CPython 3.12.16 и Rust 1.96 на Linux; Windows не проверялась.
+
 ## zlib.compress / zlib.decompress: один поток в памяти
 
 Поддержаны `zlib.compress(data)` и `zlib.decompress(data)` с **одним
@@ -1135,6 +1156,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/bz2_conformance.py                 # bzip2, обычные блоки, CRC, границы
 python3 tests/zlib_conformance.py                # zlib roundtrip, Adler32, границы, debug и -O
 python3 tests/gzip_conformance.py                # gzip в памяти: ограничения, CRC32, ISIZE, debug и -O
 python3 tests/shutil_conformance.py              # синтетические файлы, без перезаписи

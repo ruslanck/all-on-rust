@@ -203,6 +203,7 @@ def main():
                 "sys": (["argv"], []),
                 "gzip": ([], ["decompress"]),
                 "zlib": ([], ["compress", "decompress"]),
+                "bz2": ([], ["decompress"]),
                 "shutil": ([], ["copyfile"]),
                 "tempfile": ([], ["TemporaryDirectory"]),
                 "glob": ([], ["iglob"]),
@@ -307,6 +308,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "bz2":
+                    expected["required_use"] = "decompress(one positional bytes expression); single BZh1-9 bzip2 stream, up to 4096 ordinary blocks, strict block/combined CRC and zero padding, input <=4300000 bytes, output <=4194304 bytes; no randomized blocks, trailing bytes or other API"
                 if name == "zlib":
                     expected["required_use"] = 'compress/decompress(one positional bytes expression); RFC1950 default 32 KiB window, deterministic stored blocks for compress, stored/fixed/dynamic DEFLATE for decompress, strict Adler32; raw <=4194304 bytes, wire <=4198400 bytes; no dictionary, trailing bytes or other API'
                 if name == "gzip":
@@ -590,6 +593,43 @@ def main():
                 assert (b"mod py_zlib {" in out.stdout) == used
                 assert (b"inflate_zlib(" in out.stdout) == used
         check("zlib: runtime included only on actual use", zlib_runtime_inclusion)
+        import bz2
+        bwire = bz2.compress(b"hello world" * 50 + bytes(range(256)), compresslevel=1)
+        empty_b = bz2.compress(b"")
+        check("bz2: aliases, bytes expressions and mixed codec chain", positive, f"""
+            import bz2 as B
+            from bz2 import decompress as D
+            from zlib import compress as C, decompress as Z
+            from binascii import hexlify, unhexlify
+            def decode(wire: bytes) -> bytes:
+                return D(wire)
+            payload = {bwire!r}
+            raw = decode(payload)
+            print(len(raw), raw[-1], D(unhexlify(hexlify(payload))) == raw)
+            print(hexlify(B.decompress({empty_b!r})))
+            print(Z(C(D(payload))) == raw)
+            if False:
+                print(D(b"bad"))
+            """)
+        bad_b = bwire[:10] + bytes([bwire[10] ^ 1]) + bwire[11:]
+        check("bz2: checked block CRC failure", runtime_reject,
+              f"from bz2 import decompress as D\nprint(D({bad_b!r}))\n",
+              2, b"bzip2 block CRC mismatch", python_error=b"OSError")
+        for statement in (
+            "D()", "D(b'a', b'b')", "D('text')", "D(1)", "D(data=b'a')",
+            "D(*(b'a',))", "B.compress(b'a')", "B.open('x')",
+            "from bz2 import BZ2File", "from bz2 import decompress as print", "f=D",
+        ):
+            check("bz2: atomic reject " + statement, rejection,
+                  "import bz2 as B\nfrom bz2 import decompress as D\n" + statement + "\n", line=3)
+        def bz2_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import bz2\nprint(7)", False),
+                                 ("from bz2 import decompress as D\nprint(D(b'x'))", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_bz2 {" in out.stdout) == used
+        check("bz2: runtime included only on actual use", bz2_runtime_inclusion)
         def shutil_positive():
             folder, path = case("""
                 import shutil as S
