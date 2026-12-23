@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
 | [sqlite3](https://docs.python.org/3.12/library/sqlite3.html) | `connect(':memory:').execute('SELECT ?, ...', (int, ...)).fetchone()` для проекций INTEGER без таблиц. |
 | [tarfile](https://docs.python.org/3.12/library/tarfile.html) | `open(fileobj=BytesIO(bytes), mode='r:').getnames()` для простого несжатого USTAR в памяти. |
 | [zipfile](https://docs.python.org/3.12/library/zipfile.html) | `ZipFile(BytesIO(bytes)).namelist()/read(str)` для простого ZIP32 в памяти, stored/deflate. |
@@ -1017,6 +1018,41 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## argparse: обязательный позиционный строковый аргумент
+
+~~~python
+import argparse
+parser = argparse.ArgumentParser(prog='hello')
+parser.add_argument('name')
+args = parser.parse_args()
+print(args.name)
+~~~
+
+После перевода и сборки передайте исходное имя Python-скрипта первым
+аргументом, как и для `sys.argv`: `./hello hello.py Анна`.
+Поддержаны `ArgumentParser()` (имя программы — POSIX basename исходного
+argv[0]) или `ArgumentParser(prog='hello')`, одна выполненная отдельным
+оператором регистрация `add_argument('name')` на каждый парсер, без
+параметров и пользовательских действий, затем `parse_args()` без аргументов.
+Имя программы — 1–24 ASCII символа `[A-Za-z0-9._-]`; имя поля — 1–24
+ASCII символа `[A-Za-z][A-Za-z0-9_]*`. Псевдонимы парсера разделяют схему;
+результат Namespace неизменяем, поддержаны чтение поля, печать, str, bool,
+== и != для таких результатов. Отсутствие схемы, повторная регистрация
+или отсутствующее поле отвергаются явной диагностикой при выполнении.
+
+Обрабатываются Unicode-строки и пустые значения, одинарный дефис,
+отрицательные десятичные числа (включая Unicode Nd), разделитель `--`,
+встроенные `-h`/`--help` (включая краткие формы), лишние/пропущенные
+аргументы, стандартные диагностические сообщения и коды выхода 0/2.
+Формат английской справки/ошибок соответствует CPython 3.12.16 в
+UTF-8 C locale при 80 колонках; иной язык/ширина не поддержаны.
+Стартовый argv ограничен общей политикой sys.argv (1–4096 аргументов,
+не более 1 МиБ UTF-8). Проверено Linux x86_64; Windows не проверялась.
+Другие конструкторы, именованные флаги, несколько аргументов, чтение из
+файлов, подкоманды, динамические типы, пользовательские действия,
+parse_known_args, явный список parse_args и остальной API не поддержаны.
+Никакой Python runtime, внешних библиотек или исполнения команд.
+
 ## sqlite3.connect: постоянная параметризованная проекция INTEGER
 
 ~~~python
@@ -1267,6 +1303,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/argparse_conformance.py             # CLI, помощь и ошибки, CPython parity
 python3 tests/sqlite3_conformance.py              # ограниченные INTEGER-проекции, CPython parity
 python3 tests/tarfile_conformance.py             # USTAR getnames, заголовки и checksum
 python3 tests/zipfile_conformance.py             # ZIP32 stored/deflate, каталог, CRC

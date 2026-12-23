@@ -78,6 +78,8 @@ class Type(Enum):
     ZIP_NAMES = ("zipfile name list", "py_zipfile::Names")
     TAR_ARCHIVE = ("tarfile.TarFile", "py_tarfile::Archive")
     TAR_NAMES = ("tarfile name list", "py_tarfile::Names")
+    ARGPARSE_PARSER = ("argparse.ArgumentParser", "py_argparse::Parser")
+    ARGPARSE_NAMESPACE = ("argparse.Namespace", "py_argparse::Namespace")
     SQL_CONNECTION = ("sqlite3.Connection", "py_sqlite3::Connection")
     SQL_ROW = ("sqlite3 tuple[int, ...]", "py_sqlite3::Row")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
@@ -252,6 +254,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+ARGPARSE_REQUIRED_USE = 'ArgumentParser() or ArgumentParser(prog=literal ASCII 1..24); standalone add_argument(literal public ASCII identifier 1..24) exactly once per parser, parse_args() on explicit startup argv, string field/Namespace repr/equality; default help and English usage, exit 0/2, POSIX basename, UTF-8 C locale 80 columns; no other options or APIs'
 SQLITE3_REQUIRED_USE = "connect(literal ':memory:').execute(literal 'SELECT ?, ...', inline tuple/list of int or bool expressions).fetchone(); connection binding/alias permitted, 1..16 anonymous positional projections, SQL <=1024 UTF-8 bytes with ASCII case-insensitive SELECT, whitespace space/tab/CR/LF and optional terminal semicolon, INTEGER signed 64-bit, immutable integer tuple; no cursors retained, tables, general SQL, filesystem, native SQLite library or other API"
 TARFILE_REQUIRED_USE = "open(fileobj=inline BytesIO(one positional bytes expression), mode='r:').getnames(); archive binding/alias permitted, read-only printable ASCII name list, uncompressed USTAR regular files/directories, unsigned header checksum and strict framing, input <=65536 bytes, <=126 members, 512-byte alignment; no links, GNU/PAX, compression, extraction or paths on disk"
 ZIPFILE_REQUIRED_USE = 'ZipFile(inline BytesIO(one positional bytes expression)).namelist()/read(one positional str expression); archive binding/alias permitted, read-only printable ASCII name list, ZIP32 stored/deflate, strict framing and CRC on read; input <=65536 bytes, <=256 unique names of 1..1024 bytes, each output <=4194304 bytes; no extra fields, comments, data descriptors, encryption, ZIP64, multidisk or paths on disk'
@@ -277,6 +280,7 @@ EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
 
 MODULES: dict[str, ModuleAdapter] = {
+    "argparse": ModuleAdapter({}, {"ArgumentParser": 0}),
     "array": ModuleAdapter({}, {"array": 1}),
     "base64": ModuleAdapter({}, {"b64encode": 1, "b64decode": 1}),
     "binascii": ModuleAdapter({}, {"hexlify": 1, "unhexlify": 1}),
@@ -418,6 +422,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": ARGPARSE_REQUIRED_USE} if name == "argparse" else {}),
                 **({"required_use": SQLITE3_REQUIRED_USE} if name == "sqlite3" else {}),
                 **({"required_use": ZIPFILE_REQUIRED_USE} if name == "zipfile" else {}),
                 **({"required_use": LZMA_REQUIRED_USE} if name == "lzma" else {}),
@@ -500,6 +505,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE):
+            self.compiler.error(name, "cannot use argparse objects as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.SQL_CONNECTION, Type.SQL_ROW):
             self.compiler.error(name, "cannot use a SQLite object as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.TAR_ARCHIVE, Type.TAR_NAMES):
@@ -557,6 +564,7 @@ class Compiler:
         self.needs_shutil = False
         self.needs_tempfile = False
         self.needs_glob = False
+        self.needs_argparse = False
         self.needs_sys = False
         self.needs_codecs = False
         self.needs_re = False
@@ -720,7 +728,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -962,6 +970,10 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if obj.kind == Type.ARGPARSE_NAMESPACE:
+                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", node.attr):
+                    self.error(node, "argparse requires a public ASCII string field")
+                return Value(Type.STR, f"({obj.text}).field({rust_string(node.attr)}, {self.location(node)})")
             if isinstance(obj.kind, NamespaceType):
                 if node.attr not in obj.kind.fields:
                     self.error(node, f"SimpleNamespace has no supported field {node.attr!r}")
@@ -1082,7 +1094,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION):
+        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.XML_ELEMENT:
             self.error(node, "XML Element truth tests are unsupported; test a .findtext() result")
@@ -1118,6 +1130,10 @@ class Compiler:
             self.error(node, "a whole TOML table cannot be formatted in this subset; print its fields")
         if value.kind == Type.CONFIG:
             self.error(node, "a ConfigParser cannot be formatted in this subset; use .get()")
+        if value.kind == Type.ARGPARSE_PARSER:
+            self.error(node, "an ArgumentParser cannot be formatted in this subset")
+        if value.kind == Type.ARGPARSE_NAMESPACE:
+            return f"({value.text}).text()"
         if value.kind == Type.SQL_CONNECTION:
             self.error(node, "a SQLite connection cannot be formatted; use execute(...).fetchone()")
         if value.kind == Type.TAR_ARCHIVE:
@@ -1257,6 +1273,10 @@ class Compiler:
             self.error(node, "comparing TOML tables is unsupported")
         if left.kind == Type.CONFIG:
             self.error(node, "comparing ConfigParser objects is unsupported")
+        if left.kind == Type.ARGPARSE_PARSER:
+            self.error(node, "ArgumentParser comparisons are unsupported")
+        if left.kind == Type.ARGPARSE_NAMESPACE and not isinstance(op, (ast.Eq, ast.NotEq)):
+            self.error(node, "argparse Namespace supports only == and !=")
         if left.kind == Type.SQL_CONNECTION:
             self.error(node, "SQLite connection comparisons are unsupported")
         if left.kind == Type.TAR_ARCHIVE:
@@ -2402,6 +2422,27 @@ class Compiler:
                 return Value(Type.ENV_TEXT, f"py_os::getenv(&({key}), {self.location(node)})")
             default = self.require(self.expr(node.args[1], scope), Type.STR, node.args[1])
             return Value(Type.STR, f"py_os::getenv_default(&({key}), {default}, {self.location(node)})")
+        if binding == ("argparse", "ArgumentParser"):
+            if node.args or len(node.keywords) > 1:
+                self.error(node, "argparse.ArgumentParser accepts only optional literal prog=")
+            prog = "None"
+            if node.keywords:
+                arg = node.keywords[0]
+                if (arg.arg != "prog" or not isinstance(arg.value, ast.Constant)
+                        or type(arg.value.value) is not str
+                        or not re.fullmatch(r"[A-Za-z0-9._-]{1,24}", arg.value.value)):
+                    self.error(arg, "argparse prog must be a 1..24 ASCII program name")
+                prog = f"Some({rust_string(arg.value.value)})"
+            self.needs_argparse = self.needs_sys = True
+            return Value(Type.ARGPARSE_PARSER, f"py_argparse::Parser::new({prog})")
+        if (isinstance(node.func, ast.Attribute) and node.func.attr in {"add_argument", "parse_args"}
+                and any(mod == "argparse" for mod, _ in self.imports.values())):
+            receiver = self.require(self.expr(node.func.value, scope), Type.ARGPARSE_PARSER, node.func.value)
+            if node.func.attr != "parse_args":
+                self.error(node, "argparse.add_argument is supported only as a stand-alone statement")
+            if node.args or node.keywords:
+                self.error(node, "argparse.parse_args() takes no arguments in this subset")
+            return Value(Type.ARGPARSE_NAMESPACE, f"({receiver}).parse_args({self.location(node)})")
         if binding == ("sqlite3", "connect"):
             if (len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Constant)
                     or type(node.args[0].value) is not str or node.args[0].value != ":memory:"):
@@ -2887,6 +2928,16 @@ class Compiler:
             variable = scope.bind(node.target, out.kind)
             return [f"{variable.rust_name} = Some({out.text});"]
         if isinstance(node, ast.Expr):
+            call = node.value
+            if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and call.func.attr == "add_argument"
+                    and any(mod == "argparse" for mod, _ in self.imports.values())):
+                receiver = self.require(self.expr(call.func.value, scope), Type.ARGPARSE_PARSER, call.func.value)
+                if (len(call.args) != 1 or call.keywords or not isinstance(call.args[0], ast.Constant)
+                        or type(call.args[0].value) is not str
+                        or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", call.args[0].value)):
+                    self.error(call, "argparse.add_argument requires one public ASCII identifier literal (1..24)")
+                return [f"({receiver}).add_argument({rust_string(call.args[0].value)}, {self.location(call)});"]
             value = self.expr(node.value, scope)
             return [f"let _ = {value.text};"]
         if isinstance(node, ast.If):
@@ -3041,6 +3092,7 @@ class Compiler:
                                          (self.needs_zipfile, "py_zipfile", "zipfile.rs"),
                                          (self.needs_tarfile, "py_tarfile", "tarfile.rs"),
                                          (self.needs_sqlite3, "py_sqlite3", "sqlite3.rs"),
+                                         (self.needs_argparse, "py_argparse", "argparse.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),
                                          ("lzma" in self.used_byte_codecs, "py_lzma", "lzma.rs"),
@@ -3087,6 +3139,12 @@ pub fn checked_rgb_to_hsv(r: f64, g: f64, b: f64, pos: Pos) -> Hsv {
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_sys {", (native / "sys_argv.rs").read_text(encoding="utf-8").rstrip(),
                               "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
+            if self.needs_argparse:
+                bytes_runtime.insert(len(bytes_runtime) - 1, r"""
+pub(super) fn repr_arg(text: &str) -> String {
+    let repr = Arguments(vec![text.to_owned()].into()).text();
+    repr[1..repr.len()-1].to_owned()
+}""".strip())
         if self.needs_shlex:
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_shlex {", (native / "shlex.rs").read_text(encoding="utf-8").rstrip(),

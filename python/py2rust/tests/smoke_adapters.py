@@ -187,6 +187,7 @@ def main():
                 "py2rust " + report["py2rust_version"]
             ), desc(version)
             manifest = {
+                "argparse": ([], ["ArgumentParser"]),
                 "array": ([], ["array"]),
                 "calendar": ([], ["isleap", "monthrange"]),
                 "time": ([], ["gmtime"]),
@@ -312,6 +313,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "argparse":
+                    expected["required_use"] = 'ArgumentParser() or ArgumentParser(prog=literal ASCII 1..24); standalone add_argument(literal public ASCII identifier 1..24) exactly once per parser, parse_args() on explicit startup argv, string field/Namespace repr/equality; default help and English usage, exit 0/2, POSIX basename, UTF-8 C locale 80 columns; no other options or APIs'
                 if name == "sqlite3":
                     expected["required_use"] = "connect(literal ':memory:').execute(literal 'SELECT ?, ...', inline tuple/list of int or bool expressions).fetchone(); connection binding/alias permitted, 1..16 anonymous positional projections, SQL <=1024 UTF-8 bytes with ASCII case-insensitive SELECT, whitespace space/tab/CR/LF and optional terminal semicolon, INTEGER signed 64-bit, immutable integer tuple; no cursors retained, tables, general SQL, filesystem, native SQLite library or other API"
                 if name == "tarfile":
@@ -737,6 +740,69 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        def argparse_cli():
+            folder, source = case("""
+                import argparse as A
+                from argparse import ArgumentParser as P
+                import sys
+                def build() -> str:
+                    p=P()
+                    other=p
+                    if True:
+                        other.add_argument('message')
+                    args=p.parse_args()
+                    print(args, str(args), bool(args), bool(other), args==p.parse_args())
+                    return args.message
+                print(build())
+                p=A.ArgumentParser(prog='demo')
+                p.add_argument('name')
+                print(p.parse_args().name, sys.argv[-1])
+                """)
+            # Deliberately use a valid ASCII basename for default argparse prog.
+            path = folder / "test.py"
+            source.rename(path)
+            native_env = {"PATH":"", "LC_ALL":"C.UTF-8", "COLUMNS":"80",
+                          "PYTHONUTF8":"1", "PYTHONIOENCODING":"utf-8"}
+            rust, binary = folder/"test.rs", folder/("test.exe" if os.name=="nt" else "test")
+            translated = run([sys.executable, converter, path, "-o", rust], folder)
+            assert translated.returncode == 0, desc(translated)
+            built = run([rustc, "--edition=2021", "-O", rust, "-o", binary], folder)
+            assert built.returncode == 0, desc(built)
+            for words in ([], ["hi"], [""], ["ä 😀"], ["-١٢"], ["--","--help"], ["--x"],
+                          ["x","--"], ["x","--","z"], ["x","y"], ["--help"], ["-hh"],
+                          ["--h=ok"], ["-hh=ok"], ["--x","z"], ["--x","--","-h"]):
+                oracle = run([sys.executable, "-X", "utf8", path.name, *words], folder, native_env)
+                actual = run([binary, path.name, *words], folder, native_env)
+                elapsed["native"] += 1
+                assert (actual.returncode,actual.stdout,actual.stderr)==(oracle.returncode,oracle.stdout,oracle.stderr), (words,desc(oracle),desc(actual))
+        if sys.platform.startswith("linux") and sys.version_info[:2] == (3,12):
+            check("argparse: default positional and help, native CLI stderr/stdout/status", argparse_cli)
+        for statement in (
+            "P('demo')", "P(prog=7)", "P(prog='a b')", "P(prog='x'*25)",
+            "P(add_help=False)", "P(prog='demo', description='desc')",
+            "P(**{})", "p=P(); p.add_argument()", "p=P(); p.add_argument('--flag')",
+            "p=P(); p.add_argument('bad-name')", "p=P(); p.add_argument('_x')",
+            "p=P(); p.add_argument('name',type=str)", "p=P(); p.add_argument('n', 'm')",
+            "p=P(); n='name'; p.add_argument(n)", "p=P(); x=p.add_argument('name')",
+            "p=P(); print(p.add_argument('name'))", "p=P(); p.parse_args([])",
+            "p=P(); p.parse_args(args=[])", "p=P(); p.parse_known_args()",
+            "p=P(); p.add_subparsers()", "p=P(); print(p)", "p=P(); print(p==p)",
+            "p=P(); p.add_argument('name'); a=p.parse_args(); a.name='x'",
+            "p=P(); p.add_argument('name'); a=p.parse_args(); print(a<a)",
+            "from argparse import Namespace", "from argparse import ArgumentParser as print",
+        ):
+            check("argparse: atomic reject "+statement, rejection,
+                  "from argparse import ArgumentParser as P\n"+statement+"\n", line=2)
+        def argparse_runtime_inclusion():
+            for source, used in (("print(7)",False),("import argparse\nprint(7)",False),
+                                 ("from argparse import ArgumentParser as P\np=P()",True)):
+                folder,path=case(source)
+                out=run([sys.executable, converter, path], folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_argparse {" in out.stdout)==used
+                assert (b"mod py_sys {" in out.stdout)==used
+                assert (b"fn repr_arg(" in out.stdout)==used
+        check("argparse: runtime included only on actual use", argparse_runtime_inclusion)
         check("sqlite3: parameters, aliases, evaluation order, integer row", positive, """
             import sqlite3 as S
             from sqlite3 import connect as C
