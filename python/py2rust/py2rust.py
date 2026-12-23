@@ -73,6 +73,8 @@ class Type(Enum):
     INT_LIST = ("list[int]", "py_rt::IntList")
     BYTES = ("bytes", "py_bytes::Bytes")
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
+    WEAK_ARRAY_REF = ("weakref.ref(array('B'))", "py_array::weakref::Ref")
+    WEAK_ARRAY_RESULT = ("array('B') or None", "Option<py_array::UnsignedBytes>")
     IO_BUFFER = ("io.BytesIO", "py_io::Buffer")
     ZIP_ARCHIVE = ("zipfile.ZipFile", "py_zipfile::Archive")
     ZIP_NAMES = ("zipfile name list", "py_zipfile::Names")
@@ -261,6 +263,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+WEAKREF_REQUIRED_USE = "ref(one positional array('B') expression), no callback; stored/cloned weak refs, zero-arg dereference yields optional strong handle, aliases/reassignment and single-name del for array/ref/result; identity comparisons involving result with array/None/result, bool/truth; no repr, equality/hash of weak refs, optional array methods, other object types, cycles or other APIs"
 DOCTEST_REQUIRED_USE = 'DocTestParser().get_examples(one positional literal printable ASCII/LF <=65536 bytes, <=4096 split lines, <=256 PS1 prompts) in direct simple for loop; zero-arg constructor; same-indent immediate >>> and ... prompts followed by space or empty, output indentation and blank lines; read-only Example.source/want/lineno/indent; no tabs/CR, doctest: directives, Traceback (, stored parser/result, example execution or other API'
 UNITTEST_REQUIRED_USE = 'standalone TestCase().assertEqual(a, b): zero-argument immediate constructor, exactly two positional expressions of the same type int (i128), str (<=65536 UTF-8 bytes each), or list[int] (<=4096 items each); evaluate once left-to-right, native equality, AssertionError on mismatch; integer message exact, bounded first-difference diagnostics for str/list without CPython diffs or traceback; no msg, stored cases, inheritance, runner, other APIs'
 WARNINGS_REQUIRED_USE = 'standalone simplefilter(one literal action default/ignore/always), warn(one str expression[, unshadowed builtin UserWarning]); fresh default, dedup by message and call line, reset on each filter call, <=65536 UTF-8 bytes per message and <=4096 registry entries; basename and line stderr without source text, no environment filters, other categories/actions, stacklevel, hooks or other APIs'
@@ -389,6 +392,7 @@ MODULES: dict[str, ModuleAdapter] = {
     ),
     "stringprep": ModuleAdapter({}, {"in_table_a1": 1}),
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
+    "weakref": ModuleAdapter({}, {"ref": 1}),
     "types": ModuleAdapter({}, {"SimpleNamespace": 0}),  # zero positional arguments
     "typing": ModuleAdapter({}, {"cast": 2}),
     "unicodedata": ModuleAdapter({}, {"normalize": 2}),
@@ -453,6 +457,7 @@ def capabilities() -> dict:
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
+                **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
                 **({"required_use": UNITTEST_REQUIRED_USE} if name == "unittest" else {}),
                 **({"required_use": WARNINGS_REQUIRED_USE} if name == "warnings" else {}),
                 **({"required_use": TRACEBACK_REQUIRED_USE} if name == "traceback" else {}),
@@ -549,6 +554,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.WEAK_ARRAY_REF, Type.WEAK_ARRAY_RESULT):
+            self.compiler.error(name, "cannot use weakref values as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.DOCTEST_EXAMPLE:
             self.compiler.error(name, "cannot use doctest examples as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.TOKEN_INFO, Type.TOKEN_COORD):
@@ -608,6 +615,7 @@ class Compiler:
         self.needs_csv = False
         self.needs_bytes = False
         self.needs_array = False
+        self.needs_weakref = False
         self.needs_io = False
         self.needs_zipfile = False
         self.needs_tarfile = False
@@ -910,6 +918,11 @@ class Compiler:
         variable = scope.variables.get(name.id)
         if variable is None:
             self.error(name, f"unknown or unsupported name {name.id!r}")
+        if (variable.kind in (Type.BYTE_ARRAY, Type.WEAK_ARRAY_REF, Type.WEAK_ARRAY_RESULT)
+                and any(mod == "weakref" for mod, _ in self.imports.values())):
+            message = (f"UnboundLocalError: cannot access local variable {name.id!r} where it is not associated with a value"
+                       if scope.signature else f"NameError: name {name.id!r} is not defined")
+            return Value(variable.kind, f"{variable.rust_name}.clone().unwrap_or_else(|| py_rt::fail({self.location(name)}, {rust_string(message)}))")
         return Value(
             variable.kind,
             f"py_rt::read(&{variable.rust_name}, {rust_string(name.id)}, {self.location(name)})",
@@ -1196,6 +1209,10 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
+        if value.kind == Type.WEAK_ARRAY_REF:
+            return f"{{ let _ = {s}; true }}"
+        if value.kind == Type.WEAK_ARRAY_RESULT:
+            return f"({s}).as_ref().is_some_and(|array| array.len() != 0)"
         if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE, Type.LOGGING_LOGGER, Type.LOGGING_HANDLER, Type.AST_NODE, Type.DOCTEST_EXAMPLE, Type.TOKEN_INFO, Type.TOKEN_COORD):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.XML_ELEMENT:
@@ -1224,6 +1241,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind in (Type.WEAK_ARRAY_REF, Type.WEAK_ARRAY_RESULT):
+            self.error(node, "weakref values cannot be formatted in this subset")
         if value.kind == Type.DOCTEST_EXAMPLE:
             self.error(node, "whole doctest Examples cannot be formatted; read their fields")
         if value.kind in (Type.TOKEN_INFO, Type.TOKEN_COORD):
@@ -1345,6 +1364,20 @@ class Compiler:
     def comparison(
         self, op: ast.cmpop, left: Value, right: Value, node: ast.AST
     ) -> Value:
+        if Type.WEAK_ARRAY_REF in (left.kind, right.kind):
+            self.error(node, "weak reference object comparisons are unsupported")
+        if Type.WEAK_ARRAY_RESULT in (left.kind, right.kind):
+            if (not isinstance(op, (ast.Is, ast.IsNot)) or
+                    any(v.kind not in (Type.WEAK_ARRAY_RESULT, Type.BYTE_ARRAY, Type.NONE) for v in (left, right))):
+                self.error(node, "weakref result supports only identity with array, result or None")
+            def option(v: Value) -> str:
+                if v.kind == Type.NONE:
+                    return f"{{ let _ = {v.text}; None }}"
+                if v.kind == Type.BYTE_ARRAY:
+                    return f"Some({v.text})"
+                return v.text
+            test = f"py_array::weakref::same(&{option(left)}, &{option(right)})"
+            return Value(Type.BOOL, f"!({test})" if isinstance(op, ast.IsNot) else test)
         token = COMPARE_RUST.get(type(op))
         if token is None:
             self.error(node, f"unsupported comparison {type(op).__name__}")
@@ -1434,6 +1467,8 @@ class Compiler:
                     test = self.re_test(result, scope)
                     return Value(Type.BOOL, test if isinstance(node.ops[0], ast.IsNot) else f"!({test})")
         values = [self.expr(item, scope) for item in [node.left, *node.comparators]]
+        if len(node.ops) != 1 and any(v.kind == Type.WEAK_ARRAY_RESULT for v in values):
+            self.error(node, "chained weakref result comparisons are unsupported")
         if len(node.ops) == 1 and isinstance(node.ops[0], (ast.Is, ast.IsNot)):
             a, b = node.left, node.comparators[0]
             for value, other in ((values[0], b), (values[1], a)):
@@ -2537,6 +2572,13 @@ class Compiler:
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
+        if ((name in scope.variables and scope.variables[name].kind == Type.WEAK_ARRAY_REF)
+                or (isinstance(node.func, ast.Call) and
+                    self.module_member(node.func.func) == ("weakref", "ref"))):
+            if node.args or node.keywords:
+                self.error(node, "weakref dereference takes no arguments")
+            reference = self.require(self.expr(node.func, scope), Type.WEAK_ARRAY_REF, node.func)
+            return Value(Type.WEAK_ARRAY_RESULT, f"({reference}).get()")
         if name == "print":
             return self.print_call(node, scope)
         if name == "str" and len(node.args) == 1:
@@ -2551,6 +2593,13 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("weakref", "ref"):
+            if (len(node.args) != 1 or node.keywords
+                    or isinstance(node.args[0], ast.Starred)):
+                self.error(node, "weakref.ref accepts one positional array('B') expression; no callback")
+            obj = self.require(self.expr(node.args[0], scope), Type.BYTE_ARRAY, node.args[0])
+            self.needs_weakref = self.needs_array = self.needs_bytes = True
+            return Value(Type.WEAK_ARRAY_REF, f"py_array::weakref::Ref::new({obj})")
         if binding == ("doctest", "DocTestParser"):
             self.error(node, "doctest requires direct for in DocTestParser().get_examples(literal)")
         if binding == ("unittest", "TestCase"):
@@ -3329,6 +3378,16 @@ class Compiler:
             return ["{", *self.indent([
                 f"let {resource} = py_tempfile::Guard::new({self.location(call)});",
                 f"{variable.rust_name} = Some({resource}.path());", *body]), "}"]
+        if isinstance(node, ast.Delete) and any(mod == "weakref" for mod, _ in self.imports.values()):
+            if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+                self.error(node, "weakref del requires exactly one existing simple name")
+            target = node.targets[0]
+            variable = scope.variables.get(target.id)
+            if variable is None or variable.kind not in (Type.BYTE_ARRAY, Type.WEAK_ARRAY_REF, Type.WEAK_ARRAY_RESULT):
+                self.error(target, "weakref del is limited to array, reference or result variables")
+            message = (f"UnboundLocalError: cannot access local variable {target.id!r} where it is not associated with a value"
+                       if scope.signature else f"NameError: name {target.id!r} is not defined")
+            return [f"if {variable.rust_name}.take().is_none() {{ py_rt::fail({self.location(target)}, {rust_string(message)}); }}"]
         if isinstance(node, ast.Assign):
             return self.assignment(node, scope)
         if isinstance(node, ast.AnnAssign):
@@ -3593,6 +3652,9 @@ class Compiler:
                 if module == "py_gzip" and self.needs_zipfile:
                     body += "\npub(super) fn inflate_zip(payload: &[u8]) -> Result<Vec<u8>> { inflate(payload) }"
                     body += "\npub(super) fn crc32_zip(payload: &[u8]) -> u32 { crc32(payload) }"
+                if module == "py_array" and self.needs_weakref:
+                    extra = src.with_name("weakref.rs").read_text(encoding="utf-8").rstrip()
+                    body += "\npub mod weakref {\n" + extra + "\n}"
                 bytes_runtime.extend([f"mod {module} {{", body, "}"])
         if self.needs_colorsys:
             native = Path(__file__).with_name("native")

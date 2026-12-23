@@ -190,6 +190,7 @@ def main():
                 "argparse": ([], ["ArgumentParser"]),
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
+                "weakref": ([], ["ref"]),
                 "unittest": ([], ["TestCase"]),
                 "warnings": ([], ["simplefilter", "warn"]),
                 "traceback": ([], ["format_exception_only"]),
@@ -324,6 +325,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "weakref":
+                    expected["required_use"] = "ref(one positional array('B') expression), no callback; stored/cloned weak refs, zero-arg dereference yields optional strong handle, aliases/reassignment and single-name del for array/ref/result; identity comparisons involving result with array/None/result, bool/truth; no repr, equality/hash of weak refs, optional array methods, other object types, cycles or other APIs"
                 if name == "doctest":
                     expected["required_use"] = 'DocTestParser().get_examples(one positional literal printable ASCII/LF <=65536 bytes, <=4096 split lines, <=256 PS1 prompts) in direct simple for loop; zero-arg constructor; same-indent immediate >>> and ... prompts followed by space or empty, output indentation and blank lines; read-only Example.source/want/lineno/indent; no tabs/CR, doctest: directives, Traceback (, stored parser/result, example execution or other API'
                 if name == "unittest":
@@ -773,6 +776,49 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("weakref: aliases and last strong drop", positive, """
+            import array as A
+            import weakref as W
+            from weakref import ref as R
+            a = A.array('B')
+            b = a
+            r = W.ref(a)
+            alias = r
+            other = R(a)
+            print(bool(r), bool(r()), r() is None, r() is a, a is r(), r() is other())
+            a.append(7)
+            hold = r()
+            print(bool(hold), hold is a, hold is other())
+            a = A.array('B')
+            del b
+            print(alias() is not None, alias() is not a)
+            del hold
+            print(alias() is None, other() is None, bool(r()), bool(r))
+            del a
+            a = A.array('B')
+            print(R(A.array('B'))() is None, R(a)() is a)
+            del r
+            print(alias() is None)
+        """)
+        weak_imports = "import array as A\nimport weakref as W\na=A.array('B')\nr=W.ref(a)\n"
+        for statement in (
+            "W.ref()", "W.ref(a, None)", "W.ref(a, callback=None)", "W.ref(object=a)",
+            "W.ref([])", "W.ref('x')", "W.proxy(a)", "W.getweakrefs(a)", "r(1)",
+            "print(r)", "print(r())", "print(r == r)", "print(r is r)", "print(r()==None)",
+            "print(r() is None is r())", "r().append(1)", "len(r())", "del a, r",
+            "x=1; del x", "del missing", "r=2", "r().tobytes()",
+        ):
+            check("weakref: atomic reject "+statement, rejection, weak_imports+statement+"\n", line=5)
+        def weakref_runtime_inclusion():
+            for source, used in (("print(7)",False),
+                                 ("import weakref\nprint(7)",False),
+                                 ("from array import array\nimport weakref\na=array('B')\nprint(len(a))",False),
+                                 ("from array import array\nfrom weakref import ref\na=array('B')\nprint(ref(a)() is a)",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"pub mod weakref {" in out.stdout)==used
+        check("weakref: runtime included only on actual use", weakref_runtime_inclusion)
         check("doctest: native example fields", positive, """
             import doctest as D
             from doctest import DocTestParser as P

@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [weakref](https://docs.python.org/3.12/library/weakref.html) | Слабые ссылки только на поддерживаемый array('B'); Rc/Weak, вызов ссылки, None/identity, булевы проверки и удаление переменных. |
 | [doctest](https://docs.python.org/3.12/library/doctest.html) | Только непосредственный for по DocTestParser().get_examples(ASCII-литерал); поля source, want, lineno, indent, без выполнения. |
 | [unittest](https://docs.python.org/3.12/library/unittest.html) | Только отдельный `TestCase().assertEqual(a, b)` для однотипных i128, str и list[int]; нативное сравнение, ограниченный AssertionError, без test runner. |
 | [warnings](https://docs.python.org/3.12/library/warnings.html) | Отдельные вызовы `simplefilter('default'/'ignore'/'always')` и `warn(str[, UserWarning])`; ограниченная дедупликация по сообщению и строке, stderr без текста исходника. |
@@ -1029,6 +1030,43 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## weakref: слабые ссылки на массив байтов
+
+~~~python
+from array import array
+from weakref import ref
+
+a = array('B')
+a.append(42)
+alias = a
+r = ref(a)
+hold = r()
+del a
+del alias
+print(r() is hold, bool(r()))  # True True
+del hold
+print(r() is None, bool(r()), bool(r))  # True False True
+~~~
+
+Поддерживается только один позиционный аргумент ref: уже поддерживаемый
+array('B'), включая временный массив. Ссылка сама не владеет массивом:
+Rust Rc/Weak разделяют тот же объект с обычными массивами. Вызов
+сохранённой ссылки без аргументов (или непосредственный ref(массив)())
+возвращает сильный опциональный дескриптор; он хранится и копируется
+по алиасам, поэтому живой результат продлевает срок жизни массива.
+Поддерживаются проверка bool/условия (сама ссылка всегда истинна,
+результат истинен только для непустого живого массива), одиночные is /
+is not между результатом и массивом, None или другим результатом.
+Обычное присваивание одного статического типа сохраняет или заменяет
+дескриптор; при импорте weakref доступен del одной ранее объявленной
+переменной массива, ссылки или результата. После последней сильной ссылки
+результат вызова равен None; не обещается поведение циклического GC.
+Не поддерживаются другие типы ссылочных объектов, callback, proxy,
+хеширование, сравнение самих weakref, цепочки сравнений результата,
+форматирование, методы/len опционального массива, смена статического
+типа или другие API. Синтетические проверки сравнивают CPython 3.12.16
+с Rust; Python runtime не используется.
+
 ## doctest: чтение примеров без выполнения
 
 ~~~python
@@ -1609,6 +1647,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/weakref_conformance.py            # lifecycle Rc/Weak, alias, None, CPython 3.12.16
 python3 tests/doctest_conformance.py            # лексический парсер, поля и границы, без исполнения
 python3 tests/unittest_conformance.py            # сравнение int/str/list[int], границы и диагностика
 python3 tests/warnings_conformance.py             # UserWarning, три фильтра, реестр
