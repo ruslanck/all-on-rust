@@ -256,6 +256,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+INSPECT_REQUIRED_USE = 'str(inspect.signature(f)): direct name of a static typed top-level function; 0..64 required positional/positional-only parameters, ASCII identifier names 1..64 bytes and non-keywords, int/float/complex/bool/str/bytes annotations and None return, unshadowed annotation builtins; no defaults, decorators, varargs, keyword-only args, stored Signature, runtime reflection or other API'
 CONTEXTLIB_REQUIRED_USE = 'with nullcontext([one positional value]) [as ordinary_name]: single item; int/float/complex/bool/str/bytes/list[int], None or zero arguments without as; evaluate once, same-name scope and aliases retained; no context object storage, closing, exception interception, multiple items or other API'
 LOGGING_REQUIRED_USE = 'getLogger(one positional ASCII literal name [A-Za-z0-9_-]{1,64}, not root), StreamHandler(); standalone addHandler(handler), warning(str); aliases and shared per-name registry, identity deduplication, default stderr/lastResort, <=256 loggers and <=256 attached handlers per logger, <=65536 UTF-8 bytes per message; fresh process, UTF-8 writable stderr, no hierarchy, format arguments, root/global configuration, files or other API'
 ARGPARSE_REQUIRED_USE = 'ArgumentParser() or ArgumentParser(prog=literal ASCII 1..24); standalone add_argument(literal public ASCII identifier 1..24) exactly once per parser, parse_args() on explicit startup argv, string field/Namespace repr/equality; default help and English usage, exit 0/2, POSIX basename, UTF-8 C locale 80 columns; no other options or APIs'
@@ -284,6 +285,7 @@ EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
 
 MODULES: dict[str, ModuleAdapter] = {
+    "inspect": ModuleAdapter({}, {"signature": 1}),
     "contextlib": ModuleAdapter({}, {"nullcontext": 1}),
     "logging": ModuleAdapter({}, {"getLogger": 1, "StreamHandler": 0}),
     "argparse": ModuleAdapter({}, {"ArgumentParser": 0}),
@@ -428,6 +430,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": INSPECT_REQUIRED_USE} if name == "inspect" else {}),
                 **({"required_use": CONTEXTLIB_REQUIRED_USE} if name == "contextlib" else {}),
                 **({"required_use": LOGGING_REQUIRED_USE} if name == "logging" else {}),
                 **({"required_use": ARGPARSE_REQUIRED_USE} if name == "argparse" else {}),
@@ -574,6 +577,7 @@ class Compiler:
         self.needs_shutil = False
         self.needs_tempfile = False
         self.needs_glob = False
+        self.needs_inspect = False
         self.needs_contextlib = False
         self.needs_logging = False
         self.needs_argparse = False
@@ -740,7 +744,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "contextlib", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2305,10 +2309,41 @@ class Compiler:
         self.needs_zoneinfo = True
         return Value(Type.ZONE_OFFSET, f"py_zoneinfo::utcoffset({parts}, {self.location(dt)})")
 
+    def inspect_signature(self, node: ast.Call, signature: ast.Call, scope: Scope) -> Value:
+        if (node.keywords or self.shadowed_builtin("str", scope)
+                or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores):
+            self.error(node, "inspect.signature requires an unshadowed str builtin")
+        if (len(signature.args) != 1 or signature.keywords
+                or not isinstance(signature.args[0], ast.Name)
+                or signature.args[0].id not in self.functions):
+            self.error(signature, "inspect.signature requires one direct static function name")
+        fn = self.functions[signature.args[0].id]
+        if len(fn.arguments) > 64:
+            self.error(signature, "inspect.signature supports at most 64 positional parameters")
+        annotations = {Type.INT: "Int", Type.FLOAT: "Float", Type.COMPLEX: "Complex",
+                       Type.BOOL: "Bool", Type.STR: "Str", Type.BYTES: "Bytes", Type.NONE: "None"}
+        def annotation(kind: Type) -> str:
+            if kind not in annotations or (kind != Type.NONE and self.declared(kind.py)):
+                self.error(signature, "inspect.signature requires unshadowed builtin type annotations")
+            return "py_inspect::Annotation::" + annotations[kind]
+        entries = []
+        for name, kind in fn.arguments:
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name) or keyword.iskeyword(name):
+                self.error(signature, "inspect.signature requires non-keyword ASCII parameter names of 1..64 bytes")
+            entries.append(f"({rust_string(name)}, {annotation(kind)})")
+        result = annotation(fn.result)
+        self.needs_inspect = True
+        return Value(Type.STR, f"py_inspect::format_signature(&[{', '.join(entries)}], {len(fn.node.args.posonlyargs)}, {result})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
             return self.print_call(node, scope)
+        if name == "str" and len(node.args) == 1:
+            signature = node.args[0]
+            if isinstance(signature, ast.Call) and self.module_member(signature.func) == ("inspect", "signature"):
+                return self.inspect_signature(node, signature, scope)
         if name == "tuple" and len(node.args) == 1:
             order = node.args[0]
             if (isinstance(order, ast.Call) and isinstance(order.func, ast.Attribute)
@@ -2317,6 +2352,8 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("inspect", "signature"):
+            self.error(node, "inspect.signature requires immediate str(inspect.signature(f))")
         if binding == ("graphlib", "TopologicalSorter"):
             self.error(node, "use tuple(graphlib.TopologicalSorter(literal graph).static_order()) immediately")
         if binding == ("xml", "fromstring"):
@@ -2756,6 +2793,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "inspect" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with inspect require an unshadowed __annotations__")
             if any(mod == "contextlib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with contextlib require an unshadowed __annotations__")
             if any(mod == "logging" for mod, _ in self.imports.values()):
@@ -3172,6 +3211,7 @@ class Compiler:
                                          (self.needs_argparse, "py_argparse", "argparse.rs"),
                                          (self.needs_logging, "py_logging", "logging.rs"),
                                          (self.needs_contextlib, "py_contextlib", "contextlib.rs"),
+                                         (self.needs_inspect, "py_inspect", "inspect.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),
                                          ("lzma" in self.used_byte_codecs, "py_lzma", "lzma.rs"),

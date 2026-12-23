@@ -188,6 +188,7 @@ def main():
             ), desc(version)
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
+                "inspect": ([], ["signature"]),
                 "contextlib": ([], ["nullcontext"]),
                 "logging": ([], ["StreamHandler", "getLogger"]),
                 "array": ([], ["array"]),
@@ -315,6 +316,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "inspect":
+                    expected["required_use"] = 'str(inspect.signature(f)): direct name of a static typed top-level function; 0..64 required positional/positional-only parameters, ASCII identifier names 1..64 bytes and non-keywords, int/float/complex/bool/str/bytes annotations and None return, unshadowed annotation builtins; no defaults, decorators, varargs, keyword-only args, stored Signature, runtime reflection or other API'
                 if name == "contextlib":
                     expected["required_use"] = 'with nullcontext([one positional value]) [as ordinary_name]: single item; int/float/complex/bool/str/bytes/list[int], None or zero arguments without as; evaluate once, same-name scope and aliases retained; no context object storage, closing, exception interception, multiple items or other API'
                 if name == "logging":
@@ -746,6 +749,54 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        if sys.version_info[:2] == (3,12):
+            check("inspect: typed signatures with positional-only separators and aliases", positive, """
+                import inspect as I
+                from inspect import signature as S
+                def empty() -> None:
+                    pass
+                def first(a: int, /, b: str, c: complex) -> bool:
+                    return a > 0
+                def only(_v: bytes, /) -> bytes:
+                    return _v
+                def normal(x_2: float, y: bool) -> float:
+                    return x_2
+                def wrapper() -> str:
+                    return str(S(first))
+                print(str(I.signature(empty)))
+                text = str(S(first))
+                print(text, text == wrapper())
+                print(str(S(only)), str(I.signature(normal)))
+                print("signature: " + text)
+                """)
+        for statement in (
+            "x=S(f)", "print(S(f))", "S(f)", "str(S(f).parameters)",
+            "str(S())", "str(S(f, f))", "str(S(f, follow_wrapped=False))",
+            "str(S(obj=f))", "str(S(*[f]))", "str(S(**{}))",
+            "str(S(1))", "str(S(f(1)))", "str(S(print))", "str(S(lambda: 0))",
+            "str(S(missing))", "from inspect import getsource", "from inspect import signature as print",
+            "from inspect import signature as __annotations__", "str(S(f), encoding='utf8')",
+        ):
+            check("inspect: atomic reject "+statement, rejection,
+                  "import inspect as I\nfrom inspect import signature as S\ndef f(x: int) -> int: return x\n"+statement+"\n", line=4)
+        for label, source, line in (
+            ("default", "import inspect\ndef f(x: int=1) -> int: return x\nprint(str(inspect.signature(f)))", 2),
+            ("decorated", "import inspect\n@print\ndef f(x: int) -> int: return x\nprint(str(inspect.signature(f)))", 3),
+            ("shadow annotation", "import inspect\nimport math as complex\ndef f(x: complex) -> complex: return x\nprint(str(inspect.signature(f)))", 4),
+            ("Unicode name", "import inspect\ndef f(имя: int) -> int: return имя\nprint(str(inspect.signature(f)))", 3),
+            ("long name", "import inspect\ndef f("+("x"*65)+": int) -> None: pass\nprint(str(inspect.signature(f)))", 3),
+            ("too many parameters", "import inspect\ndef f("+", ".join(f"x{i}: int" for i in range(65))+") -> None: pass\nprint(str(inspect.signature(f)))", 3),
+            ("shadow builtins", "import inspect\ndef f() -> None: pass\n__builtins__=1\nprint(str(inspect.signature(f)))",4),
+        ):
+            check("inspect: atomic reject "+label,rejection,source+"\n",line=line)
+        def inspect_runtime_inclusion():
+            for source, used in (("print(7)",False),("import inspect\nprint(7)",False),
+                                 ("from inspect import signature as S\ndef f() -> None: pass\nprint(str(S(f)))",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_inspect {" in out.stdout)==used
+        check("inspect: runtime included only on actual use",inspect_runtime_inclusion)
         def contextlib_cli():
             folder, source = case("""
                 import contextlib as C

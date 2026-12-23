@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [inspect](https://docs.python.org/3.12/library/inspect.html) | `str(inspect.signature(f))` для статически объявленной типизированной функции; строковое представление параметров, без динамической рефлексии. |
 | [contextlib](https://docs.python.org/3.12/library/contextlib.html) | Одиночный `with nullcontext([value]) [as name]`, без `closing` и пользовательского контекстного протокола. |
 | [logging](https://docs.python.org/3.12/library/logging.html) | `getLogger(name)`, `StreamHandler()`, отдельные `addHandler(handler)` и `warning(str)`; stderr. |
 | [sqlite3](https://docs.python.org/3.12/library/sqlite3.html) | `connect(':memory:').execute('SELECT ?, ...', (int, ...)).fetchone()` для проекций INTEGER без таблиц. |
@@ -1020,6 +1021,33 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## inspect: строка статической сигнатуры
+
+~~~python
+import inspect
+from inspect import signature
+def guarded(amount: int, /, label: str) -> bool:
+    return amount > 0
+text = str(inspect.signature(guarded))
+print(text)  # (amount: int, /, label: str) -> bool
+print(str(signature(guarded)) == text)
+~~~
+
+Поддерживается только непосредственное `str(inspect.signature(f))` с
+одним именем статически объявленной верхнеуровневой типизированной
+функции и обычным встроенным str. Импорт модуля или функции с псевдонимом
+разрешён. До 64 обязательных позиционных параметров (включая позиционные
+только, обозначаемые /), имена ASCII 1–64 байт, не ключевые слова.
+Аннотации — незатенённые встроенные int, float, complex, bool, str, bytes;
+None допустим для возвращаемого типа. Компилятор получает метаданные из AST
+без выполнения Python, Rust форматирует имя, двоеточие, разделители,
+позиционный маркер и тип результата. Возвращаемая обычная строка
+может храниться, объединяться с другими строками и выводиться.
+Не поддерживаются объект Signature, его поля и bind, динамическая
+рефлексия, псевдоним функции как объекта, декораторы, значения по
+умолчанию, *args, **kwargs, именованные только параметры и прочие API.
+Проверено Linux x86_64 с CPython 3.12.16 и Rust 1.96; Windows не проверена.
+
 ## contextlib: контекст без управления ресурсами
 
 ~~~python
@@ -1368,6 +1396,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/inspect_conformance.py              # статические сигнатуры: формат, границы и CPython parity
 python3 tests/contextlib_conformance.py           # nullcontext: типизированный вход, область видимости, CPython parity
 python3 tests/logging_conformance.py              # stderr, реестр, идентичность обработчиков, CPython parity
 python3 tests/argparse_conformance.py             # CLI, помощь и ошибки, CPython parity
