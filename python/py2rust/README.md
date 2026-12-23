@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [doctest](https://docs.python.org/3.12/library/doctest.html) | Только непосредственный for по DocTestParser().get_examples(ASCII-литерал); поля source, want, lineno, indent, без выполнения. |
 | [unittest](https://docs.python.org/3.12/library/unittest.html) | Только отдельный `TestCase().assertEqual(a, b)` для однотипных i128, str и list[int]; нативное сравнение, ограниченный AssertionError, без test runner. |
 | [warnings](https://docs.python.org/3.12/library/warnings.html) | Отдельные вызовы `simplefilter('default'/'ignore'/'always')` и `warn(str[, UserWarning])`; ограниченная дедупликация по сообщению и строке, stderr без текста исходника. |
 | [traceback](https://docs.python.org/3.12/library/traceback.html) | `format_exception_only` для встроенного ValueError; нативный неизменяемый одноэлементный список строк, без стека. |
@@ -1028,6 +1029,28 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## doctest: чтение примеров без выполнения
+
+~~~python
+from doctest import DocTestParser as Parser
+for ex in Parser().get_examples("Example:\n  >>> 1 + 2\n  3\n"):
+    print(ex.source, ex.want, ex.lineno, ex.indent)
+~~~
+
+Только непосредственный цикл по списку из пустого конструктора и одного
+позиционного литерала: печатные ASCII-символы и LF, не более 65536 байт,
+4096 строк после split и 256 приглашений >>>. Допускаются проза, пустые
+строки, >>> и непосредственно следующие ... с одинаковым отступом
+(пробел после приглашения или пустой остаток), затем непустой вывод с
+отступом не меньше исходного. Комментарии/пустые исходники пропускаются,
+строки source/want нормализуются по CPython 3.12.16; lineno от нуля,
+indent включает общий отступ. Запрещены табуляция/CR, подстроки
+doctest: и Traceback (, директивы, ожидаемые исключения, неправильный
+отступ, нелитеральный ввод, хранение парсера/списка, изменение или
+форматирование всего Example, другие поля/API и запуск примеров.
+Парсер Rust обрабатывает текст без выполнения кода; нарушение границ
+или грамматики отклоняется при трансляции.
+
 ## unittest: проверка равенства
 
 ~~~python
@@ -1586,6 +1609,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/doctest_conformance.py            # лексический парсер, поля и границы, без исполнения
 python3 tests/unittest_conformance.py            # сравнение int/str/list[int], границы и диагностика
 python3 tests/warnings_conformance.py             # UserWarning, три фильтра, реестр
 python3 tests/traceback_conformance.py            # простое исключение ValueError

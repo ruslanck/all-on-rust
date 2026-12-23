@@ -82,6 +82,7 @@ class Type(Enum):
     LOGGING_LOGGER = ("logging.Logger", "py_logging::Logger")
     LOGGING_HANDLER = ("logging.StreamHandler", "py_logging::Handler")
     AST_NODE = ("ast.AST", "py_ast::Node")
+    DOCTEST_EXAMPLE = ("doctest.Example", "py_doctest::Example")
     TOKEN_INFO = ("tokenize.TokenInfo", "py_tokenize::Token")
     TOKEN_COORD = ("token coordinate pair", "py_tokenize::Coord")
     ARGPARSE_PARSER = ("argparse.ArgumentParser", "py_argparse::Parser")
@@ -260,6 +261,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+DOCTEST_REQUIRED_USE = 'DocTestParser().get_examples(one positional literal printable ASCII/LF <=65536 bytes, <=4096 split lines, <=256 PS1 prompts) in direct simple for loop; zero-arg constructor; same-indent immediate >>> and ... prompts followed by space or empty, output indentation and blank lines; read-only Example.source/want/lineno/indent; no tabs/CR, doctest: directives, Traceback (, stored parser/result, example execution or other API'
 UNITTEST_REQUIRED_USE = 'standalone TestCase().assertEqual(a, b): zero-argument immediate constructor, exactly two positional expressions of the same type int (i128), str (<=65536 UTF-8 bytes each), or list[int] (<=4096 items each); evaluate once left-to-right, native equality, AssertionError on mismatch; integer message exact, bounded first-difference diagnostics for str/list without CPython diffs or traceback; no msg, stored cases, inheritance, runner, other APIs'
 WARNINGS_REQUIRED_USE = 'standalone simplefilter(one literal action default/ignore/always), warn(one str expression[, unshadowed builtin UserWarning]); fresh default, dedup by message and call line, reset on each filter call, <=65536 UTF-8 bytes per message and <=4096 registry entries; basename and line stderr without source text, no environment filters, other categories/actions, stacklevel, hooks or other APIs'
 TRACEBACK_REQUIRED_USE = "format_exception_only(ValueError([one str expression])) or format_exception_only(ValueError, ValueError([one str expression])); builtin ValueError only, immutable one-line list, Unicode scalar strings, no raise, traceback objects, notes, mutation or other APIs"
@@ -297,6 +299,7 @@ EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
 
 MODULES: dict[str, ModuleAdapter] = {
+    "doctest": ModuleAdapter({}, {"DocTestParser": 0}),
     "tokenize": ModuleAdapter({"tok_name": Value(Type.STR, "")}, {"generate_tokens": 1}),
     "ast": ModuleAdapter({}, {"parse": 1, "dump": 1, "walk": 1}),
     "inspect": ModuleAdapter({}, {"signature": 1}),
@@ -449,6 +452,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": UNITTEST_REQUIRED_USE} if name == "unittest" else {}),
                 **({"required_use": WARNINGS_REQUIRED_USE} if name == "warnings" else {}),
                 **({"required_use": TRACEBACK_REQUIRED_USE} if name == "traceback" else {}),
@@ -545,6 +549,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.DOCTEST_EXAMPLE:
+            self.compiler.error(name, "cannot use doctest examples as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.TOKEN_INFO, Type.TOKEN_COORD):
             self.compiler.error(name, "cannot use tokenize values as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.LOGGING_LOGGER, Type.LOGGING_HANDLER):
@@ -611,6 +617,7 @@ class Compiler:
         self.needs_tempfile = False
         self.needs_glob = False
         self.needs_ast = False
+        self.needs_doctest = False
         self.needs_tokenize = False
         self.needs_unittest = False
         self.needs_warnings = False
@@ -784,7 +791,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1030,6 +1037,11 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if obj.kind == Type.DOCTEST_EXAMPLE:
+                fields = {"source": Type.STR, "want": Type.STR, "lineno": Type.INT, "indent": Type.INT}
+                if node.attr not in fields:
+                    self.error(node, "unsupported doctest Example field")
+                return Value(fields[node.attr], f"({obj.text}).{node.attr}()")
             if obj.kind == Type.TOKEN_INFO:
                 fields = {"type": (Type.INT, "kind"), "exact_type": (Type.INT, "exact_type"),
                           "string": (Type.STR, "string"), "line": (Type.STR, "line"),
@@ -1184,7 +1196,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE, Type.LOGGING_LOGGER, Type.LOGGING_HANDLER, Type.AST_NODE, Type.TOKEN_INFO, Type.TOKEN_COORD):
+        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE, Type.LOGGING_LOGGER, Type.LOGGING_HANDLER, Type.AST_NODE, Type.DOCTEST_EXAMPLE, Type.TOKEN_INFO, Type.TOKEN_COORD):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.XML_ELEMENT:
             self.error(node, "XML Element truth tests are unsupported; test a .findtext() result")
@@ -1212,6 +1224,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.DOCTEST_EXAMPLE:
+            self.error(node, "whole doctest Examples cannot be formatted; read their fields")
         if value.kind in (Type.TOKEN_INFO, Type.TOKEN_COORD):
             return f"({value.text}).to_string()"
         if value.kind == Type.AST_NODE:
@@ -1343,6 +1357,8 @@ class Compiler:
                 self.error(node, "these @dataclass records support equality but not ordering")
             # No short-cut based on class alone: both expressions must run.
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
+        if Type.DOCTEST_EXAMPLE in (left.kind, right.kind):
+            self.error(node, "whole doctest Example comparisons are unsupported")
         if any(kind in (Type.TOKEN_INFO, Type.TOKEN_COORD) for kind in (left.kind, right.kind)):
             self.error(node, "whole tokenize value comparisons are unsupported")
         if Type.AST_NODE in (left.kind, right.kind):
@@ -2535,6 +2551,8 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("doctest", "DocTestParser"):
+            self.error(node, "doctest requires direct for in DocTestParser().get_examples(literal)")
         if binding == ("unittest", "TestCase"):
             self.error(node, "unittest requires a standalone TestCase().assertEqual(a, b) call")
         if binding in {("warnings", "warn"), ("warnings", "simplefilter")}:
@@ -3110,6 +3128,45 @@ class Compiler:
         self.needs_csv = True
         return f"py_csv::Reader::new(vec![{', '.join(lines)}], {self.location(call)})"
 
+    @staticmethod
+    def validate_doctest_literal(source: str) -> bool:
+        # Keep the lexical grammar and resource bounds identical to the native
+        # parser. Neither validation nor generated Rust executes example text.
+        if (len(source) > 65536 or any(ord(c) not in range(32, 127) and c != "\n" for c in source)
+                or "doctest:" in source or "Traceback (" in source):
+            return False
+        lines = source.split("\n")
+        if len(lines) > 4096:
+            return False
+        def deindent(line: str) -> tuple[int, str]:
+            tail = line.lstrip(" ")
+            return len(line) - len(tail), tail
+        i = starts = 0
+        while i < len(lines):
+            n, tail = deindent(lines[i])
+            if not tail.startswith(">>>"):
+                i += 1
+                continue
+            starts += 1
+            if starts > 256 or len(tail) > 3 and tail[3] != " ":
+                return False
+            i += 1
+            while i < len(lines):
+                m, tail = deindent(lines[i])
+                if not tail.startswith("..."):
+                    break
+                if m != n or len(tail) > 3 and tail[3] != " ":
+                    return False
+                i += 1
+            while i < len(lines):
+                m, tail = deindent(lines[i])
+                if not tail or tail.startswith(">>>"):
+                    break
+                if m < n:
+                    return False
+                i += 1
+        return True
+
     def for_loop(self, node: ast.For, scope: Scope) -> list[str]:
         if node.orelse:
             self.error(node, "for/else is not supported")
@@ -3118,7 +3175,20 @@ class Compiler:
         call = node.iter
         binding = self.module_member(call.func) if isinstance(call, ast.Call) else None
         kind = Type.INT
-        if binding == ("tokenize", "generate_tokens"):
+        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "get_examples"
+                and isinstance(constructor := call.func.value, ast.Call)
+                and self.module_member(constructor.func) == ("doctest", "DocTestParser")):
+            if constructor.args or constructor.keywords or len(call.args) != 1 or call.keywords:
+                self.error(call, "doctest requires zero-argument DocTestParser and one positional literal")
+            literal = call.args[0]
+            if (not isinstance(literal, ast.Constant) or type(literal.value) is not str
+                    or not self.validate_doctest_literal(literal.value)):
+                self.error(literal, "doctest literal exceeds bounds or uses unsupported grammar")
+            self.needs_doctest = True
+            iterator = f"py_doctest::examples({rust_string(literal.value)}).expect(\"validated doctest source\")"
+            kind = Type.DOCTEST_EXAMPLE
+        elif binding == ("tokenize", "generate_tokens"):
             if len(call.args) != 1 or call.keywords:
                 self.error(call, "tokenize.generate_tokens requires exactly one positional inline StringIO(literal).readline")
             reader = call.args[0]
@@ -3504,6 +3574,7 @@ class Compiler:
                                          (self.needs_logging, "py_logging", "logging.rs"),
                                          (self.needs_contextlib, "py_contextlib", "contextlib.rs"),
                                          (self.needs_ast, "py_ast", "ast.rs"),
+                                         (self.needs_doctest, "py_doctest", "doctest.rs"),
                                          (self.needs_tokenize, "py_tokenize", "tokenize.rs"),
                                          (self.needs_dis, "py_dis", "dis.rs"),
                                          (self.needs_keyword, "py_keyword", "keyword.rs"),

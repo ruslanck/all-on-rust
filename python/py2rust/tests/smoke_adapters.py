@@ -189,6 +189,7 @@ def main():
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
                 "ast": ([], ["parse", "dump", "walk"]),
+                "doctest": ([], ["DocTestParser"]),
                 "unittest": ([], ["TestCase"]),
                 "warnings": ([], ["simplefilter", "warn"]),
                 "traceback": ([], ["format_exception_only"]),
@@ -323,6 +324,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "doctest":
+                    expected["required_use"] = 'DocTestParser().get_examples(one positional literal printable ASCII/LF <=65536 bytes, <=4096 split lines, <=256 PS1 prompts) in direct simple for loop; zero-arg constructor; same-indent immediate >>> and ... prompts followed by space or empty, output indentation and blank lines; read-only Example.source/want/lineno/indent; no tabs/CR, doctest: directives, Traceback (, stored parser/result, example execution or other API'
                 if name == "unittest":
                     expected["required_use"] = 'standalone TestCase().assertEqual(a, b): zero-argument immediate constructor, exactly two positional expressions of the same type int (i128), str (<=65536 UTF-8 bytes each), or list[int] (<=4096 items each); evaluate once left-to-right, native equality, AssertionError on mismatch; integer message exact, bounded first-difference diagnostics for str/list without CPython diffs or traceback; no msg, stored cases, inheritance, runner, other APIs'
                 if name == "warnings":
@@ -770,6 +773,35 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("doctest: native example fields", positive, """
+            import doctest as D
+            from doctest import DocTestParser as P
+            for ex in D.DocTestParser().get_examples("Heading\\n  >>> 1 + 2\\n  3  \\n\\n  >>> # comment\\n  >>> if True:\\n  ...     print(9)\\n  9"):
+                print(ex.source, ex.want, ex.lineno, ex.indent)
+            for ex in P().get_examples("    >>> x\\n    answer\\n"):
+                print(ex.source, ex.want, ex.lineno, ex.indent)
+        """)
+        doctest_imports = "import doctest as D\nfrom doctest import DocTestParser as P\n"
+        for statement in (
+            "P()", "x=P().get_examples('>>> 1')", "print(P().get_examples('>>> 1'))",
+            "for e in P().get_examples('>>>1'):\n    print(e.source)",
+            "for e in P().get_examples('>>> 1\\t'):\n    print(e.source)",
+            "for e in P().get_examples('>>> 1 # doctest: +SKIP'):\n    print(e.lineno)",
+            "for e in P().get_examples('>>> 1'):\n    print(e.options)",
+            "for e in P().get_examples('>>> 1'):\n    e.source='x'",
+            "for e in P().get_examples('>>> 1'):\n    print(e)",
+            "for e in P().get_examples('>>> 1'):\n    print(e==e)",
+            "for e in P().get_examples('>>> 1', 'name'):\n    print(e.source)",
+        ):
+            check("doctest: atomic reject "+statement, rejection, doctest_imports+statement+"\n", line=3 if "\n" not in statement or ">>>1" in statement or "\\t" in statement or "doctest:" in statement or "'name'" in statement else 4)
+        def doctest_runtime_inclusion():
+            for source, used in (("print(7)",False),("import doctest\nprint(7)",False),
+                                 ("from doctest import DocTestParser as P\nfor e in P().get_examples('>>> 1'):\n    print(e.lineno)",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_doctest {" in out.stdout)==used
+        check("doctest: runtime included only on actual use", doctest_runtime_inclusion)
         check("unittest: native assertion and evaluate once", positive, """
             import unittest as U
             from unittest import TestCase as T
