@@ -195,7 +195,7 @@ class Variable:
 
 @dataclass(frozen=True)
 class Function:
-    node: ast.FunctionDef
+    node: ast.FunctionDef | ast.AsyncFunctionDef
     rust_name: str
     arguments: tuple[tuple[str, Type], ...]
     result: Type
@@ -265,6 +265,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+ASYNCIO_REQUIRED_USE = 'Top-level typed async def (existing scalar/bytes positional arguments and return or None); direct run(name(args)) in module-level expressions only; await sleep(literal int 0) in coroutine returns None, no binding None; actual Rust single-task Future/yield, sequential runs; no stored coroutine, arbitrary await, nested run, tasks, timers, event-loop access, concurrency or other API'
 THREADING_REQUIRED_USE = 'Event() no arguments; single-threaded shared boolean flag initially false; set()/clear() -> None (no binding of None), is_set() -> bool, aliases/reassignment, object truth, Event-to-Event identity and equality; no waits, threads, timeout, synchronization, GIL, formatting, ordering or other API'
 QUEUE_REQUIRED_USE = "SimpleQueue() no arguments; shared FIFO of up to 4096 signed i128 int values (not bool); put(one positional int expression) -> None (no binding of None), get_nowait() -> int (queue.Empty on empty), empty() -> bool, alias/reassignment and object truth; no blocking, concurrency, timeout, qsize, formatting, object comparisons or other API"
 WEAKREF_REQUIRED_USE = "ref(one positional array('B') expression), no callback; stored/cloned weak refs, zero-arg dereference yields optional strong handle, aliases/reassignment and single-name del for array/ref/result; identity comparisons involving result with array/None/result, bool/truth; no repr, equality/hash of weak refs, optional array methods, other object types, cycles or other APIs"
@@ -397,6 +398,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "stringprep": ModuleAdapter({}, {"in_table_a1": 1}),
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "weakref": ModuleAdapter({}, {"ref": 1}),
+    "asyncio": ModuleAdapter({}, {"run": 1, "sleep": 1}),
     "threading": ModuleAdapter({}, {"Event": 0}),
     "queue": ModuleAdapter({}, {"SimpleQueue": 0}),
     "types": ModuleAdapter({}, {"SimpleNamespace": 0}),  # zero positional arguments
@@ -464,6 +466,7 @@ def capabilities() -> dict:
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
+                **({"required_use": ASYNCIO_REQUIRED_USE} if name == "asyncio" else {}),
                 **({"required_use": THREADING_REQUIRED_USE} if name == "threading" else {}),
                 **({"required_use": QUEUE_REQUIRED_USE} if name == "queue" else {}),
                 **({"required_use": UNITTEST_REQUIRED_USE} if name == "unittest" else {}),
@@ -628,6 +631,7 @@ class Compiler:
         self.needs_bytes = False
         self.needs_array = False
         self.needs_weakref = False
+        self.needs_asyncio = False
         self.needs_threading = False
         self.needs_queue = False
         self.needs_io = False
@@ -680,6 +684,7 @@ class Compiler:
         self.needs_pprint = False
         self.needs_a1 = False
         self.functions: dict[str, Function] = {}
+        self.async_functions: dict[str, Function] = {}
         # (module, None) binds the module; (module, member) binds one symbol.
         self.imports: dict[str, tuple[str, str | None]] = {}
         self.enums: dict[str, dict[str, str]] = {}
@@ -718,7 +723,7 @@ class Compiler:
         return f"py_{tag}_{self.serial}" + (f"_{tail}" if tail else "")
 
     def declared(self, name: str) -> bool:
-        return name in self.functions or name in self.imports or name in self.enums or name in self.records
+        return name in self.functions or name in self.async_functions or name in self.imports or name in self.enums or name in self.records
 
     def check_bindable(self, node: ast.AST, name: str) -> None:
         if self.declared(name) or name in INTRINSICS or name == "__debug__":
@@ -813,7 +818,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -909,8 +914,14 @@ class Compiler:
             self.error(node, "IntEnum requires at least one integer literal member")
         self.enums[node.name] = members
 
-    def register_function(self, node: ast.FunctionDef) -> None:
+    def register_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self.check_bindable(node, node.name)
+        is_async = isinstance(node, ast.AsyncFunctionDef)
+        if is_async:
+            if not any(mod == "asyncio" for mod, _ in self.imports.values()):
+                self.error(node, "async def requires an explicit preceding asyncio import")
+            if node.name in vars(builtins) or node.name.startswith("__"):
+                self.error(node, "async function name must not shadow a builtin or special name")
         args = node.args
         if node.decorator_list or getattr(node, "type_params", []):
             self.error(node, "decorators and generic functions are not supported")
@@ -926,7 +937,8 @@ class Compiler:
             signature.append((argument.arg, kind))
             seen.add(argument.arg)
         result = self.hint(node.returns, node, allow_none=True)
-        self.functions[node.name] = Function(node, self.ident("f", node.name), tuple(signature), result)
+        target = self.async_functions if is_async else self.functions
+        target[node.name] = Function(node, self.ident("f", node.name), tuple(signature), result)
 
     def read_variable(self, name: ast.Name, scope: Scope) -> Value:
         variable = scope.variables.get(name.id)
@@ -1000,6 +1012,17 @@ class Compiler:
         return None
 
     def expr(self, node: ast.expr, scope: Scope) -> Value:
+        if isinstance(node, ast.Await):
+            if scope.signature is None or not isinstance(scope.signature.node, ast.AsyncFunctionDef):
+                self.error(node, "await is supported only inside a declared async function")
+            source = node.value
+            if (not isinstance(source, ast.Call) or self.module_member(source.func) != ("asyncio", "sleep")
+                    or len(source.args) != 1 or source.keywords
+                    or not isinstance(source.args[0], ast.Constant)
+                    or type(source.args[0].value) is not int or source.args[0].value != 0):
+                self.error(node, "await requires asyncio.sleep(literal integer 0) with no keywords")
+            self.needs_asyncio = True
+            return Value(Type.NONE, "py_asyncio::sleep_zero().await")
         if isinstance(node, ast.Constant):
             return self.constant(node)
         if isinstance(node, ast.List):
@@ -2619,6 +2642,27 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("asyncio", "run"):
+            if scope.signature is not None:
+                self.error(node, "asyncio.run is supported only at module level, not within a function")
+            if len(node.args) != 1 or node.keywords:
+                self.error(node, "asyncio.run requires one immediate coroutine call and no keywords")
+            source = node.args[0]
+            if (not isinstance(source, ast.Call) or not isinstance(source.func, ast.Name)
+                    or source.func.id not in self.async_functions):
+                self.error(source, "asyncio.run requires a direct call of a declared async function")
+            fn = self.async_functions[source.func.id]
+            if source.keywords or len(source.args) != len(fn.arguments) or any(
+                    isinstance(arg, ast.Starred) for arg in source.args):
+                self.error(source, "coroutine call requires the declared positional arguments only")
+            values = [self.require(self.expr(arg, scope), kind, arg)
+                      for arg, (_, kind) in zip(source.args, fn.arguments)]
+            self.needs_asyncio = True
+            return Value(fn.result, f"py_asyncio::run({fn.rust_name}({', '.join(values)}))")
+        if binding == ("asyncio", "sleep"):
+            self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
+        if name in self.async_functions:
+            self.error(node, "coroutine calls require immediate module-level asyncio.run")
         if binding == ("threading", "Event"):
             if node.args or node.keywords:
                 self.error(node, "threading.Event takes no arguments in this subset")
@@ -3597,7 +3641,7 @@ class Compiler:
         params = ", ".join(f"arg_{i}: {kind.rs}" for i, (_, kind) in enumerate(fn.arguments))
         result = "" if fn.result == Type.NONE else f" -> {fn.result.rs}"
         return [
-            f"fn {fn.rust_name}({params}){result} {{",
+            f"{'async ' if isinstance(fn.node, ast.AsyncFunctionDef) else ''}fn {fn.rust_name}({params}){result} {{",
             *self.indent([*scope.declarations(), *body]),
             "}",
             "",
@@ -3608,7 +3652,7 @@ class Compiler:
         for node in self.strip_docstring(tree.body):
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 self.register_import(node, after_code=bool(main_nodes))
-            elif isinstance(node, ast.FunctionDef):
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if main_nodes:
                     self.error(node, "place typed function definitions before executable statements")
                 self.register_function(node)
@@ -3635,10 +3679,10 @@ class Compiler:
         self.main_builtin_stores = self.builtin_stores(main_nodes)
         if any(mod == "warnings" for mod, _ in self.imports.values()):
             for node in tree.body:
-                if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in {
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name in {
                         "__warningregistry__", "__name__", "__builtins__"}:
                     self.error(node, "cannot replace special module warning state")
-        funcs = [self.compile_function(fn) for fn in self.functions.values()]
+        funcs = [self.compile_function(fn) for fn in (*self.functions.values(), *self.async_functions.values())]
         scope = Scope(self)
         main_body = self.block(main_nodes, scope)
         # Keep file paths private and the result reproducible across directories.
@@ -3657,6 +3701,7 @@ class Compiler:
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
+                                         (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
                                          (self.needs_threading, "py_threading", "threading.rs"),
                                          (self.needs_queue, "py_queue", "queue.rs"),
                                          (self.needs_os, "py_os", "os.rs"),

@@ -191,6 +191,7 @@ def main():
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
                 "weakref": ([], ["ref"]),
+                "asyncio": ([], ["run", "sleep"]),
                 "threading": ([], ["Event"]),
                 "queue": ([], ["SimpleQueue"]),
                 "unittest": ([], ["TestCase"]),
@@ -327,6 +328,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "asyncio":
+                    expected["required_use"] = 'Top-level typed async def (existing scalar/bytes positional arguments and return or None); direct run(name(args)) in module-level expressions only; await sleep(literal int 0) in coroutine returns None, no binding None; actual Rust single-task Future/yield, sequential runs; no stored coroutine, arbitrary await, nested run, tasks, timers, event-loop access, concurrency or other API'
                 if name == "threading":
                     expected["required_use"] = 'Event() no arguments; single-threaded shared boolean flag initially false; set()/clear() -> None (no binding of None), is_set() -> bool, aliases/reassignment, object truth, Event-to-Event identity and equality; no waits, threads, timeout, synchronization, GIL, formatting, ordering or other API'
                 if name == "queue":
@@ -782,6 +785,43 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("asyncio: typed coroutine and sleep zero ordering", positive, """
+            import asyncio as A
+            from asyncio import sleep as pause, run as go
+            def arg(n: int) -> int:
+                print("arg", n)
+                return n
+            async def work(a: int, b: int) -> int:
+                print("start", a, b)
+                for i in range(a):
+                    await pause(0)
+                    print(i, await A.sleep(0))
+                return a + b
+            print(go(work(arg(3), arg(7))))
+            print(A.run(work(0, -2)))
+        """)
+        asyncio_prefix = "import asyncio as A\nasync def job() -> int:\n    await A.sleep(0)\n    return 7\n"
+        for statement in (
+            "job()", "x=job()", "A.run(job)", "A.run(7)", "A.run(job(), debug=True)",
+            "A.run(job(1))", "A.sleep(0)", "A.create_task(job())",
+            "A.get_event_loop()", "A.run(job(), job())", "from asyncio import Task",
+        ):
+            check("asyncio: atomic reject "+statement, rejection, asyncio_prefix+statement+"\n", line=5)
+        for expression in ("A.sleep(1)", "A.sleep(0.0)", "A.sleep(False)", "A.sleep(0, result=7)",
+                           "A.sleep(delay=0)", "A.sleep()", "A.sleep(*[0])", "job()", "A.run(job())"):
+            check("asyncio: reject await "+expression, rejection,
+                  "import asyncio as A\nasync def job() -> None:\n    await "+expression+"\n", line=3)
+        check("asyncio: reject nested run", rejection,
+              "import asyncio as A\nasync def job() -> None:\n    pass\ndef f() -> None:\n    A.run(job())\n", line=5)
+        def asyncio_runtime_inclusion():
+            for source, used in (("print(7)",False),
+                                 ("import asyncio\nprint(7)",False),
+                                 (asyncio_prefix+"print(A.run(job()))\n",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_asyncio {" in out.stdout)==used
+        check("asyncio: runtime included only on actual use", asyncio_runtime_inclusion)
         check("threading: Event shared flag and identity", positive, """
             import threading as T
             from threading import Event as E

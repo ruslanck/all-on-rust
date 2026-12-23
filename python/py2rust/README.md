@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [asyncio](https://docs.python.org/3.12/library/asyncio.html) | Типизированная одиночная корутина, asyncio.run и await sleep(0), Rust Future, без параллельных задач и таймеров. |
 | [threading](https://docs.python.org/3.12/library/threading.html) | Event(), set/clear/is_set, общий флаг и сравнение идентичности; только один поток, без ожидания. |
 | [queue](https://docs.python.org/3.12/library/queue.html) | SimpleQueue с FIFO до 4096 ожидающих int/i128; put/get_nowait/empty, общие алиасы, без блокировок и потоков. |
 | [weakref](https://docs.python.org/3.12/library/weakref.html) | Слабые ссылки только на поддерживаемый array('B'); Rc/Weak, вызов ссылки, None/identity, булевы проверки и удаление переменных. |
@@ -1032,6 +1033,34 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## asyncio: запуск одной корутины
+
+```python
+import asyncio as A
+from asyncio import sleep as pause
+
+async def work(n: int) -> int:
+    print("start", n)
+    await pause(0)
+    return n + 1
+
+print(A.run(work(7)))  # start 7, затем 8
+```
+
+Объявления `async def` размещаются на верхнем уровне после явного импорта asyncio,
+до исполняемого кода. Обычные существующие типы аргументов и возврата (скаляры,
+bytes, None только для возврата), обязательные позиционные параметры и
+поддерживаемые синхронные инструкции. `run(имя_корутины(аргументы))` допустим
+только в выражениях верхнего уровня; аргументы вычисляются один раз по порядку
+до запуска. Последовательные независимые запуски допустимы. Внутри корутины
+`await sleep(0)` принимает только позиционный целочисленный литерал 0 и
+возвращает None (как и в остальном компиляторе, None нельзя хранить в переменной).
+Используется реальный Rust Future с однократным Pending и пробуждением,
+без Python runtime. Только одна задача; сохранённые корутины, произвольный await,
+вложенный run, задачи, отмена, реальное ожидание, таймеры, многозадачность,
+доступ к циклу, async for/with и прочие API не поддерживаются.
+Проверка: `python3 tests/asyncio_conformance.py` (CPython 3.12.16; Rust debug и -O).
+
 ## threading: флаг Event в одном потоке
 
 ~~~python
@@ -1711,6 +1740,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/asyncio_conformance.py            # одиночная корутина, run, sleep(0), debug и -O
 python3 tests/threading_conformance.py          # Event, общий однопоточный флаг, debug и -O
 python3 tests/queue_conformance.py              # FIFO SimpleQueue, кап 4096, debug и -O
 python3 tests/weakref_conformance.py            # lifecycle Rc/Weak, alias, None, CPython 3.12.16
