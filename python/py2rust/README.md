@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [sqlite3](https://docs.python.org/3.12/library/sqlite3.html) | `connect(':memory:').execute('SELECT ?, ...', (int, ...)).fetchone()` для проекций INTEGER без таблиц. |
 | [tarfile](https://docs.python.org/3.12/library/tarfile.html) | `open(fileobj=BytesIO(bytes), mode='r:').getnames()` для простого несжатого USTAR в памяти. |
 | [zipfile](https://docs.python.org/3.12/library/zipfile.html) | `ZipFile(BytesIO(bytes)).namelist()/read(str)` для простого ZIP32 в памяти, stored/deflate. |
 | [lzma](https://docs.python.org/3.12/library/lzma.html) | `decompress(bytes)` одного потока XZ с LZMA2, CRC32/CRC64; чистый Rust. |
@@ -1016,6 +1017,35 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## sqlite3.connect: постоянная параметризованная проекция INTEGER
+
+~~~python
+import sqlite3
+db = sqlite3.connect(':memory:')
+row = db.execute('SELECT ?, ?, ?', (42, True, -9)).fetchone()
+print(row)       # (42, 1, -9)
+print(row[-1])   # -9
+~~~
+
+Это намеренно **не движок SQLite**. Переводчик распознаёт только литерал SQL с
+`SELECT` без учёта регистра, 1–16 последовательными безымянными параметрами
+`?` через запятые, пробелами/табуляцией/CR/LF до и после токенов, обязательным
+пробельным разделителем после ключевого слова и необязательной завершающей
+точкой с запятой; весь ASCII-запрос не более 1024 байт. Второй позиционный
+аргумент — записанный непосредственно в вызове список/кортеж с соответствующим
+числом выражений `int` или `bool`. Все выражения вычисляются слева направо,
+`bool` становится 0/1; выход за диапазон signed i64 обнаруживается при запуске.
+Непосредственный `.fetchone()` получает единственную строку без отдельного
+сохранённого курсора. Соединение можно присвоить имени или псевдониму; строка
+неизменяема, её можно выводить, индексировать целым (включая отрицательный
+индекс), обходить, проверять длину/истинность и сравнивать с другой такой строкой.
+
+Другие запросы, типы параметров, переменные вместо SQL или контейнера параметров,
+именованные аргументы/параметры, курсоры, таблицы, операции с данными, транзакции,
+другие способы открытия, файлы и SQLite runtime/FFI не поддерживаются. Адаптер не
+запускает Python, ничего не открывает и не сохраняет; сгенерированный Rust-код
+вычисляет те же ограниченные целочисленные проекции.
+
 ## tarfile.open: список имён USTAR из памяти
 
 Поддержано только `open(fileobj=BytesIO(data), mode='r:')`, ровно два
@@ -1237,6 +1267,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/sqlite3_conformance.py              # ограниченные INTEGER-проекции, CPython parity
 python3 tests/tarfile_conformance.py             # USTAR getnames, заголовки и checksum
 python3 tests/zipfile_conformance.py             # ZIP32 stored/deflate, каталог, CRC
 python3 tests/lzma_conformance.py                # XZ, LZMA2, CRC, границы

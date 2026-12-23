@@ -207,6 +207,7 @@ def main():
                 "lzma": ([], ["decompress"]),
                 "zipfile": ([], ["ZipFile"]),
                 "tarfile": ([], ["open"]),
+                "sqlite3": ([], ["connect"]),
                 "shutil": ([], ["copyfile"]),
                 "tempfile": ([], ["TemporaryDirectory"]),
                 "glob": ([], ["iglob"]),
@@ -311,6 +312,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "sqlite3":
+                    expected["required_use"] = "connect(literal ':memory:').execute(literal 'SELECT ?, ...', inline tuple/list of int or bool expressions).fetchone(); connection binding/alias permitted, 1..16 anonymous positional projections, SQL <=1024 UTF-8 bytes with ASCII case-insensitive SELECT, whitespace space/tab/CR/LF and optional terminal semicolon, INTEGER signed 64-bit, immutable integer tuple; no cursors retained, tables, general SQL, filesystem, native SQLite library or other API"
                 if name == "tarfile":
                     expected["required_use"] = "open(fileobj=inline BytesIO(one positional bytes expression), mode='r:').getnames(); archive binding/alias permitted, read-only printable ASCII name list, uncompressed USTAR regular files/directories, unsigned header checksum and strict framing, input <=65536 bytes, <=126 members, 512-byte alignment; no links, GNU/PAX, compression, extraction or paths on disk"
                 if name == "zipfile":
@@ -734,6 +737,68 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("sqlite3: parameters, aliases, evaluation order, integer row", positive, """
+            import sqlite3 as S
+            from sqlite3 import connect as C
+            def tap(value: int) -> int:
+                print(value)
+                return value
+            connection = C(':memory:')
+            alias = connection
+            one = S.connect(':memory:').execute('SELECT ?', (7,)).fetchone()
+            row = alias.execute('  sElEcT  ? , ?, ? ;  ', [tap(-9223372036854775808), True, tap(9223372036854775807)]).fetchone()
+            print(one, row, len(row), bool(row), row[-1], one[0], str(row), bool(connection))
+            print(row < one, row != one, row == connection.execute('SELECT ?,?,?', [-9223372036854775808, 1, 9223372036854775807]).fetchone())
+            snapshot = row
+            for number in snapshot:
+                print(number)
+            for number in alias.execute('SELECT ?', (8,)).fetchone():
+                print(number)
+            if False:
+                print(alias.execute('SELECT ?', (9223372036854775808,)).fetchone())
+            """)
+        check("sqlite3: sixteen bound projections", positive,
+              "from sqlite3 import connect as C\nprint(C(':memory:').execute(" +
+              repr("SELECT " + ",".join("?" for _ in range(16))) + ", " + repr(tuple(range(16))) + ").fetchone())\n")
+        for value in (2**63, -2**63-1):
+            check("sqlite3: integer overflow " + str(value), runtime_reject,
+                  f"from sqlite3 import connect as C\nprint(C(':memory:').execute('SELECT ?', ({value},)).fetchone())\n",
+                  2, b"OverflowError", python_error=b"OverflowError")
+        for index in ("1", "-2", "2**63"):
+            check("sqlite3: tuple index " + index, runtime_reject,
+                  f"from sqlite3 import connect as C\nprint(C(':memory:').execute('SELECT ?', (5,)).fetchone()[{index}])\n",
+                  2, b"IndexError", python_error=b"IndexError")
+        for statement in (
+            "C()", "C('example.db')", "C(database=':memory:')", "C(':memory:', 1)",
+            "C(':memory:').cursor()", "C(':memory:').execute('SELECT ?', (1,))",
+            "C(':memory:').execute('SELECT ?', (1,)).fetchone(1)",
+            "C(':memory:').execute('SELECT 1', ()).fetchone()",
+            "C(':memory:').execute('SELECT ? FROM table1', (1,)).fetchone()",
+            "C(':memory:').execute('SELECT ?; SELECT ?', (1, 2)).fetchone()",
+            "C(':memory:').execute('SELECT ?1', (1,)).fetchone()",
+            "C(':memory:').execute('SELECT :value', (1,)).fetchone()",
+            "C(':memory:').execute('SELECT /*x*/ ?', (1,)).fetchone()",
+            "C(':memory:').execute('SELECT ?', (1, 2)).fetchone()",
+            "C(':memory:').execute('SELECT ?', ('a',)).fetchone()",
+            "C(':memory:').execute('SELECT ?', (None,)).fetchone()",
+            "p=[1]; C(':memory:').execute('SELECT ?', p).fetchone()",
+            "q='SELECT ?'; C(':memory:').execute(q, (1,)).fetchone()",
+            "C(':memory:').execute('SELECT ?', (1,)).fetchall()",
+            "print(C(':memory:'))", "c=C(':memory:'); print(c==c)",
+            "r=C(':memory:').execute('SELECT ?', (1,)).fetchone(); r[0]=2",
+            "from sqlite3 import Cursor", "from sqlite3 import connect as print",
+        ):
+            check("sqlite3: atomic reject " + statement, rejection,
+                  "from sqlite3 import connect as C\n" + statement + "\n", line=2)
+        def sqlite3_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import sqlite3\nprint(7)", False),
+                                 ("from sqlite3 import connect as C\nprint(C(':memory:').execute('SELECT ?', (1,)).fetchone())", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_sqlite3 {" in out.stdout) == used
+                assert b"mod py_tarfile {" not in out.stdout
+        check("sqlite3: runtime included only on actual use", sqlite3_runtime_inclusion)
         import tarfile
         tbuffer = io.BytesIO()
         with tarfile.open(fileobj=tbuffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:

@@ -78,6 +78,8 @@ class Type(Enum):
     ZIP_NAMES = ("zipfile name list", "py_zipfile::Names")
     TAR_ARCHIVE = ("tarfile.TarFile", "py_tarfile::Archive")
     TAR_NAMES = ("tarfile name list", "py_tarfile::Names")
+    SQL_CONNECTION = ("sqlite3.Connection", "py_sqlite3::Connection")
+    SQL_ROW = ("sqlite3 tuple[int, ...]", "py_sqlite3::Row")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
     STRUCT_TIME = ("time.struct_time", "py_time::StructTime")
     ZONE_OFFSET = ("UTC timedelta", "py_zoneinfo::Offset")
@@ -250,6 +252,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+SQLITE3_REQUIRED_USE = "connect(literal ':memory:').execute(literal 'SELECT ?, ...', inline tuple/list of int or bool expressions).fetchone(); connection binding/alias permitted, 1..16 anonymous positional projections, SQL <=1024 UTF-8 bytes with ASCII case-insensitive SELECT, whitespace space/tab/CR/LF and optional terminal semicolon, INTEGER signed 64-bit, immutable integer tuple; no cursors retained, tables, general SQL, filesystem, native SQLite library or other API"
 TARFILE_REQUIRED_USE = "open(fileobj=inline BytesIO(one positional bytes expression), mode='r:').getnames(); archive binding/alias permitted, read-only printable ASCII name list, uncompressed USTAR regular files/directories, unsigned header checksum and strict framing, input <=65536 bytes, <=126 members, 512-byte alignment; no links, GNU/PAX, compression, extraction or paths on disk"
 ZIPFILE_REQUIRED_USE = 'ZipFile(inline BytesIO(one positional bytes expression)).namelist()/read(one positional str expression); archive binding/alias permitted, read-only printable ASCII name list, ZIP32 stored/deflate, strict framing and CRC on read; input <=65536 bytes, <=256 unique names of 1..1024 bytes, each output <=4194304 bytes; no extra fields, comments, data descriptors, encryption, ZIP64, multidisk or paths on disk'
 LZMA_REQUIRED_USE = 'decompress(one positional bytes expression); one XZ stream with single LZMA2 filter, compressed/uncompressed chunks, NONE/CRC32/CRC64, strict framing/index; <=4096 blocks, <=65536 chunks, input <=4300000 bytes, output <=4194304 bytes; no SHA256, other filters, format variants, trailing bytes or other API'
@@ -333,6 +336,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "lzma": ModuleAdapter({}, {"decompress": 1}),
     "zipfile": ModuleAdapter({}, {"ZipFile": 1}),
     "tarfile": ModuleAdapter({}, {"open": 0}),
+    "sqlite3": ModuleAdapter({}, {"connect": 1}),
     "zlib": ModuleAdapter({}, {"compress": 1, "decompress": 1}),
     "shutil": ModuleAdapter({}, {"copyfile": 2}),
     "tempfile": ModuleAdapter({}, {"TemporaryDirectory": 0}),
@@ -414,6 +418,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": SQLITE3_REQUIRED_USE} if name == "sqlite3" else {}),
                 **({"required_use": ZIPFILE_REQUIRED_USE} if name == "zipfile" else {}),
                 **({"required_use": LZMA_REQUIRED_USE} if name == "lzma" else {}),
                 **({"required_use": ZLIB_REQUIRED_USE} if name == "zlib" else {}),
@@ -495,6 +500,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.SQL_CONNECTION, Type.SQL_ROW):
+            self.compiler.error(name, "cannot use a SQLite object as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.TAR_ARCHIVE, Type.TAR_NAMES):
             self.compiler.error(name, "cannot use a TAR object as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.ZIP_ARCHIVE, Type.ZIP_NAMES):
@@ -545,6 +552,7 @@ class Compiler:
         self.needs_io = False
         self.needs_zipfile = False
         self.needs_tarfile = False
+        self.needs_sqlite3 = False
         self.needs_os = False
         self.needs_shutil = False
         self.needs_tempfile = False
@@ -712,7 +720,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1000,9 +1008,9 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
                 if isinstance(key, ast.Slice):
-                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time", Type.HSV: "tuple"}.get(obj.kind, "list")
+                    which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.SQL_ROW: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time", Type.HSV: "tuple"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
                 kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.SYS_ARGV: Type.STR, Type.ZIP_NAMES: Type.STR, Type.TAR_NAMES: Type.STR, Type.PATH_PARTS: Type.STR, Type.HSV: Type.FLOAT}.get(obj.kind, Type.INT)
@@ -1074,7 +1082,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE):
+        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.XML_ELEMENT:
             self.error(node, "XML Element truth tests are unsupported; test a .findtext() result")
@@ -1092,7 +1100,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, TomlTableType):
             return f"({s}).len() != 0"
@@ -1110,6 +1118,8 @@ class Compiler:
             self.error(node, "a whole TOML table cannot be formatted in this subset; print its fields")
         if value.kind == Type.CONFIG:
             self.error(node, "a ConfigParser cannot be formatted in this subset; use .get()")
+        if value.kind == Type.SQL_CONNECTION:
+            self.error(node, "a SQLite connection cannot be formatted; use execute(...).fetchone()")
         if value.kind == Type.TAR_ARCHIVE:
             self.error(node, "a TAR archive cannot be formatted; use getnames")
         if value.kind == Type.ZIP_ARCHIVE:
@@ -1132,7 +1142,7 @@ class Compiler:
             return f"({value.text}).text()"
         if value.kind == Type.ZONE_OFFSET:
             return f"({value.text}).to_string()"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
+        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.SQL_ROW, Type.HSV):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
@@ -1247,6 +1257,8 @@ class Compiler:
             self.error(node, "comparing TOML tables is unsupported")
         if left.kind == Type.CONFIG:
             self.error(node, "comparing ConfigParser objects is unsupported")
+        if left.kind == Type.SQL_CONNECTION:
+            self.error(node, "SQLite connection comparisons are unsupported")
         if left.kind == Type.TAR_ARCHIVE:
             self.error(node, "TAR archive comparisons are unsupported")
         if left.kind == Type.TAR_NAMES and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -1608,7 +1620,7 @@ class Compiler:
         if name == "len":
             if isinstance(arg.kind, TomlTableType):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -2390,6 +2402,37 @@ class Compiler:
                 return Value(Type.ENV_TEXT, f"py_os::getenv(&({key}), {self.location(node)})")
             default = self.require(self.expr(node.args[1], scope), Type.STR, node.args[1])
             return Value(Type.STR, f"py_os::getenv_default(&({key}), {default}, {self.location(node)})")
+        if binding == ("sqlite3", "connect"):
+            if (len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Constant)
+                    or type(node.args[0].value) is not str or node.args[0].value != ":memory:"):
+                self.error(node, "sqlite3.connect requires the single positional literal ':memory:'")
+            self.needs_sqlite3 = True
+            return Value(Type.SQL_CONNECTION, "py_sqlite3::Connection::new()")
+        if (isinstance(node.func, ast.Attribute) and node.func.attr == "fetchone"
+                and any(mod == "sqlite3" for mod, _ in self.imports.values())):
+            execute = node.func.value
+            if (node.args or node.keywords or not isinstance(execute, ast.Call)
+                    or not isinstance(execute.func, ast.Attribute) or execute.func.attr != "execute"
+                    or execute.keywords or len(execute.args) != 2):
+                self.error(node, "sqlite3 requires immediate execute(literal SELECT, inline parameters).fetchone()")
+            receiver_ast = execute.func.value
+            receiver = self.require(self.expr(receiver_ast, scope), Type.SQL_CONNECTION, receiver_ast)
+            query, params = execute.args
+            if (not isinstance(query, ast.Constant) or type(query.value) is not str
+                    or len(query.value) > 1024 or not query.value.isascii()
+                    or re.fullmatch(r"[ \t\r\n]*SELECT[ \t\r\n]+\?(?:[ \t\r\n]*,[ \t\r\n]*\?){0,15}[ \t\r\n]*;?[ \t\r\n]*",
+                                    query.value, flags=re.ASCII | re.IGNORECASE) is None):
+                self.error(query, "sqlite3 subset requires literal SELECT with 1..16 anonymous ? projections (<=1024 ASCII bytes)")
+            if not isinstance(params, (ast.List, ast.Tuple)) or len(params.elts) != query.value.count("?"):
+                self.error(params, "sqlite3 requires an inline list or tuple of exactly one parameter per ?")
+            arguments = []
+            for item in params.elts:
+                value = self.expr(item, scope)
+                if value.kind == Type.BOOL:
+                    arguments.append(f"if {value.text} {{ 1_i128 }} else {{ 0_i128 }}")
+                else:
+                    arguments.append(self.require(value, Type.INT, item))
+            return Value(Type.SQL_ROW, f"({receiver}).select(vec![{', '.join(arguments)}], {self.location(execute)})")
         if binding == ("tarfile", "open"):
             if node.args or len(node.keywords) != 2 or {kw.arg for kw in node.keywords} != {"fileobj", "mode"}:
                 self.error(node, "tarfile.open requires fileobj=inline BytesIO(bytes) and mode='r:'")
@@ -2760,6 +2803,11 @@ class Compiler:
               and call.id in scope.variables and scope.variables[call.id].kind == Type.SYS_ARGV)):
             iterator = f"({self.expr(call, scope).text}).cells()"
             kind = Type.STR
+        elif (any(mod == "sqlite3" for mod, _ in self.imports.values()) and (
+              (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "fetchone")
+              or (isinstance(call, ast.Name) and call.id in scope.variables and scope.variables[call.id].kind == Type.SQL_ROW))):
+            row = self.require(self.expr(call, scope), Type.SQL_ROW, call)
+            iterator = f"({row}).cells()"
         elif (any(mod == "tarfile" for mod, _ in self.imports.values()) and (
               (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "getnames")
               or (isinstance(call, ast.Name) and call.id in scope.variables and scope.variables[call.id].kind == Type.TAR_NAMES))):
@@ -2992,6 +3040,7 @@ class Compiler:
                                          (self.needs_zipfile or bool({"gzip", "zlib"} & self.used_byte_codecs), "py_gzip", "gzip.rs"),
                                          (self.needs_zipfile, "py_zipfile", "zipfile.rs"),
                                          (self.needs_tarfile, "py_tarfile", "tarfile.rs"),
+                                         (self.needs_sqlite3, "py_sqlite3", "sqlite3.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),
                                          ("lzma" in self.used_byte_codecs, "py_lzma", "lzma.rs"),
