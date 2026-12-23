@@ -189,6 +189,7 @@ def main():
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
                 "ast": ([], ["parse", "dump", "walk"]),
+                "tokenize": (["tok_name"], ["generate_tokens"]),
                 "inspect": ([], ["signature"]),
                 "contextlib": ([], ["nullcontext"]),
                 "logging": ([], ["StreamHandler", "getLogger"]),
@@ -203,7 +204,7 @@ def main():
                 "ntpath": ([], ["splitdrive", "basename"]),
                 "graphlib": ([], ["TopologicalSorter"]),
                 "colorsys": ([], ["rgb_to_hsv"]),
-                "io": ([], ["BytesIO"]),
+                "io": ([], ["BytesIO", "StringIO"]),
                 "os": ([], ["getcwd", "getenv"]),
                 "sys": (["argv"], []),
                 "gzip": ([], ["decompress"]),
@@ -317,6 +318,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "tokenize":
+                    expected["required_use"] = "generate_tokens(io.StringIO(literal ASCII assignment <=4096 bytes).readline) in direct simple for loop; NAME, =, unsigned decimal/base-prefixed integer token with single underscore separators, spaces/tabs around = and trailing, optional LF/CRLF; native TokenInfo fields type/string/start/end/line/exact_type and print/str, tok_name[token.type or token.exact_type], coordinate literal index; no evaluation, stream/generator storage, other syntax or APIs"
                 if name == "ast":
                     expected["required_use"] = "parse(one positional ASCII str literal <=4096 bytes, mode='eval'); immutable expression AST, Name/unsigned int 0..i128::MAX, unary +/- and binary +,-,*,/,//,%,**, <=256 nodes (including operators/context), <=32 depth (root=1); dump(node[, include_attributes=literal bool]) and direct for node in walk(tree), native fields/byte coordinates and BFS; no evaluation, runtime parsing, direct field access, mutation or other API"
                 if name == "inspect":
@@ -355,7 +358,7 @@ def main():
                                                 "Unicode scalar values, explicit read-only process queries; no other API")
                 if name == "io":
                     expected["required_use"] = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
-                                                "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+                                                "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
                 if name == "colorsys":
                     expected["required_use"] = 'rgb_to_hsv(three positional finite float expressions in [0,1]); immutable tuple of three floats, no int/bool coercion or other API'
                 if name == "graphlib":
@@ -752,6 +755,45 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("tokenize: native assignment tokens, aliases, fields and coordinates", positive, r"""
+            import tokenize as T
+            import io as I
+            from tokenize import generate_tokens as G, tok_name as Names
+            from io import StringIO as S
+            for tok in G(S("x = 0x_ff\t \r\n").readline):
+                alias=tok
+                print(tok, str(alias))
+                print(T.tok_name[tok.type], Names[alias.exact_type], tok.type, tok.exact_type)
+                print(tok.string, alias.line, tok.start, tok.end)
+                print(tok.start[0], tok.start[-1], tok.end[-2], tok.end[1])
+            print(tok, bool(tok))
+            for tok in T.generate_tokens(I.StringIO("y=123  ").readline):
+                print(tok)
+            """)
+        tokenize_imports = "import tokenize as T\nimport io as I\nfrom tokenize import generate_tokens as G, tok_name as N\nfrom io import StringIO as S\n"
+        for statement in (
+            "G(S('x=1').readline)", "S('x=1')", "print(N)", "for t in G(S('x=1').readline()): pass",
+            "for t in G(S('x=1').readline, 1): pass", "for t in G(S(initial_value='x=1').readline): pass",
+            "for t in G(S(' x=1').readline): pass", "for t in G(S('x=-1').readline): pass",
+            "for t in G(S('x=1.5').readline): pass", "for t in G(S('x=1#hi').readline): pass",
+            "for t in G(S('x=1\\r').readline): pass", "for t in G(S('x=1\\nx=2').readline): pass",
+            "for t in G(S('x=0b2').readline): pass", "for t in G(S('x=1__2').readline): pass",
+            "for t in G(S('я=1').readline): pass", "for t in G(S('x=1').readline): print(t[0])",
+            "for t in G(S('x=1').readline): print(t.start[2])",
+            "for t in G(S('x=1').readline): print(t==t)",
+            "for t in G(S('x=1').readline): print(N[1])",
+            "for t in G(S('x=1').readline): print(t.bad)",
+        ):
+            check("tokenize: atomic reject " + statement, rejection,
+                  tokenize_imports+statement+"\n", line=5)
+        def tokenize_runtime_inclusion():
+            for source, used in (("print(7)",False),("import tokenize\nprint(7)",False),
+                                 ("from io import StringIO as S\nfrom tokenize import generate_tokens as G\nfor t in G(S('x=1').readline): print(t)",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_tokenize {" in out.stdout)==used
+        check("tokenize: runtime included only on actual use",tokenize_runtime_inclusion)
         check("ast: native node metadata, BFS, aliases and coordinates", positive, """
             import ast as A
             from ast import parse as P, dump as D, walk as W

@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [tokenize](https://docs.python.org/3.12/library/tokenize.html) | `generate_tokens(io.StringIO(ASCII-литерал).readline)` в непосредственном for: NAME = целочисленный токен, TokenInfo, координаты, имена типов. |
 | [ast](https://docs.python.org/3.12/library/ast.html) | `parse(ASCII-литерал, mode='eval')`, неизменяемые узлы выражения, `dump` с координатами, `walk` в for; без вычисления выражения. |
 | [inspect](https://docs.python.org/3.12/library/inspect.html) | `str(inspect.signature(f))` для статически объявленной типизированной функции; строковое представление параметров, без динамической рефлексии. |
 | [contextlib](https://docs.python.org/3.12/library/contextlib.html) | Одиночный `with nullcontext([value]) [as name]`, без `closing` и пользовательского контекстного протокола. |
@@ -1022,6 +1023,43 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## tokenize: токены одного присваивания
+
+~~~python
+import tokenize
+from io import StringIO
+for tok in tokenize.generate_tokens(StringIO("x = 0xff\r\n").readline):
+    print(tok)
+    print(tokenize.tok_name[tok.type], tok.string, tok.start, tok.end)
+~~~
+
+Вызов разрешён только непосредственно в заголовке `for` с простым именем
+и одним позиционным аргументом `io.StringIO(литерал).readline`; импорт
+модулей и функций с псевдонимами допустим. ASCII 1–4096 байт:
+неотступившая строка `NAME = integer`, где NAME — ASCII-идентификатор
+(лексически допустимы даже ключевые слова). Неотрицательный десятичный
+токен с цифрами (включая начальные нули) или двоичный, восьмеричный,
+шестнадцатеричный с префиксом; допустим одинарный подчёркиватель между
+цифрами и непосредственно после префикса. До и после знака равенства и
+в конце строки — пробелы или табуляция. Перевод строки: отсутствует,
+LF либо CRLF. Лексический текст не вычисляется и не интерпретируется
+как присваивание. При трансляции проверяется форма литерала; настоящий
+Rust-лексер повторно проверяет вход и формирует пять TokenInfo:
+NAME, OP, NUMBER, NEWLINE, ENDMARKER. Не вычисляет численное значение.
+Координаты, строки и представление соответствуют CPython 3.12.16,
+в том числе пустой текст неявного NEWLINE и точный тип EQUAL.
+
+Поля `type`, `exact_type`, `string`, `line`, `start`, `end`
+доступны для чтения. Координата выводится как пара целых и допускает
+индексы-литералы 0, 1, -2, -1. `print(tok)`, `str(tok)`,
+`tok_name[tok.type]`, `tok_name[tok.exact_type]` поддерживаются,
+включая псевдоним импорта tok_name. Токен можно сохранить под другим
+именем или после цикла. Целые токены и пары нельзя сравнивать, менять
+или индексировать как гетерогенный кортеж. Другие формы, литералы,
+выражения, Unicode, комментарии, отступы, многострочный текст, дробные
+числа, знаки числа, произвольные читатели и хранение генератора или
+StringIO не поддержаны. Без файлов, I/O и Python runtime.
+
 ## ast: неизменяемое дерево выражения
 
 ~~~python
@@ -1431,6 +1469,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/tokenize_conformance.py             # лексер TokenInfo, имена, координаты и границы
 python3 tests/ast_conformance.py                  # дерево выражения: dump, обход, координаты и границы
 python3 tests/inspect_conformance.py              # статические сигнатуры: формат, границы и CPython parity
 python3 tests/contextlib_conformance.py           # nullcontext: типизированный вход, область видимости, CPython parity

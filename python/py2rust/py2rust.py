@@ -81,6 +81,8 @@ class Type(Enum):
     LOGGING_LOGGER = ("logging.Logger", "py_logging::Logger")
     LOGGING_HANDLER = ("logging.StreamHandler", "py_logging::Handler")
     AST_NODE = ("ast.AST", "py_ast::Node")
+    TOKEN_INFO = ("tokenize.TokenInfo", "py_tokenize::Token")
+    TOKEN_COORD = ("token coordinate pair", "py_tokenize::Coord")
     ARGPARSE_PARSER = ("argparse.ArgumentParser", "py_argparse::Parser")
     ARGPARSE_NAMESPACE = ("argparse.Namespace", "py_argparse::Namespace")
     SQL_CONNECTION = ("sqlite3.Connection", "py_sqlite3::Connection")
@@ -256,7 +258,9 @@ POSIXPATH_REQUIRED_USE = ("posixpath.join(1..8 positional str expressions or sol
 NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=); "
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
-                   "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+                   "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+TOKENIZE_REQUIRED_USE = "generate_tokens(io.StringIO(literal ASCII assignment <=4096 bytes).readline) in direct simple for loop; NAME, =, unsigned decimal/base-prefixed integer token with single underscore separators, spaces/tabs around = and trailing, optional LF/CRLF; native TokenInfo fields type/string/start/end/line/exact_type and print/str, tok_name[token.type or token.exact_type], coordinate literal index; no evaluation, stream/generator storage, other syntax or APIs"
+_TOKENIZE_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*(?:0[xX]_?[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0[bB]_?[01](?:_?[01])*|0[oO]_?[0-7](?:_?[0-7])*|[0-9](?:_?[0-9])*)[ \t]*(?:\r?\n)?")
 AST_REQUIRED_USE = "parse(one positional ASCII str literal <=4096 bytes, mode='eval'); immutable expression AST, Name/unsigned int 0..i128::MAX, unary +/- and binary +,-,*,/,//,%,**, <=256 nodes (including operators/context), <=32 depth (root=1); dump(node[, include_attributes=literal bool]) and direct for node in walk(tree), native fields/byte coordinates and BFS; no evaluation, runtime parsing, direct field access, mutation or other API"
 INSPECT_REQUIRED_USE = 'str(inspect.signature(f)): direct name of a static typed top-level function; 0..64 required positional/positional-only parameters, ASCII identifier names 1..64 bytes and non-keywords, int/float/complex/bool/str/bytes annotations and None return, unshadowed annotation builtins; no defaults, decorators, varargs, keyword-only args, stored Signature, runtime reflection or other API'
 CONTEXTLIB_REQUIRED_USE = 'with nullcontext([one positional value]) [as ordinary_name]: single item; int/float/complex/bool/str/bytes/list[int], None or zero arguments without as; evaluate once, same-name scope and aliases retained; no context object storage, closing, exception interception, multiple items or other API'
@@ -287,6 +291,7 @@ EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
 
 MODULES: dict[str, ModuleAdapter] = {
+    "tokenize": ModuleAdapter({"tok_name": Value(Type.STR, "")}, {"generate_tokens": 1}),
     "ast": ModuleAdapter({}, {"parse": 1, "dump": 1, "walk": 1}),
     "inspect": ModuleAdapter({}, {"signature": 1}),
     "contextlib": ModuleAdapter({}, {"nullcontext": 1}),
@@ -344,7 +349,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "ntpath": ModuleAdapter({}, {"splitdrive": 1, "basename": 1}),
     "graphlib": ModuleAdapter({}, {"TopologicalSorter": 1}),
     "colorsys": ModuleAdapter({}, {"rgb_to_hsv": 3}),
-    "io": ModuleAdapter({}, {"BytesIO": 0}),
+    "io": ModuleAdapter({}, {"BytesIO": 0, "StringIO": 1}),
     "os": ModuleAdapter({}, {"getcwd": 0, "getenv": 1}),
     "gzip": ModuleAdapter({}, {"decompress": 1}),
     "bz2": ModuleAdapter({}, {"decompress": 1}),
@@ -433,6 +438,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": TOKENIZE_REQUIRED_USE} if name == "tokenize" else {}),
                 **({"required_use": AST_REQUIRED_USE} if name == "ast" else {}),
                 **({"required_use": INSPECT_REQUIRED_USE} if name == "inspect" else {}),
                 **({"required_use": CONTEXTLIB_REQUIRED_USE} if name == "contextlib" else {}),
@@ -520,6 +526,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.TOKEN_INFO, Type.TOKEN_COORD):
+            self.compiler.error(name, "cannot use tokenize values as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.LOGGING_LOGGER, Type.LOGGING_HANDLER):
             self.compiler.error(name, "cannot use logging objects as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE):
@@ -582,6 +590,7 @@ class Compiler:
         self.needs_tempfile = False
         self.needs_glob = False
         self.needs_ast = False
+        self.needs_tokenize = False
         self.needs_inspect = False
         self.needs_contextlib = False
         self.needs_logging = False
@@ -749,7 +758,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -974,6 +983,8 @@ class Compiler:
                 self.error(node, "datetime is supported only inside email.utils.format_datetime")
             adapter = MODULES[module]
             if member in adapter.constants:
+                if (module, member) == ("tokenize", "tok_name"):
+                    self.error(node, "tokenize.tok_name requires immediate indexing by token.type or token.exact_type")
                 if (module, member) == ("sys", "argv"):
                     self.needs_sys = True
                     return Value(Type.SYS_ARGV, f"py_sys::argv({self.location(node)})")
@@ -991,6 +1002,14 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if obj.kind == Type.TOKEN_INFO:
+                fields = {"type": (Type.INT, "kind"), "exact_type": (Type.INT, "exact_type"),
+                          "string": (Type.STR, "string"), "line": (Type.STR, "line"),
+                          "start": (Type.TOKEN_COORD, "start"), "end": (Type.TOKEN_COORD, "end")}
+                if node.attr not in fields:
+                    self.error(node, "unsupported tokenize TokenInfo field")
+                kind, method = fields[node.attr]
+                return Value(kind, f"({obj.text}).{method}()")
             if obj.kind == Type.ARGPARSE_NAMESPACE:
                 if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", node.attr):
                     self.error(node, "argparse requires a public ASCII string field")
@@ -1015,8 +1034,24 @@ class Compiler:
                 return Value(DECIMAL_FIELDS[node.attr], f"({obj.text}).{node.attr}")
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
-            obj = self.expr(node.value, scope)
             key = node.slice
+            if self.module_member(node.value) == ("tokenize", "tok_name"):
+                if not isinstance(key, ast.Attribute) or key.attr not in ("type", "exact_type"):
+                    self.error(node, "tokenize.tok_name requires immediate indexing by token.type or token.exact_type")
+                token = self.require(self.expr(key.value, scope), Type.TOKEN_INFO, key.value)
+                method = "kind" if key.attr == "type" else "exact_type"
+                return Value(Type.STR, f"py_tokenize::tok_name(({token}).{method}())")
+            obj = self.expr(node.value, scope)
+            if obj.kind == Type.TOKEN_COORD:
+                literal = key
+                sign = 1
+                if isinstance(literal, ast.UnaryOp) and isinstance(literal.op, (ast.UAdd, ast.USub)):
+                    sign = -1 if isinstance(literal.op, ast.USub) else 1
+                    literal = literal.operand
+                if not (isinstance(literal, ast.Constant) and type(literal.value) is int
+                        and -2 <= sign * literal.value <= 1):
+                    self.error(key, "token coordinate requires a signed literal index from -2 to 1")
+                return Value(Type.INT, f"({obj.text}).field({(sign * literal.value) % 2})")
             if isinstance(obj.kind, TomlTableType):
                 if not (isinstance(key, ast.Constant) and type(key.value) is str
                         and re.fullmatch(_TOML_NAME, key.value)):
@@ -1115,7 +1150,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE, Type.LOGGING_LOGGER, Type.LOGGING_HANDLER, Type.AST_NODE):
+        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE, Type.LOGGING_LOGGER, Type.LOGGING_HANDLER, Type.AST_NODE, Type.TOKEN_INFO, Type.TOKEN_COORD):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.XML_ELEMENT:
             self.error(node, "XML Element truth tests are unsupported; test a .findtext() result")
@@ -1143,6 +1178,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind in (Type.TOKEN_INFO, Type.TOKEN_COORD):
+            return f"({value.text}).to_string()"
         if value.kind == Type.AST_NODE:
             self.error(node, "AST nodes cannot be formatted directly; use ast.dump()")
         if value.kind == Type.XML_ELEMENT:
@@ -1272,6 +1309,8 @@ class Compiler:
                 self.error(node, "these @dataclass records support equality but not ordering")
             # No short-cut based on class alone: both expressions must run.
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
+        if any(kind in (Type.TOKEN_INFO, Type.TOKEN_COORD) for kind in (left.kind, right.kind)):
+            self.error(node, "whole tokenize value comparisons are unsupported")
         if Type.AST_NODE in (left.kind, right.kind):
             self.error(node, "AST node comparisons are unsupported")
         if Type.XML_ELEMENT in (left.kind, right.kind):
@@ -2436,6 +2475,10 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("tokenize", "generate_tokens"):
+            self.error(node, "tokenize.generate_tokens is supported only in a direct simple for loop")
+        if binding == ("io", "StringIO"):
+            self.error(node, "io.StringIO is supported only inline inside tokenize.generate_tokens")
         if binding == ("ast", "parse"):
             return self.ast_parse(node)
         if binding == ("ast", "dump"):
@@ -2883,6 +2926,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "tokenize" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with tokenize require an unshadowed __annotations__")
             if any(mod == "ast" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with ast require an unshadowed __annotations__")
             if any(mod == "inspect" for mod, _ in self.imports.values()):
@@ -2999,7 +3044,24 @@ class Compiler:
         call = node.iter
         binding = self.module_member(call.func) if isinstance(call, ast.Call) else None
         kind = Type.INT
-        if binding == ("ast", "walk"):
+        if binding == ("tokenize", "generate_tokens"):
+            if len(call.args) != 1 or call.keywords:
+                self.error(call, "tokenize.generate_tokens requires exactly one positional inline StringIO(literal).readline")
+            reader = call.args[0]
+            if (not isinstance(reader, ast.Attribute) or reader.attr != "readline"
+                    or not isinstance(reader.value, ast.Call)
+                    or self.module_member(reader.value.func) != ("io", "StringIO")
+                    or len(reader.value.args) != 1 or reader.value.keywords):
+                self.error(reader, "tokenize requires inline io.StringIO(literal).readline")
+            literal = reader.value.args[0]
+            if (not isinstance(literal, ast.Constant) or type(literal.value) is not str
+                    or not literal.value.isascii() or not 1 <= len(literal.value) <= 4096
+                    or _TOKENIZE_ASSIGN.fullmatch(literal.value) is None):
+                self.error(literal, "tokenize supports a bounded ASCII unindented NAME = unsigned integer token with optional spaces/tabs and LF/CRLF")
+            self.needs_tokenize = True
+            iterator = f"py_tokenize::generate({rust_string(literal.value)}).expect(\"validated tokenize source\")"
+            kind = Type.TOKEN_INFO
+        elif binding == ("ast", "walk"):
             if len(call.args) != 1 or call.keywords:
                 self.error(call, "ast.walk requires one positional AST node")
             tree = self.require(self.expr(call.args[0], scope), Type.AST_NODE, call.args[0])
@@ -3258,6 +3320,12 @@ class Compiler:
                     self.register_enum(node)
             else:
                 main_nodes.append(node)
+        if not any(mod == "tokenize" for mod, _ in self.imports.values()):
+            for node in tree.body:
+                if isinstance(node, ast.ImportFrom) and node.module == "io":
+                    for alias in node.names:
+                        if alias.name == "StringIO":
+                            self.error(alias, "unsupported io member 'StringIO'")
         self.main_builtin_stores = self.builtin_stores(main_nodes)
         funcs = [self.compile_function(fn) for fn in self.functions.values()]
         scope = Scope(self)
@@ -3311,6 +3379,7 @@ class Compiler:
                                          (self.needs_logging, "py_logging", "logging.rs"),
                                          (self.needs_contextlib, "py_contextlib", "contextlib.rs"),
                                          (self.needs_ast, "py_ast", "ast.rs"),
+                                         (self.needs_tokenize, "py_tokenize", "tokenize.rs"),
                                          (self.needs_inspect, "py_inspect", "inspect.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),
