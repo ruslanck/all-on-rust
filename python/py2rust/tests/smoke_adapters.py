@@ -189,6 +189,7 @@ def main():
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
                 "ast": ([], ["parse", "dump", "walk"]),
+                "keyword": ([], ["iskeyword", "issoftkeyword"]),
                 "tokenize": (["tok_name"], ["generate_tokens"]),
                 "inspect": ([], ["signature"]),
                 "contextlib": ([], ["nullcontext"]),
@@ -318,6 +319,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "keyword":
+                    expected["required_use"] = "iskeyword(one positional str expression), issoftkeyword(one positional str expression); exact case-sensitive CPython 3.12.16 hard/soft keyword tables (35/4), Unicode without normalization; no lists, mutation or other API"
                 if name == "tokenize":
                     expected["required_use"] = "generate_tokens(io.StringIO(literal ASCII assignment <=4096 bytes).readline) in direct simple for loop; NAME, =, unsigned decimal/base-prefixed integer token with single underscore separators, spaces/tabs around = and trailing, optional LF/CRLF; native TokenInfo fields type/string/start/end/line/exact_type and print/str, tok_name[token.type or token.exact_type], coordinate literal index; no evaluation, stream/generator storage, other syntax or APIs"
                 if name == "ast":
@@ -755,6 +758,39 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("keyword: complete hard and soft tables, dynamic strings/aliases", positive, r"""
+            import keyword as K
+            from keyword import iskeyword as H, issoftkeyword as S
+            def check_word(s: str) -> bool:
+                print(H(s), K.issoftkeyword(s), S(s), K.iskeyword(s))
+                return H(s) or S(s)
+            for i in range(3):
+                word = "match" if i == 0 else "if" if i == 1 else "Match"
+                print(check_word(word))
+            print(check_word("ca" + "se"), check_word("TYPE"), check_word("тест"))
+            print(H("False"), H("True"), H("None"), S("_"), S("type"))
+            print(H(""), H(" if"), S("match\n"), S("match\x00"), H("ｉｆ"))
+            """)
+        keyword_imports = "import keyword as K\nfrom keyword import iskeyword as H, issoftkeyword as S\n"
+        for statement in (
+            "H()", "S('x','y')", "H(s='if')", "S(*['type'])", "H(**{})",
+            "H(1)", "S(True)", "S(1.0)", "S(b'type')", "H(None)", "H([1])",
+            "print(H)", "print(K.kwlist)", "print(K.softkwlist)", "K.other('if')",
+            "K.iskeyword=1", "K.kwlist=[]",
+        ):
+            check("keyword: atomic reject " + statement, rejection,
+                  keyword_imports+statement+"\n", line=3)
+        for statement in ("from keyword import *", "from keyword import kwlist",
+                          "from keyword import iskeyword as print", "import keyword as __annotations__"):
+            check("keyword: atomic reject " + statement, rejection, statement+"\n", line=1)
+        def keyword_runtime_inclusion():
+            for source, used in (("print(7)",False),("import keyword\nprint(7)",False),
+                                 ("from keyword import issoftkeyword as S\nprint(S('case'))",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_keyword {" in out.stdout)==used
+        check("keyword: runtime included only on actual use",keyword_runtime_inclusion)
         check("tokenize: native assignment tokens, aliases, fields and coordinates", positive, r"""
             import tokenize as T
             import io as I

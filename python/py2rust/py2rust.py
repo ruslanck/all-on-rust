@@ -259,6 +259,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+KEYWORD_REQUIRED_USE = 'iskeyword(one positional str expression), issoftkeyword(one positional str expression); exact case-sensitive CPython 3.12.16 hard/soft keyword tables (35/4), Unicode without normalization; no lists, mutation or other API'
 TOKENIZE_REQUIRED_USE = "generate_tokens(io.StringIO(literal ASCII assignment <=4096 bytes).readline) in direct simple for loop; NAME, =, unsigned decimal/base-prefixed integer token with single underscore separators, spaces/tabs around = and trailing, optional LF/CRLF; native TokenInfo fields type/string/start/end/line/exact_type and print/str, tok_name[token.type or token.exact_type], coordinate literal index; no evaluation, stream/generator storage, other syntax or APIs"
 _TOKENIZE_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*(?:0[xX]_?[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0[bB]_?[01](?:_?[01])*|0[oO]_?[0-7](?:_?[0-7])*|[0-9](?:_?[0-9])*)[ \t]*(?:\r?\n)?")
 AST_REQUIRED_USE = "parse(one positional ASCII str literal <=4096 bytes, mode='eval'); immutable expression AST, Name/unsigned int 0..i128::MAX, unary +/- and binary +,-,*,/,//,%,**, <=256 nodes (including operators/context), <=32 depth (root=1); dump(node[, include_attributes=literal bool]) and direct for node in walk(tree), native fields/byte coordinates and BFS; no evaluation, runtime parsing, direct field access, mutation or other API"
@@ -365,6 +366,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
+    "keyword": ModuleAdapter({}, {"iskeyword": 1, "issoftkeyword": 1}),
     "fnmatch": ModuleAdapter({}, {"fnmatchcase": 2}),
     "struct": ModuleAdapter({}, {"pack": 2, "unpack": 2}),
     "statistics": ModuleAdapter({}, {"median": 1}),
@@ -438,6 +440,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": KEYWORD_REQUIRED_USE} if name == "keyword" else {}),
                 **({"required_use": TOKENIZE_REQUIRED_USE} if name == "tokenize" else {}),
                 **({"required_use": AST_REQUIRED_USE} if name == "ast" else {}),
                 **({"required_use": INSPECT_REQUIRED_USE} if name == "inspect" else {}),
@@ -591,6 +594,7 @@ class Compiler:
         self.needs_glob = False
         self.needs_ast = False
         self.needs_tokenize = False
+        self.needs_keyword = False
         self.needs_inspect = False
         self.needs_contextlib = False
         self.needs_logging = False
@@ -758,7 +762,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "keyword", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1619,6 +1623,11 @@ class Compiler:
             value = self.require(self.expr(arg, scope), Type.STR, arg)
             self.needs_nfc = True
             return Value(Type.STR, f"py_nfc::normalize({value})")
+        if module == "keyword":
+            arg = node.args[0]
+            text = self.require(self.expr(arg, scope), Type.STR, arg)
+            self.needs_keyword = True
+            return Value(Type.BOOL, f"py_keyword::{member}(&({text}))")
         if (module, member) == ("stringprep", "in_table_a1"):
             arg = node.args[0]
             text = self.require(self.expr(arg, scope), Type.STR, arg)
@@ -2926,6 +2935,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "keyword" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with keyword require an unshadowed __annotations__")
             if any(mod == "tokenize" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tokenize require an unshadowed __annotations__")
             if any(mod == "ast" for mod, _ in self.imports.values()):
@@ -3380,6 +3391,7 @@ class Compiler:
                                          (self.needs_contextlib, "py_contextlib", "contextlib.rs"),
                                          (self.needs_ast, "py_ast", "ast.rs"),
                                          (self.needs_tokenize, "py_tokenize", "tokenize.rs"),
+                                         (self.needs_keyword, "py_keyword", "keyword.rs"),
                                          (self.needs_inspect, "py_inspect", "inspect.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),
