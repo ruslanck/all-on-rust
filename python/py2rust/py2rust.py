@@ -75,6 +75,7 @@ class Type(Enum):
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     WEAK_ARRAY_REF = ("weakref.ref(array('B'))", "py_array::weakref::Ref")
     WEAK_ARRAY_RESULT = ("array('B') or None", "Option<py_array::UnsignedBytes>")
+    SIMPLE_QUEUE = ("queue.SimpleQueue[int]", "py_queue::SimpleQueue")
     IO_BUFFER = ("io.BytesIO", "py_io::Buffer")
     ZIP_ARCHIVE = ("zipfile.ZipFile", "py_zipfile::Archive")
     ZIP_NAMES = ("zipfile name list", "py_zipfile::Names")
@@ -263,6 +264,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+QUEUE_REQUIRED_USE = "SimpleQueue() no arguments; shared FIFO of up to 4096 signed i128 int values (not bool); put(one positional int expression) -> None (no binding of None), get_nowait() -> int (queue.Empty on empty), empty() -> bool, alias/reassignment and object truth; no blocking, concurrency, timeout, qsize, formatting, object comparisons or other API"
 WEAKREF_REQUIRED_USE = "ref(one positional array('B') expression), no callback; stored/cloned weak refs, zero-arg dereference yields optional strong handle, aliases/reassignment and single-name del for array/ref/result; identity comparisons involving result with array/None/result, bool/truth; no repr, equality/hash of weak refs, optional array methods, other object types, cycles or other APIs"
 DOCTEST_REQUIRED_USE = 'DocTestParser().get_examples(one positional literal printable ASCII/LF <=65536 bytes, <=4096 split lines, <=256 PS1 prompts) in direct simple for loop; zero-arg constructor; same-indent immediate >>> and ... prompts followed by space or empty, output indentation and blank lines; read-only Example.source/want/lineno/indent; no tabs/CR, doctest: directives, Traceback (, stored parser/result, example execution or other API'
 UNITTEST_REQUIRED_USE = 'standalone TestCase().assertEqual(a, b): zero-argument immediate constructor, exactly two positional expressions of the same type int (i128), str (<=65536 UTF-8 bytes each), or list[int] (<=4096 items each); evaluate once left-to-right, native equality, AssertionError on mismatch; integer message exact, bounded first-difference diagnostics for str/list without CPython diffs or traceback; no msg, stored cases, inheritance, runner, other APIs'
@@ -393,6 +395,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "stringprep": ModuleAdapter({}, {"in_table_a1": 1}),
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "weakref": ModuleAdapter({}, {"ref": 1}),
+    "queue": ModuleAdapter({}, {"SimpleQueue": 0}),
     "types": ModuleAdapter({}, {"SimpleNamespace": 0}),  # zero positional arguments
     "typing": ModuleAdapter({}, {"cast": 2}),
     "unicodedata": ModuleAdapter({}, {"normalize": 2}),
@@ -458,6 +461,7 @@ def capabilities() -> dict:
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
+                **({"required_use": QUEUE_REQUIRED_USE} if name == "queue" else {}),
                 **({"required_use": UNITTEST_REQUIRED_USE} if name == "unittest" else {}),
                 **({"required_use": WARNINGS_REQUIRED_USE} if name == "warnings" else {}),
                 **({"required_use": TRACEBACK_REQUIRED_USE} if name == "traceback" else {}),
@@ -554,6 +558,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.SIMPLE_QUEUE:
+            self.compiler.error(name, "cannot use a SimpleQueue as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.WEAK_ARRAY_REF, Type.WEAK_ARRAY_RESULT):
             self.compiler.error(name, "cannot use weakref values as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.DOCTEST_EXAMPLE:
@@ -616,6 +622,7 @@ class Compiler:
         self.needs_bytes = False
         self.needs_array = False
         self.needs_weakref = False
+        self.needs_queue = False
         self.needs_io = False
         self.needs_zipfile = False
         self.needs_tarfile = False
@@ -799,7 +806,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1209,7 +1216,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind == Type.WEAK_ARRAY_REF:
+        if value.kind in (Type.SIMPLE_QUEUE, Type.WEAK_ARRAY_REF):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.WEAK_ARRAY_RESULT:
             return f"({s}).as_ref().is_some_and(|array| array.len() != 0)"
@@ -1241,6 +1248,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.SIMPLE_QUEUE:
+            self.error(node, "SimpleQueue objects cannot be formatted in this subset")
         if value.kind in (Type.WEAK_ARRAY_REF, Type.WEAK_ARRAY_RESULT):
             self.error(node, "weakref values cannot be formatted in this subset")
         if value.kind == Type.DOCTEST_EXAMPLE:
@@ -1364,6 +1373,8 @@ class Compiler:
     def comparison(
         self, op: ast.cmpop, left: Value, right: Value, node: ast.AST
     ) -> Value:
+        if Type.SIMPLE_QUEUE in (left.kind, right.kind):
+            self.error(node, "SimpleQueue object comparisons are unsupported")
         if Type.WEAK_ARRAY_REF in (left.kind, right.kind):
             self.error(node, "weak reference object comparisons are unsupported")
         if Type.WEAK_ARRAY_RESULT in (left.kind, right.kind):
@@ -2593,6 +2604,26 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("queue", "SimpleQueue"):
+            if node.args or node.keywords:
+                self.error(node, "queue.SimpleQueue takes no arguments in this subset")
+            self.needs_queue = True
+            return Value(Type.SIMPLE_QUEUE, "py_queue::SimpleQueue::new()")
+        if (isinstance(node.func, ast.Attribute) and node.func.attr in {"put", "get_nowait", "empty"}
+                and any(mod == "queue" for mod, _ in self.imports.values())):
+            receiver = self.require(self.expr(node.func.value, scope), Type.SIMPLE_QUEUE, node.func.value)
+            method = node.func.attr
+            if (node.keywords or any(isinstance(arg, ast.Starred) for arg in node.args)
+                    or len(node.args) != (1 if method == "put" else 0)):
+                self.error(node, "SimpleQueue requires put(one positional int), get_nowait() or empty()")
+            if method == "put":
+                arg = self.require(self.expr(node.args[0], scope), Type.INT, node.args[0])
+                # Evaluate receiver and argument exactly once, in source order;
+                # no borrow is held while evaluating the potentially mutating argument.
+                return Value(Type.NONE, f"({receiver}).put({arg}, {self.location(node)})")
+            if method == "get_nowait":
+                return Value(Type.INT, f"({receiver}).get_nowait({self.location(node)})")
+            return Value(Type.BOOL, f"({receiver}).empty()")
         if binding == ("weakref", "ref"):
             if (len(node.args) != 1 or node.keywords
                     or isinstance(node.args[0], ast.Starred)):
@@ -3598,6 +3629,7 @@ class Compiler:
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
+                                         (self.needs_queue, "py_queue", "queue.rs"),
                                          (self.needs_os, "py_os", "os.rs"),
                                          (self.needs_shutil, "py_shutil", "shutil.rs"),
                                          (self.needs_tempfile, "py_tempfile", "tempfile.rs"),

@@ -191,6 +191,7 @@ def main():
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
                 "weakref": ([], ["ref"]),
+                "queue": ([], ["SimpleQueue"]),
                 "unittest": ([], ["TestCase"]),
                 "warnings": ([], ["simplefilter", "warn"]),
                 "traceback": ([], ["format_exception_only"]),
@@ -325,6 +326,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "queue":
+                    expected["required_use"] = "SimpleQueue() no arguments; shared FIFO of up to 4096 signed i128 int values (not bool); put(one positional int expression) -> None (no binding of None), get_nowait() -> int (queue.Empty on empty), empty() -> bool, alias/reassignment and object truth; no blocking, concurrency, timeout, qsize, formatting, object comparisons or other API"
                 if name == "weakref":
                     expected["required_use"] = "ref(one positional array('B') expression), no callback; stored/cloned weak refs, zero-arg dereference yields optional strong handle, aliases/reassignment and single-name del for array/ref/result; identity comparisons involving result with array/None/result, bool/truth; no repr, equality/hash of weak refs, optional array methods, other object types, cycles or other APIs"
                 if name == "doctest":
@@ -776,6 +779,57 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("queue: FIFO aliases and evaluation order", positive, """
+            import queue as Q
+            from queue import SimpleQueue as S
+            q=S()
+            a=q
+            b=Q.SimpleQueue()
+            print(bool(q), q.empty(), b.empty())
+            print(q.put(8), a.put(-4), q.empty(), b.empty())
+            print(a.get_nowait(), q.get_nowait(), q.empty())
+            q.put(9)
+            q.put(a.get_nowait())
+            q=S()
+            print(q.empty(), a.empty(), a.get_nowait(), a.empty())
+            for i in range(4096):
+                b.put(i)
+            for i in range(4096):
+                print(b.get_nowait())
+            print(b.empty(), bool(S()))
+            b.put(55)
+            print(b.get_nowait(), b.empty())
+        """)
+        check("queue: empty runtime failure", runtime_reject, """
+            import queue as Q
+            q=Q.SimpleQueue()
+            q.get_nowait()
+        """, 3, b"queue.Empty", python_error=b"queue.Empty")
+        check("queue: bounded capacity failure", runtime_reject, """
+            from queue import SimpleQueue as S
+            q=S()
+            for i in range(4097):
+                q.put(i)
+        """, 4, b"SimpleQueue subset limit: at most 4096 pending values")
+        queue_imports = "import queue as Q\nfrom queue import SimpleQueue as S\nq=S()\n"
+        for statement in (
+            "S(1)", "S(maxsize=3)", "Q.Queue()", "Q.LifoQueue()",
+            "q.put()", "q.put(True)", "q.put(1.0)", "q.put('x')", "q.put([1])",
+            "q.put(1, False)", "q.put(item=1)", "q.put(1, timeout=1)",
+            "q.get_nowait(0)", "q.empty(1)", "q.get()", "q.put_nowait(1)", "q.qsize()",
+            "print(q)", "print(q==q)", "print(q is q)", "print(len(q))",
+            "from queue import Empty", "from queue import SimpleQueue as print", "r=S", "q=1",
+        ):
+            check("queue: atomic reject "+statement, rejection, queue_imports+statement+"\n", line=4)
+        def queue_runtime_inclusion():
+            for source, used in (("print(7)",False),
+                                 ("import queue\nprint(7)",False),
+                                 ("from queue import SimpleQueue as S\nq=S()\nprint(q.empty())",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_queue {" in out.stdout)==used
+        check("queue: runtime included only on actual use", queue_runtime_inclusion)
         check("weakref: aliases and last strong drop", positive, """
             import array as A
             import weakref as W

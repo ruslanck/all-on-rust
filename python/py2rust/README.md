@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [queue](https://docs.python.org/3.12/library/queue.html) | SimpleQueue с FIFO до 4096 ожидающих int/i128; put/get_nowait/empty, общие алиасы, без блокировок и потоков. |
 | [weakref](https://docs.python.org/3.12/library/weakref.html) | Слабые ссылки только на поддерживаемый array('B'); Rc/Weak, вызов ссылки, None/identity, булевы проверки и удаление переменных. |
 | [doctest](https://docs.python.org/3.12/library/doctest.html) | Только непосредственный for по DocTestParser().get_examples(ASCII-литерал); поля source, want, lineno, indent, без выполнения. |
 | [unittest](https://docs.python.org/3.12/library/unittest.html) | Только отдельный `TestCase().assertEqual(a, b)` для однотипных i128, str и list[int]; нативное сравнение, ограниченный AssertionError, без test runner. |
@@ -1030,6 +1031,40 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## queue: ограниченная очередь FIFO
+
+~~~python
+from queue import SimpleQueue
+q = SimpleQueue()
+alias = q
+print(q.empty())            # True
+q.put(42)
+alias.put(-7)
+print(q.get_nowait())       # 42
+print(alias.get_nowait())   # -7
+print(q.empty())            # True
+~~~
+
+Нативный Rust `Rc<RefCell<VecDeque<i128>>>`, без Python runtime. Ровно
+`SimpleQueue()` без аргументов, `put(int)` с одним позиционным
+аргументом (возвращает None; можно вывести через print, но нельзя
+сохранить в переменную), `get_nowait()` (извлекает int) и `empty()`
+(bool). Допускаются алиасы модуля и класса; алиасы объекта разделяют один FIFO,
+новые объекты независимы, присваивание другого объекта не меняет старый.
+Размер не более 4096 одновременно ожидающих элементов; освобождённые позиции
+можно заполнять снова. Только знаковые i128 (без bool/float/str/контейнеров).
+Порядок вычисления выражений сохраняется. Сам объект истинен даже при пустом
+FIFO, но его форматирование и сравнения не поддерживаются.
+Пустой get_nowait завершает программу с диагностикой `queue.Empty` и
+координатами вызова; превышение 4096 даёт явную ошибку границы подмножества.
+Вызовы put с block/timeout, get, put_nowait, qsize, другие классы, перехват
+исключений или любые прочие API не реализованы. Нет потоков, ожидания,
+синхронизации, pickle и претензий на полную совместимость CPython.
+
+Проверка CPython 3.12.16 и скомпилированного Rust, включая алиасы, переиспользование
+ёмкости, граничные i128, порядок эффектов и диагностику:
+`python3 tests/queue_conformance.py`.
+
 ## weakref: слабые ссылки на массив байтов
 
 ~~~python
@@ -1647,6 +1682,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/queue_conformance.py              # FIFO SimpleQueue, кап 4096, debug и -O
 python3 tests/weakref_conformance.py            # lifecycle Rc/Weak, alias, None, CPython 3.12.16
 python3 tests/doctest_conformance.py            # лексический парсер, поля и границы, без исполнения
 python3 tests/unittest_conformance.py            # сравнение int/str/list[int], границы и диагностика
