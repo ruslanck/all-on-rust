@@ -206,6 +206,7 @@ def main():
                 "bz2": ([], ["decompress"]),
                 "lzma": ([], ["decompress"]),
                 "zipfile": ([], ["ZipFile"]),
+                "tarfile": ([], ["open"]),
                 "shutil": ([], ["copyfile"]),
                 "tempfile": ([], ["TemporaryDirectory"]),
                 "glob": ([], ["iglob"]),
@@ -310,6 +311,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "tarfile":
+                    expected["required_use"] = "open(fileobj=inline BytesIO(one positional bytes expression), mode='r:').getnames(); archive binding/alias permitted, read-only printable ASCII name list, uncompressed USTAR regular files/directories, unsigned header checksum and strict framing, input <=65536 bytes, <=126 members, 512-byte alignment; no links, GNU/PAX, compression, extraction or paths on disk"
                 if name == "zipfile":
                     expected["required_use"] = 'ZipFile(inline BytesIO(one positional bytes expression)).namelist()/read(one positional str expression); archive binding/alias permitted, read-only printable ASCII name list, ZIP32 stored/deflate, strict framing and CRC on read; input <=65536 bytes, <=256 unique names of 1..1024 bytes, each output <=4194304 bytes; no extra fields, comments, data descriptors, encryption, ZIP64, multidisk or paths on disk'
                 if name == "lzma":
@@ -731,6 +734,69 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        import tarfile
+        tbuffer = io.BytesIO()
+        with tarfile.open(fileobj=tbuffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+            i = tarfile.TarInfo("file-a")
+            i.size = 3
+            archive.addfile(i, io.BytesIO(b"abc"))
+            i = tarfile.TarInfo("path/" + "q" * 100)
+            archive.addfile(i)
+            i = tarfile.TarInfo("folder")
+            i.type = tarfile.DIRTYPE
+            archive.addfile(i)
+        twire = tbuffer.getvalue()[:3072+512]
+        # Three member headers (one payload block) + exactly two zero blocks.
+        twire = twire[:3072]
+        check("tarfile: aliases, archive binding, prefix, directory, ordered names", positive, f"""
+            import tarfile as T
+            from io import BytesIO as B
+            from tarfile import open as O
+            from binascii import hexlify, unhexlify
+            def decode(wire: bytes) -> str:
+                return str(O(mode='r:', fileobj=B(wire)).getnames())
+            wire = {twire!r}
+            a = T.open(fileobj=B(unhexlify(hexlify(wire))), mode='r:')
+            b = a
+            names = b.getnames()
+            print(names, len(names), bool(names), names[-1], names == a.getnames())
+            print(decode(wire))
+            for name in names:
+                print(name)
+            for name in O(mode='r:', fileobj=B(wire)).getnames():
+                print(name)
+            buf = B(b"ok")
+            print(buf.read(), b.getnames()[0])
+            if False:
+                print(O(mode='r:', fileobj=B(b'bad')).getnames())
+            """)
+        bad_tar = bytearray(twire)
+        bad_tar[0] ^= 1
+        check("tarfile: checked header checksum", runtime_reject,
+              f"from io import BytesIO as B\nfrom tarfile import open as O\nprint(O(fileobj=B({bytes(bad_tar)!r}), mode='r:').getnames())\n",
+              3, b"checksum mismatch", python_error=b"ReadError")
+        check("tarfile: empty archive names", positive,
+              f"from io import BytesIO as B\nfrom tarfile import open as O\nprint(O(fileobj=B({bytes(1024)!r}), mode='r:').getnames())\n")
+        for statement in (
+            "O()", "O('x')", "O(B(b'x'))", "O(fileobj=B())", "O(fileobj=B(b'x'), mode='r')",
+            "O(fileobj=B(b'x'), mode='r:gz')", "O(fileobj=B(b'x'), mode='r:', name=None)",
+            "O(fileobj=B(b'x'), mode=B(b'r:'))", "buf=B(b'x'); O(fileobj=buf, mode='r:')",
+            "O(fileobj=B(b'x'), mode='r:').close()", "O(fileobj=B(b'x'), mode='r:').getnames(1)",
+            "O(fileobj=B(b'x'), mode='r:').extractall()", "from tarfile import TarInfo",
+            "from tarfile import open as print", "f=O", "print(O(fileobj=B(b'x'), mode='r:'))",
+            "a=O(fileobj=B(b'x'), mode='r:'); print(a==a)", "a=O(fileobj=B(b'x'), mode='r:'); a.getnames()[0]='a'",
+        ):
+            check("tarfile: atomic reject " + statement, rejection,
+                  "import tarfile as T\nfrom tarfile import open as O\nfrom io import BytesIO as B\n" + statement + "\n", line=4)
+        def tarfile_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import tarfile\nprint(7)", False),
+                                 ("from io import BytesIO as B\nfrom tarfile import open as O\nprint(O(fileobj=B(b'x'), mode='r:').getnames())", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_tarfile {" in out.stdout) == used
+                assert b"mod py_zipfile {" not in out.stdout
+        check("tarfile: runtime included only on actual use", tarfile_runtime_inclusion)
         def shutil_positive():
             folder, path = case("""
                 import shutil as S

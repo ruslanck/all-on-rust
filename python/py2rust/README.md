@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [tarfile](https://docs.python.org/3.12/library/tarfile.html) | `open(fileobj=BytesIO(bytes), mode='r:').getnames()` для простого несжатого USTAR в памяти. |
 | [zipfile](https://docs.python.org/3.12/library/zipfile.html) | `ZipFile(BytesIO(bytes)).namelist()/read(str)` для простого ZIP32 в памяти, stored/deflate. |
 | [lzma](https://docs.python.org/3.12/library/lzma.html) | `decompress(bytes)` одного потока XZ с LZMA2, CRC32/CRC64; чистый Rust. |
 | [bz2](https://docs.python.org/3.12/library/bz2.html) | `decompress(bytes)` одного потока BZh1–9, обычные блоки, CRC; чистый Rust. |
@@ -1015,6 +1016,35 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## tarfile.open: список имён USTAR из памяти
+
+Поддержано только `open(fileobj=BytesIO(data), mode='r:')`, ровно два
+именованных аргумента (в любом порядке), один позиционный bytes-аргумент
+у непосредственно вложенного вызова импортированного `io.BytesIO`.
+Допустимы импорт модуля и алиас функции `open` (без связывания имени
+встроенной функции), связывание архива и его алиасы. Поддержано только
+`getnames()`: список имён в исходном порядке, в том числе повторных имён;
+печать, len/bool, индексация (включая отрицательную), сравнение с таким
+же списком по ==/!= и перебор for. Изменять список нельзя.
+Отдельный объект BytesIO, позиционные аргументы, другие режимы,
+context manager, close, другие методы и запись не поддерживаются.
+
+Несжатый POSIX USTAR (magic `ustar\0` и версия `00`), вход до 65536 байт
+и 126 заголовков, блоки по 512 байт. Обычные файлы (typeflag 0/NUL)
+и каталоги (typeflag 5, либо NUL с завершающим слешем), каталог имеет
+нулевой размер. Для каталога хвостовые слеши снимаются до объединения с
+префиксом и после объединения. Имя 0..100 байт, префикс 0..155 байт, печатный ASCII
+с нулевым заполнением; пустое итоговое имя отклоняется. Печатный ASCII
+для полей владельца, нулевые linkname и reserved, октальные числа
+с допустимым пробельным/нулевым заполнением; devmajor/devminor — нули.
+Контрольная сумма заголовка (байты checksum считаются пробелами), размеры,
+паддинг содержимого и два нулевых завершающих блока с только нулевым
+продолжением строго проверяются. Весь архив проверяется при open, а не
+лениво; проверки могут быть строже CPython 3.12.16. Без GNU/PAX, ссылок,
+специальных файлов, двоичных чисел, сжатия, обрезанных записей и
+конкатенации. Имена — только строки, извлечение и доступ к путям даже
+при имени, похожем на путь, не выполняются. Нет FFI, сети и Python runtime.
+
 ## zipfile.ZipFile: чтение ZIP32 из памяти
 
 Прямой конструктор `ZipFile(BytesIO(data))` требует ровно один позиционный
@@ -1207,6 +1237,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/tarfile_conformance.py             # USTAR getnames, заголовки и checksum
 python3 tests/zipfile_conformance.py             # ZIP32 stored/deflate, каталог, CRC
 python3 tests/lzma_conformance.py                # XZ, LZMA2, CRC, границы
 python3 tests/bz2_conformance.py                 # bzip2, обычные блоки, CRC, границы
