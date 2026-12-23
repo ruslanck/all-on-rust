@@ -191,6 +191,7 @@ def main():
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
                 "weakref": ([], ["ref"]),
+                "socket": ([], ["inet_aton", "inet_ntoa"]),
                 "concurrent": ([], ["Future"]),
                 "asyncio": ([], ["run", "sleep"]),
                 "threading": ([], ["Event"]),
@@ -329,6 +330,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "socket":
+                    expected["required_use"] = 'inet_aton(one positional str expression): four canonical decimal ASCII octets 0..255, no leading zeros except 0; inet_ntoa(one positional bytes expression, exactly four bytes); native bytes/string conversion in network byte order; reject legacy short/octal/hex/whitespace and NUL, no sockets, network, DNS or other APIs'
                 if name == "concurrent":
                     expected["required_use"] = 'concurrent.futures.Future() no arguments; set_result(one positional signed i128 int, not bool) -> None (no binding of None), result() -> int only completed; shared single-threaded state, aliases/reassignment, object truth, identity/equality with Future; repeat set_result emits InvalidStateError: FINISHED without object repr; pending result fails explicitly (no wait); no timeout, cancellation, executors, threads, formatting, ordering or other API'
                 if name == "asyncio":
@@ -788,6 +791,48 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("socket: IPv4 network-order conversion, aliases, composition", positive, """
+            import socket
+            import socket as S
+            from socket import inet_ntoa as text, inet_aton as packed
+            def announce(s: str) -> str:
+                print("once", s)
+                return s
+            a = packed(announce("192.0.2.255"))
+            print(a, a[0], a[-1], len(a), text(a))
+            print(socket.inet_ntoa(S.inet_aton("0.0.0.0")))
+            print(text(packed("255.255.255.255")) == "255.255.255.255")
+            print(False and bool(packed("bad")), True or bool(text(b"")))
+        """)
+        check("socket: invalid IPv4 range", runtime_reject, """
+            import socket
+            socket.inet_aton("256.0.0.1")
+        """, 2, b"illegal IP address string passed to inet_aton", python_error=b"illegal IP address string passed to inet_aton")
+        check("socket: legacy octal explicitly outside subset", runtime_reject, """
+            import socket
+            socket.inet_aton("01.2.3.4")
+        """, 2, b"subset requires four canonical decimal ASCII octets")
+        check("socket: packed length !=4", runtime_reject, """
+            import socket
+            socket.inet_ntoa(b"abc")
+        """, 2, b"packed IP wrong length for inet_ntoa", python_error=b"packed IP wrong length for inet_ntoa")
+        socket_prefix="import socket as S\nfrom socket import inet_aton as A, inet_ntoa as N\n"
+        for statement in (
+            "A()", "A('1.2.3.4', 1)", "A(address='1.2.3.4')", "A(*['1.2.3.4'])",
+            "A(b'1.2.3.4')", "A(True)", "A(1.0)", "A(None)", "N()", "N('abcd')",
+            "N(packed=b'abcd')", "N(b'abcd', 1)", "N(*[b'abcd'])", "N([1,2,3,4])",
+            "S.socket()", "S.gethostbyname('example.invalid')", "from socket import socket",
+            "from socket import *", "from socket import inet_aton as print",
+        ):
+            check("socket: atomic reject "+statement, rejection, socket_prefix+statement+"\n", line=3)
+        def socket_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import socket\nprint(7)", False),
+                                 ("from socket import inet_aton as A\nprint(A('1.2.3.4'))", True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_socket {" in out.stdout)==used
+        check("socket: runtime included only on actual use", socket_runtime_inclusion)
         check("concurrent: completed Future, aliases and identity", positive, """
             import concurrent.futures
             import concurrent.futures as F

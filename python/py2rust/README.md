@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [socket](https://docs.python.org/3.12/library/socket.html) | Только inet_aton(str) и inet_ntoa(bytes): строгий IPv4 dotted-quad и 4 байта, без сети. |
 | [concurrent.futures](https://docs.python.org/3.12/library/concurrent.futures.html) | Future() с однократным set_result(int/i128), result() после завершения, общая идентичность; без ожидания и executor. |
 | [asyncio](https://docs.python.org/3.12/library/asyncio.html) | Типизированная одиночная корутина, asyncio.run и await sleep(0), Rust Future, без параллельных задач и таймеров. |
 | [threading](https://docs.python.org/3.12/library/threading.html) | Event(), set/clear/is_set, общий флаг и сравнение идентичности; только один поток, без ожидания. |
@@ -1034,6 +1035,28 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## socket: преобразование IPv4
+
+```python
+import socket
+from socket import inet_ntoa
+
+x = socket.inet_aton("192.0.2.255")
+print(x, len(x), x[0])  # b'\xc0\x00\x02\xff' 4 192
+print(inet_ntoa(x))     # 192.0.2.255
+```
+
+Один позиционный аргумент: строка для inet_aton, bytes для inet_ntoa.
+Нативное преобразование строгого десятичного IPv4 (ровно четыре ASCII-октета
+0..255 без ведущих нулей, кроме 0) в четыре байта сетевого порядка и обратно.
+Ошибочная форма строки или число байтов не равное четырём завершают исполнение
+с диагностикой OSError и координатой вызова. Встроенный NUL выявляется как
+ValueError. Допустимые в некоторых системных inet_aton исторические короткие,
+восьмеричные, шестнадцатеричные записи и пробельные хвосты намеренно исключены.
+Ни сетевых соединений, ни DNS, ни системных функций сокетов, ни других API.
+
+Проверка: `python3 tests/socket_conformance.py` (CPython 3.12.16 и Rust debug/-O).
+
 ## concurrent.futures: завершённый Future
 
 ```python
@@ -1772,6 +1795,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/socket_conformance.py             # строгий IPv4, network byte order, debug и -O
 python3 tests/concurrent_conformance.py         # Future: завершение, ошибки, debug и -O
 python3 tests/asyncio_conformance.py            # одиночная корутина, run, sleep(0), debug и -O
 python3 tests/threading_conformance.py          # Event, общий однопоточный флаг, debug и -O
