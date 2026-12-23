@@ -189,6 +189,7 @@ def main():
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
                 "ast": ([], ["parse", "dump", "walk"]),
+                "warnings": ([], ["simplefilter", "warn"]),
                 "traceback": ([], ["format_exception_only"]),
                 "dis": (["opname"], []),
                 "keyword": ([], ["iskeyword", "issoftkeyword"]),
@@ -321,6 +322,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "warnings":
+                    expected["required_use"] = 'standalone simplefilter(one literal action default/ignore/always), warn(one str expression[, unshadowed builtin UserWarning]); fresh default, dedup by message and call line, reset on each filter call, <=65536 UTF-8 bytes per message and <=4096 registry entries; basename and line stderr without source text, no environment filters, other categories/actions, stacklevel, hooks or other APIs'
                 if name == "traceback":
                     expected["required_use"] = "format_exception_only(ValueError([one str expression])) or format_exception_only(ValueError, ValueError([one str expression])); builtin ValueError only, immutable one-line list, Unicode scalar strings, no raise, traceback objects, notes, mutation or other APIs"
                 if name == "dis":
@@ -764,6 +767,64 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        def warnings_differential():
+            source = """import warnings as W
+from warnings import warn as Notify, simplefilter as Filter
+def send(s: str) -> None:
+    Notify(s, UserWarning)
+send("one")
+send("one")
+send("two")
+Filter("default")
+send("one")
+W.simplefilter("ignore")
+send("ignored")
+W.simplefilter("always")
+send("ёж")
+send("ёж")
+Filter("default")
+send("one")
+W.warn("one")
+print("done")
+"""
+            folder, path = case(source)
+            isolate = folder / "empty runtime directory"
+            isolate.mkdir()
+            ref = run([sys.executable, "-I", "-X", "utf8", "-c",
+                       "exec(compile(" + repr(source) + ", " + repr(path.name) + ", 'exec'))"],
+                      isolate)
+            assert ref.returncode == 0, desc(ref)
+            rust, binary = folder/"warnings.rs", folder/("warnings.exe" if os.name == "nt" else "warnings")
+            result = run([sys.executable, converter, path, "-o", rust], folder)
+            assert result.returncode == 0, desc(result)
+            built = run([rustc, "--edition=2021", "-O", rust, "-o", binary], folder)
+            assert built.returncode == 0, desc(built)
+            path.unlink()
+            result = run([binary], isolate, native_env)
+            elapsed["native"] += 1
+            assert result.returncode == 0 and result.stdout == ref.stdout and result.stderr == ref.stderr, desc(result)
+        check("warnings: UserWarning filtering and line deduplication", warnings_differential)
+        warning_imports = "import warnings as W\nfrom warnings import warn as Notify, simplefilter as Filter\n"
+        for statement in (
+            "Notify()", "Notify(1)", "Notify('x', RuntimeWarning)", "Notify('x', category=UserWarning)",
+            "Notify('x', UserWarning, 2)", "Notify(*['x'])", "Filter('error')", "Filter('once')",
+            "Filter('module')", "Filter('ignore', UserWarning)", "Filter(action='always')",
+            "a='default'; Filter(a)", "x=Notify('x')", "print(Filter('default'))", "W.resetwarnings()",
+            "UserWarning='x'; Notify('x', UserWarning)",
+        ):
+            check("warnings: atomic reject "+statement, rejection, warning_imports+statement+"\n", line=3)
+        check("warnings: future category shadow rejected", rejection,
+              warning_imports+"Notify('x', UserWarning)\nUserWarning='x'\n", line=3)
+        check("warnings: import alias builtin shadow rejected", rejection,
+              "from warnings import warn as UserWarning\n", line=1)
+        def warnings_runtime_inclusion():
+            for source, used in (("print(7)",False),("import warnings\nprint(7)",False),
+                                 ("from warnings import warn as W\nW('x')",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_warnings {" in out.stdout)==used
+        check("warnings: runtime included only on actual use", warnings_runtime_inclusion)
         check("traceback: builtin ValueError messages, aliases, lists and loops", positive, r"""
             import traceback as T
             from traceback import format_exception_only as F

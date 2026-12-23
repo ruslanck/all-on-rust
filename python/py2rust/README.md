@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [warnings](https://docs.python.org/3.12/library/warnings.html) | Отдельные вызовы `simplefilter('default'/'ignore'/'always')` и `warn(str[, UserWarning])`; ограниченная дедупликация по сообщению и строке, stderr без текста исходника. |
 | [traceback](https://docs.python.org/3.12/library/traceback.html) | `format_exception_only` для встроенного ValueError; нативный неизменяемый одноэлементный список строк, без стека. |
 | [dis](https://docs.python.org/3.12/library/dis.html) | Только `opname[int]`: неизменяемая таблица CPython 3.12.16, 267 названий, отрицательные индексы и ошибки границ; без дизассемблирования. |
 | [keyword](https://docs.python.org/3.12/library/keyword.html) | `iskeyword(str)`, `issoftkeyword(str)`: точные таблицы CPython 3.12.16; регистр важен, без нормализации или иных API. |
@@ -1026,6 +1027,32 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## warnings: фильтры UserWarning
+~~~python
+import warnings as W
+from warnings import warn
+def send(message: str) -> None:
+    warn(message, UserWarning)
+send("проверка")
+send("проверка")  # подавляется при default
+W.simplefilter("always")
+send("проверка")
+send("проверка")
+~~~
+
+Поддержаны только отдельные вызовы `simplefilter` с одним позиционным
+литералом `default`, `ignore` или `always`, и `warn(str[, UserWarning])`
+с динамическим строковым выражением, необязательной неподменённой встроенной
+категорией UserWarning. Модуль стартует с default; повтор одного сообщения
+на той же строке вызова подавляется, каждый вызов simplefilter сбрасывает
+реестр, включая повтор того же фильтра. Максимум 65536 байт UTF-8 на сообщение
+и 4096 записей реестра default; при превышении явная ошибка подмножества.
+Нативная программа пишет в stderr имя исходного файла без пути, номер строки,
+UserWarning, сообщение без изменения и LF. В отличие от CPython нет показа
+текста исходной строки: самостоятельный бинарник не читает исходник.
+Нет PYTHONWARNINGS/-W, других категорий или действий, stacklevel, append,
+произвольных фильтров, перехвата предупреждений, сторонних hooks или Python runtime.
+
 ## traceback: форматирование простого ValueError
 
 ~~~python
@@ -1532,6 +1559,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/warnings_conformance.py             # UserWarning, три фильтра, реестр
 python3 tests/traceback_conformance.py            # простое исключение ValueError
 python3 tests/dis_conformance.py                  # все 267 названий и индексы
 python3 tests/keyword_conformance.py              # точные hard/soft таблицы и строки

@@ -260,6 +260,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+WARNINGS_REQUIRED_USE = 'standalone simplefilter(one literal action default/ignore/always), warn(one str expression[, unshadowed builtin UserWarning]); fresh default, dedup by message and call line, reset on each filter call, <=65536 UTF-8 bytes per message and <=4096 registry entries; basename and line stderr without source text, no environment filters, other categories/actions, stacklevel, hooks or other APIs'
 TRACEBACK_REQUIRED_USE = "format_exception_only(ValueError([one str expression])) or format_exception_only(ValueError, ValueError([one str expression])); builtin ValueError only, immutable one-line list, Unicode scalar strings, no raise, traceback objects, notes, mutation or other APIs"
 DIS_REQUIRED_USE = 'opname[one signed i128 int expression]; CPython 3.12.16 immutable 267-name table including placeholders, negative indices and IndexError bounds; no bool, slices, whole table, mutation, bytecode processing or other API'
 KEYWORD_REQUIRED_USE = 'iskeyword(one positional str expression), issoftkeyword(one positional str expression); exact case-sensitive CPython 3.12.16 hard/soft keyword tables (35/4), Unicode without normalization; no lists, mutation or other API'
@@ -369,6 +370,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
+    "warnings": ModuleAdapter({}, {"simplefilter": 1, "warn": 1}),
     "traceback": ModuleAdapter({}, {"format_exception_only": 1}),
     "dis": ModuleAdapter({"opname": Value(Type.STR, "")}, {}),
     "keyword": ModuleAdapter({}, {"iskeyword": 1, "issoftkeyword": 1}),
@@ -445,6 +447,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": WARNINGS_REQUIRED_USE} if name == "warnings" else {}),
                 **({"required_use": TRACEBACK_REQUIRED_USE} if name == "traceback" else {}),
                 **({"required_use": DIS_REQUIRED_USE} if name == "dis" else {}),
                 **({"required_use": KEYWORD_REQUIRED_USE} if name == "keyword" else {}),
@@ -527,6 +530,9 @@ class Scope:
 
     def bind(self, name: ast.Name, kind: Kind) -> Variable:
         self.compiler.check_bindable(name, name.id)
+        if (self.signature is None and name.id in {"__warningregistry__", "__name__", "__builtins__"}
+                and any(mod == "warnings" for mod, _ in self.compiler.imports.values())):
+            self.compiler.error(name, "cannot replace special module warning state")
         if (self.signature is None and name.id in {"__annotations__", "__builtins__"}
                 and isinstance(kind, TomlTableType)):
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
@@ -603,6 +609,7 @@ class Compiler:
         self.needs_glob = False
         self.needs_ast = False
         self.needs_tokenize = False
+        self.needs_warnings = False
         self.needs_traceback = False
         self.needs_dis = False
         self.needs_keyword = False
@@ -652,7 +659,7 @@ class Compiler:
         # complex and isinstance could be ordinary variables in older versions;
         # a replacement module __builtins__ also makes builtin lookup ambiguous.
         return {n.id for stmt in body for n in ast.walk(stmt) if isinstance(n, ast.Name)
-                and n.id in {"complex", "bytes", "isinstance", "tuple", "ValueError", "__builtins__", "__annotations__"} and isinstance(n.ctx, ast.Store)}
+                and n.id in {"complex", "bytes", "isinstance", "tuple", "ValueError", "UserWarning", "__builtins__", "__annotations__"} and isinstance(n.ctx, ast.Store)}
 
     def shadowed_builtin(self, name: str, scope: Scope) -> bool:
         return (name in self.imports or name in scope.variables or name in scope.builtin_stores
@@ -773,7 +780,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "keyword", "dis", "traceback", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "keyword", "dis", "traceback", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2524,6 +2531,8 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding in {("warnings", "warn"), ("warnings", "simplefilter")}:
+            self.error(node, "warnings calls are supported only as stand-alone statements")
         if binding == ("traceback", "format_exception_only"):
             return self.traceback_format_exception_only(node, scope)
         if binding == ("tokenize", "generate_tokens"):
@@ -2977,6 +2986,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "warnings" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with warnings require an unshadowed __annotations__")
             if any(mod == "traceback" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with traceback require an unshadowed __annotations__")
             if any(mod == "dis" for mod, _ in self.imports.values()):
@@ -3255,6 +3266,30 @@ class Compiler:
             return [f"{variable.rust_name} = Some({out.text});"]
         if isinstance(node, ast.Expr):
             call = node.value
+            if isinstance(call, ast.Call) and self.module_member(call.func) in {
+                    ("warnings", "simplefilter"), ("warnings", "warn")}:
+                binding = self.module_member(call.func)
+                if call.keywords or any(isinstance(arg, ast.Starred) for arg in call.args):
+                    self.error(call, "warnings supports positional arguments only")
+                self.needs_warnings = True
+                if binding == ("warnings", "simplefilter"):
+                    if (len(call.args) != 1 or not isinstance(call.args[0], ast.Constant)
+                            or type(call.args[0].value) is not str
+                            or call.args[0].value not in {"default", "ignore", "always"}):
+                        self.error(call, "warnings.simplefilter requires literal default, ignore or always")
+                    return [f"py_warnings::simplefilter(py_warnings::Action::{call.args[0].value.capitalize()});"]
+                if len(call.args) not in (1, 2):
+                    self.error(call, "warnings.warn needs one str expression and optional builtin UserWarning")
+                if len(call.args) == 2:
+                    category = call.args[1]
+                    if (not isinstance(category, ast.Name) or category.id != "UserWarning"
+                            or self.shadowed_builtin("UserWarning", scope) or self.declared("UserWarning")
+                            or "UserWarning" in self.main_builtin_stores
+                            or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                            or "__builtins__" in scope.builtin_stores):
+                        self.error(category, "warnings requires the unshadowed builtin UserWarning category")
+                message = self.require(self.expr(call.args[0], scope), Type.STR, call.args[0])
+                return [f"py_warnings::warn(&({message}), {self.location(call)});"]
             if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
                     and call.func.attr in {"addHandler", "warning"}
                     and any(mod == "logging" for mod, _ in self.imports.values())):
@@ -3388,6 +3423,11 @@ class Compiler:
                         if alias.name == "StringIO":
                             self.error(alias, "unsupported io member 'StringIO'")
         self.main_builtin_stores = self.builtin_stores(main_nodes)
+        if any(mod == "warnings" for mod, _ in self.imports.values()):
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in {
+                        "__warningregistry__", "__name__", "__builtins__"}:
+                    self.error(node, "cannot replace special module warning state")
         funcs = [self.compile_function(fn) for fn in self.functions.values()]
         scope = Scope(self)
         main_body = self.block(main_nodes, scope)
@@ -3437,6 +3477,7 @@ class Compiler:
                                          (self.needs_tarfile, "py_tarfile", "tarfile.rs"),
                                          (self.needs_sqlite3, "py_sqlite3", "sqlite3.rs"),
                                          (self.needs_argparse, "py_argparse", "argparse.rs"),
+                                         (self.needs_warnings, "py_warnings", "warnings.rs"),
                                          (self.needs_logging, "py_logging", "logging.rs"),
                                          (self.needs_contextlib, "py_contextlib", "contextlib.rs"),
                                          (self.needs_ast, "py_ast", "ast.rs"),
