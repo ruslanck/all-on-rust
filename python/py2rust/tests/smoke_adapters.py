@@ -205,6 +205,7 @@ def main():
                 "zlib": ([], ["compress", "decompress"]),
                 "bz2": ([], ["decompress"]),
                 "lzma": ([], ["decompress"]),
+                "zipfile": ([], ["ZipFile"]),
                 "shutil": ([], ["copyfile"]),
                 "tempfile": ([], ["TemporaryDirectory"]),
                 "glob": ([], ["iglob"]),
@@ -309,6 +310,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "zipfile":
+                    expected["required_use"] = 'ZipFile(inline BytesIO(one positional bytes expression)).namelist()/read(one positional str expression); archive binding/alias permitted, read-only printable ASCII name list, ZIP32 stored/deflate, strict framing and CRC on read; input <=65536 bytes, <=256 unique names of 1..1024 bytes, each output <=4194304 bytes; no extra fields, comments, data descriptors, encryption, ZIP64, multidisk or paths on disk'
                 if name == "lzma":
                     expected["required_use"] = 'decompress(one positional bytes expression); one XZ stream with single LZMA2 filter, compressed/uncompressed chunks, NONE/CRC32/CRC64, strict framing/index; <=4096 blocks, <=65536 chunks, input <=4300000 bytes, output <=4194304 bytes; no SHA256, other filters, format variants, trailing bytes or other API'
                 if name == "bz2":
@@ -670,6 +673,64 @@ def main():
                 assert out.returncode == 0, desc(out)
                 assert (b"mod py_lzma {" in out.stdout) == used
         check("lzma: runtime included only on actual use", lzma_runtime_inclusion)
+        import io
+        import zipfile
+        zbuffer = io.BytesIO()
+        with zipfile.ZipFile(zbuffer, "w") as archive:
+            archive.writestr("a.txt", b"stored")
+            archive.writestr("folder/b's.txt", b"hello world" * 50,
+                             compress_type=zipfile.ZIP_DEFLATED)
+        zwire = zbuffer.getvalue()
+        check("zipfile: aliases, archive binding and ordered name list", positive, f"""
+            import io as I
+            import zipfile as Z
+            from io import BytesIO as B
+            from zipfile import ZipFile as F
+            from binascii import hexlify, unhexlify
+            def decode(wire: bytes, name: str) -> bytes:
+                return F(B(wire)).read(name)
+            wire = {zwire!r}
+            a = Z.ZipFile(I.BytesIO(unhexlify(hexlify(wire))))
+            b = a
+            names = b.namelist()
+            print(names, len(names), bool(names), names[-1], names == a.namelist())
+            print(decode(wire, "a.txt"))
+            for name in names:
+                print(name, len(b.read(name)))
+            for name in F(B(wire)).namelist():
+                print(name)
+            buf = B(b"ok")
+            print(buf.read(), b.read("a.txt"))
+            if False:
+                print(F(B(b"bad")).namelist())
+            """)
+        bad_zip = bytearray(zwire)
+        bad_zip[30 + len("a.txt")] ^= 1
+        check("zipfile: checked payload CRC failure", runtime_reject,
+              f"from io import BytesIO as B\nfrom zipfile import ZipFile as F\nprint(F(B({bytes(bad_zip)!r})).read('a.txt'))\n",
+              3, b"ZIP CRC32 mismatch", python_error=b"BadZipFile")
+        check("zipfile: missing key", runtime_reject,
+              f"from io import BytesIO as B\nfrom zipfile import ZipFile as F\nprint(F(B({zwire!r})).read('absent'))\n",
+              3, b"KeyError", python_error=b"KeyError")
+        for statement in (
+            "F()", "F('x')", "F(b'x')", "F(B())", "F(B(b'x'), 'w')",
+            "F(B(b'x'), mode='r')", "buf=B(b'x'); F(buf)", "F(B(b'x')).close()",
+            "F(B(b'x')).read()", "F(B(b'x')).read(1)", "F(B(b'x')).read('a', None)",
+            "F(B(b'x')).namelist(1)", "F(B(b'x')).extractall()", "from zipfile import ZipInfo",
+            "from zipfile import ZipFile as print", "f=F", "print(F(B(b'x')))",
+            "a=F(B(b'x')); print(a==a)", "a=F(B(b'x')); a.namelist()[0]='a'",
+        ):
+            check("zipfile: atomic reject " + statement, rejection,
+                  "import zipfile as Z\nfrom zipfile import ZipFile as F\nfrom io import BytesIO as B\n" + statement + "\n", line=4)
+        def zipfile_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import zipfile\nprint(7)", False),
+                                 ("from io import BytesIO as B\nfrom zipfile import ZipFile as F\nprint(F(B(b'x')).namelist())", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_zipfile {" in out.stdout) == used
+                assert (b"inflate_zip(" in out.stdout) == used
+        check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
         def shutil_positive():
             folder, path = case("""
                 import shutil as S

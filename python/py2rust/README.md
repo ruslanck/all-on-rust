@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [zipfile](https://docs.python.org/3.12/library/zipfile.html) | `ZipFile(BytesIO(bytes)).namelist()/read(str)` для простого ZIP32 в памяти, stored/deflate. |
 | [lzma](https://docs.python.org/3.12/library/lzma.html) | `decompress(bytes)` одного потока XZ с LZMA2, CRC32/CRC64; чистый Rust. |
 | [bz2](https://docs.python.org/3.12/library/bz2.html) | `decompress(bytes)` одного потока BZh1–9, обычные блоки, CRC; чистый Rust. |
 | [zlib](https://docs.python.org/3.12/library/zlib.html) | `compress(bytes)` и `decompress(bytes)`, RFC1950, один поток, Adler32; чистый Rust. Кодировщик хранит несжатые блоки. |
@@ -1014,6 +1015,33 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## zipfile.ZipFile: чтение ZIP32 из памяти
+
+Прямой конструктор `ZipFile(BytesIO(data))` требует ровно один позиционный
+вызов импортированного `io.BytesIO` с одним позиционным bytes-выражением.
+Архив можно сохранить в переменную и делать алиасы; поддержаны
+`namelist()` и `read(name)` с одним позиционным строковым выражением.
+Список имён можно печатать, индексировать (включая отрицательный индекс),
+проверять через len/bool, сравнивать с другим таким списком по ==/!= и
+перебирать в for; менять его нельзя. Результат read — неизменяемые bytes.
+Внешний изменяемый/общий объект BytesIO, режимы, context manager, close,
+другие методы, запись и распаковка на диск не входят в подмножество.
+
+Один ZIP32 без префикса, хвоста, пропусков или перекрытия локальных
+записей; один диск, до 65536 байт входа, до 256 записей с уникальными
+печатными ASCII-именами длиной 1..1024 байт (в том числе с UTF-8-флагом,
+если имя всё равно ASCII). Только методы stored/deflate, версия
+извлечения не выше 20; допускаются флаг UTF-8 и флаги опций deflate.
+ZIP64, дополнительные поля, комментарии, дескрипторы данных, шифрование,
+другие методы и не-ASCII имена отклоняются. Центральный каталог и
+локальные заголовки согласуются; namelist сохраняет порядок центрального
+каталога. read проверяет размер и CRC32 содержимого, не более 4194304
+байт на одну запись; deflate проверяет точный конец потока. namelist не
+распаковывает содержимое. Не поддерживается извлечение даже тогда,
+когда имя выглядит как путь. Проверки подмножества могут быть строже
+CPython 3.12.16. Ошибки отсутствующего имени и повреждения диагностируются
+без записи файлов, сети или Python runtime.
+
 ## lzma.decompress: один поток XZ в памяти
 
 Поддержано `lzma.decompress(data)` (один позиционный аргумент bytes), включая
@@ -1179,6 +1207,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/zipfile_conformance.py             # ZIP32 stored/deflate, каталог, CRC
 python3 tests/lzma_conformance.py                # XZ, LZMA2, CRC, границы
 python3 tests/bz2_conformance.py                 # bzip2, обычные блоки, CRC, границы
 python3 tests/zlib_conformance.py                # zlib roundtrip, Adler32, границы, debug и -O

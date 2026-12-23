@@ -74,6 +74,8 @@ class Type(Enum):
     BYTES = ("bytes", "py_bytes::Bytes")
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     IO_BUFFER = ("io.BytesIO", "py_io::Buffer")
+    ZIP_ARCHIVE = ("zipfile.ZipFile", "py_zipfile::Archive")
+    ZIP_NAMES = ("zipfile name list", "py_zipfile::Names")
     STRUCT_ONE = ("tuple[int]", "py_struct::One")
     STRUCT_TIME = ("time.struct_time", "py_time::StructTime")
     ZONE_OFFSET = ("UTC timedelta", "py_zoneinfo::Offset")
@@ -246,6 +248,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+ZIPFILE_REQUIRED_USE = 'ZipFile(inline BytesIO(one positional bytes expression)).namelist()/read(one positional str expression); archive binding/alias permitted, read-only printable ASCII name list, ZIP32 stored/deflate, strict framing and CRC on read; input <=65536 bytes, <=256 unique names of 1..1024 bytes, each output <=4194304 bytes; no extra fields, comments, data descriptors, encryption, ZIP64, multidisk or paths on disk'
 LZMA_REQUIRED_USE = 'decompress(one positional bytes expression); one XZ stream with single LZMA2 filter, compressed/uncompressed chunks, NONE/CRC32/CRC64, strict framing/index; <=4096 blocks, <=65536 chunks, input <=4300000 bytes, output <=4194304 bytes; no SHA256, other filters, format variants, trailing bytes or other API'
 BZ2_REQUIRED_USE = 'decompress(one positional bytes expression); single BZh1-9 bzip2 stream, up to 4096 ordinary blocks, strict block/combined CRC and zero padding, input <=4300000 bytes, output <=4194304 bytes; no randomized blocks, trailing bytes or other API'
 ZLIB_REQUIRED_USE = 'compress/decompress(one positional bytes expression); RFC1950 default 32 KiB window, deterministic stored blocks for compress, stored/fixed/dynamic DEFLATE for decompress, strict Adler32; raw <=4194304 bytes, wire <=4198400 bytes; no dictionary, trailing bytes or other API'
@@ -325,6 +328,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "gzip": ModuleAdapter({}, {"decompress": 1}),
     "bz2": ModuleAdapter({}, {"decompress": 1}),
     "lzma": ModuleAdapter({}, {"decompress": 1}),
+    "zipfile": ModuleAdapter({}, {"ZipFile": 1}),
     "zlib": ModuleAdapter({}, {"compress": 1, "decompress": 1}),
     "shutil": ModuleAdapter({}, {"copyfile": 2}),
     "tempfile": ModuleAdapter({}, {"TemporaryDirectory": 0}),
@@ -405,6 +409,7 @@ def capabilities() -> dict:
                 **({"required_use": IO_REQUIRED_USE} if name == "io" else {}),
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
+                **({"required_use": ZIPFILE_REQUIRED_USE} if name == "zipfile" else {}),
                 **({"required_use": LZMA_REQUIRED_USE} if name == "lzma" else {}),
                 **({"required_use": ZLIB_REQUIRED_USE} if name == "zlib" else {}),
                 **({"required_use": GZIP_REQUIRED_USE} if name == "gzip" else {}),
@@ -485,6 +490,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.ZIP_ARCHIVE, Type.ZIP_NAMES):
+            self.compiler.error(name, "cannot use a ZIP object as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.IO_BUFFER:
             self.compiler.error(name, "cannot use BytesIO as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.SYS_ARGV:
@@ -529,6 +536,7 @@ class Compiler:
         self.needs_bytes = False
         self.needs_array = False
         self.needs_io = False
+        self.needs_zipfile = False
         self.needs_os = False
         self.needs_shutil = False
         self.needs_tempfile = False
@@ -696,7 +704,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "stringprep", "struct", "sys", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "stringprep", "struct", "sys", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -984,12 +992,12 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
                 if isinstance(key, ast.Slice):
                     which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time", Type.HSV: "tuple"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
-                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.SYS_ARGV: Type.STR, Type.PATH_PARTS: Type.STR, Type.HSV: Type.FLOAT}.get(obj.kind, Type.INT)
+                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.SYS_ARGV: Type.STR, Type.ZIP_NAMES: Type.STR, Type.PATH_PARTS: Type.STR, Type.HSV: Type.FLOAT}.get(obj.kind, Type.INT)
                 return Value(kind, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.DECIMAL_TUPLE:
                 # The record is heterogeneous. Choosing the field at translation
@@ -1058,7 +1066,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind == Type.IO_BUFFER:
+        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.XML_ELEMENT:
             self.error(node, "XML Element truth tests are unsupported; test a .findtext() result")
@@ -1076,7 +1084,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, TomlTableType):
             return f"({s}).len() != 0"
@@ -1094,11 +1102,13 @@ class Compiler:
             self.error(node, "a whole TOML table cannot be formatted in this subset; print its fields")
         if value.kind == Type.CONFIG:
             self.error(node, "a ConfigParser cannot be formatted in this subset; use .get()")
+        if value.kind == Type.ZIP_ARCHIVE:
+            self.error(node, "a ZIP archive cannot be formatted; use namelist or read")
         if value.kind == Type.IO_BUFFER:
             self.error(node, "a whole BytesIO buffer cannot be formatted in this subset")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
-        if value.kind in (Type.BYTES, Type.TOKENS, Type.SYS_ARGV, Type.PATH_PARTS):
+        if value.kind in (Type.BYTES, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.PATH_PARTS):
             return f"({value.text}).text()"
         if value.kind == Type.CSV_ROW:
             self.error(node, "a whole CSV row cannot be formatted in this subset; print its fields instead")
@@ -1227,6 +1237,10 @@ class Compiler:
             self.error(node, "comparing TOML tables is unsupported")
         if left.kind == Type.CONFIG:
             self.error(node, "comparing ConfigParser objects is unsupported")
+        if left.kind == Type.ZIP_ARCHIVE:
+            self.error(node, "ZIP archive comparisons are unsupported")
+        if left.kind == Type.ZIP_NAMES and not isinstance(op, (ast.Eq, ast.NotEq)):
+            self.error(node, "ZIP name lists support only == and !=")
         if left.kind == Type.IO_BUFFER:
             self.error(node, "whole BytesIO buffer comparisons are unsupported")
         if left.kind == Type.BYTE_ARRAY:
@@ -1580,7 +1594,7 @@ class Compiler:
         if name == "len":
             if isinstance(arg.kind, TomlTableType):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -2362,6 +2376,16 @@ class Compiler:
                 return Value(Type.ENV_TEXT, f"py_os::getenv(&({key}), {self.location(node)})")
             default = self.require(self.expr(node.args[1], scope), Type.STR, node.args[1])
             return Value(Type.STR, f"py_os::getenv_default(&({key}), {default}, {self.location(node)})")
+        if binding == ("zipfile", "ZipFile"):
+            if len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Call):
+                self.error(node, "ZipFile requires a single inline io.BytesIO(bytes) source")
+            source = node.args[0]
+            if (self.module_member(source.func) != ("io", "BytesIO") or len(source.args) != 1
+                    or source.keywords or isinstance(source.args[0], ast.Starred)):
+                self.error(source, "ZipFile requires inline BytesIO(one positional bytes expression)")
+            data = self.require(self.expr(source.args[0], scope), Type.BYTES, source.args[0])
+            self.needs_zipfile = self.needs_bytes = True
+            return Value(Type.ZIP_ARCHIVE, f"py_zipfile::Archive::new({data}, {self.location(node)})")
         if binding == ("io", "BytesIO"):
             if len(node.args) > 1 or node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
                 self.error(node, "io.BytesIO requires zero or one positional bytes expression")
@@ -2417,6 +2441,18 @@ class Compiler:
                          f"py_rt::decimal_tuple(&({text}), {self.location(constructor)})")
         if binding is not None:
             return self.adapter_call(*binding, node, scope)
+        if (isinstance(node.func, ast.Attribute) and node.func.attr in {"read", "namelist"}
+                and any(mod == "zipfile" for mod, _ in self.imports.values())):
+            receiver = self.expr(node.func.value, scope)
+            if receiver.kind == Type.ZIP_ARCHIVE:
+                if node.func.attr == "namelist" and not node.args:
+                    return Value(Type.ZIP_NAMES, f"({receiver.text}).namelist()")
+                if node.func.attr == "read" and len(node.args) == 1:
+                    name = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+                    return Value(Type.BYTES, f"({receiver.text}).read({name}, {self.location(node)})")
+                self.error(node, "expected ZipFile.namelist() or read(one positional str)")
+            if node.func.attr == "namelist":
+                self.error(node, "this receiver is not a ZipFile archive")
         if (isinstance(node.func, ast.Attribute) and node.func.attr in {"read", "seek", "tell"}
                 and any(mod == "io" for mod, _ in self.imports.values())):
             receiver = self.expr(node.func.value, scope)
@@ -2690,6 +2726,12 @@ class Compiler:
               and call.id in scope.variables and scope.variables[call.id].kind == Type.SYS_ARGV)):
             iterator = f"({self.expr(call, scope).text}).cells()"
             kind = Type.STR
+        elif (any(mod == "zipfile" for mod, _ in self.imports.values()) and (
+              (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "namelist")
+              or (isinstance(call, ast.Name) and call.id in scope.variables and scope.variables[call.id].kind == Type.ZIP_NAMES))):
+            names = self.require(self.expr(call, scope), Type.ZIP_NAMES, call)
+            iterator = f"({names}).cells()"
+            kind = Type.STR
         elif (binding == ("shlex", "split") or (isinstance(call, ast.Name) and call.id in scope.variables
               and scope.variables[call.id].kind == Type.TOKENS)):
             iterator = f"({self.expr(call, scope).text}).cells()"
@@ -2907,7 +2949,8 @@ class Compiler:
                                          (self.needs_fnmatch, "py_fnmatch", "fnmatch.rs"),
                                          ("base64" in self.used_byte_codecs, "py_base64", "base64.rs"),
                                          ("binascii" in self.used_byte_codecs, "py_binascii", "binascii.rs"),
-                                         (bool({"gzip", "zlib"} & self.used_byte_codecs), "py_gzip", "gzip.rs"),
+                                         (self.needs_zipfile or bool({"gzip", "zlib"} & self.used_byte_codecs), "py_gzip", "gzip.rs"),
+                                         (self.needs_zipfile, "py_zipfile", "zipfile.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),
                                          ("lzma" in self.used_byte_codecs, "py_lzma", "lzma.rs"),
@@ -2919,6 +2962,9 @@ class Compiler:
                 # changing any generated source for programs that do not use zlib.
                 if module == "py_gzip" and "zlib" in self.used_byte_codecs:
                     body += "\npub(super) fn inflate_zlib(payload: &[u8]) -> Result<Vec<u8>> { inflate(payload) }"
+                if module == "py_gzip" and self.needs_zipfile:
+                    body += "\npub(super) fn inflate_zip(payload: &[u8]) -> Result<Vec<u8>> { inflate(payload) }"
+                    body += "\npub(super) fn crc32_zip(payload: &[u8]) -> u32 { crc32(payload) }"
                 bytes_runtime.extend([f"mod {module} {{", body, "}"])
         if self.needs_colorsys:
             native = Path(__file__).with_name("native")
