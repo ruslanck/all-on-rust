@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [unittest](https://docs.python.org/3.12/library/unittest.html) | Только отдельный `TestCase().assertEqual(a, b)` для однотипных i128, str и list[int]; нативное сравнение, ограниченный AssertionError, без test runner. |
 | [warnings](https://docs.python.org/3.12/library/warnings.html) | Отдельные вызовы `simplefilter('default'/'ignore'/'always')` и `warn(str[, UserWarning])`; ограниченная дедупликация по сообщению и строке, stderr без текста исходника. |
 | [traceback](https://docs.python.org/3.12/library/traceback.html) | `format_exception_only` для встроенного ValueError; нативный неизменяемый одноэлементный список строк, без стека. |
 | [dis](https://docs.python.org/3.12/library/dis.html) | Только `opname[int]`: неизменяемая таблица CPython 3.12.16, 267 названий, отрицательные индексы и ошибки границ; без дизассемблирования. |
@@ -1027,6 +1028,32 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## unittest: проверка равенства
+
+~~~python
+import unittest as U
+from unittest import TestCase as T
+
+x = 2 + 3
+U.TestCase().assertEqual(x, 5)
+T().assertEqual("ёж", "ёж")
+T().assertEqual([1, 2], [1, 2])
+print("ok")
+~~~
+
+Только отдельный вызов `TestCase().assertEqual(a, b)`: пустой конструктор,
+два позиционных выражения одного типа (int/i128, str или плоский list[int]).
+Аргументы вычисляются по одному разу слева направо, списки сохраняют семантику
+ссылок при вычислении второго аргумента. Сравнение точное; максимум 65536
+байт UTF-8 на каждую строку, 4096 элементов на каждый список. Успех ничего
+не выводит. При неравенстве программа завершается с кодом 1 и диагностикой
+AssertionError с координатой вызова. Для int сообщение совпадает с CPython;
+для str и list[int] выводится ограниченное описание первого отличия (индекс
+Unicode-символа или элемента и длины; для отличающихся элементов списка
+также их значения), не полное сравнение difflib. Нет исходного traceback,
+msg/именованных аргументов, произвольных типов, сохранения TestCase,
+наследования, других методов, запуска набора тестов или Python runtime.
+
 ## warnings: фильтры UserWarning
 ~~~python
 import warnings as W
@@ -1559,6 +1586,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/unittest_conformance.py            # сравнение int/str/list[int], границы и диагностика
 python3 tests/warnings_conformance.py             # UserWarning, три фильтра, реестр
 python3 tests/traceback_conformance.py            # простое исключение ValueError
 python3 tests/dis_conformance.py                  # все 267 названий и индексы

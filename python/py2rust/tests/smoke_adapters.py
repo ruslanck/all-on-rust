@@ -189,6 +189,7 @@ def main():
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
                 "ast": ([], ["parse", "dump", "walk"]),
+                "unittest": ([], ["TestCase"]),
                 "warnings": ([], ["simplefilter", "warn"]),
                 "traceback": ([], ["format_exception_only"]),
                 "dis": (["opname"], []),
@@ -322,6 +323,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "unittest":
+                    expected["required_use"] = 'standalone TestCase().assertEqual(a, b): zero-argument immediate constructor, exactly two positional expressions of the same type int (i128), str (<=65536 UTF-8 bytes each), or list[int] (<=4096 items each); evaluate once left-to-right, native equality, AssertionError on mismatch; integer message exact, bounded first-difference diagnostics for str/list without CPython diffs or traceback; no msg, stored cases, inheritance, runner, other APIs'
                 if name == "warnings":
                     expected["required_use"] = 'standalone simplefilter(one literal action default/ignore/always), warn(one str expression[, unshadowed builtin UserWarning]); fresh default, dedup by message and call line, reset on each filter call, <=65536 UTF-8 bytes per message and <=4096 registry entries; basename and line stderr without source text, no environment filters, other categories/actions, stacklevel, hooks or other APIs'
                 if name == "traceback":
@@ -767,6 +770,38 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("unittest: native assertion and evaluate once", positive, """
+            import unittest as U
+            from unittest import TestCase as T
+            def tap(x: int) -> int:
+                print(x)
+                return x
+            U.TestCase().assertEqual(tap(4), tap(4))
+            T().assertEqual("ёж", "ёж")
+            a=[1,2]
+            b=a
+            T().assertEqual(a,b)
+            U.TestCase().assertEqual(a,[1,2])
+            print("ok")
+        """)
+        unittest_imports = "import unittest as U\nfrom unittest import TestCase as T\n"
+        for statement in (
+            "T()", "T('runTest').assertEqual(1,1)", "T().assertEqual(1)", "T().assertEqual(1,1,'msg')",
+            "T().assertEqual(1,1,msg='msg')", "T().assertEqual(1,True)", "T().assertEqual(1,1.0)",
+            "T().assertEqual('1',1)", "T().assertEqual([1],(1,))", "T().assertTrue(True)",
+            "case=T()", "f=T().assertEqual", "print(T().assertEqual(1,1))",
+            "x=T().assertEqual(1,1)", "T().assertEqual(*[1,1])",
+        ):
+            check("unittest: atomic reject "+statement, rejection, unittest_imports+statement+"\n", line=3)
+        check("unittest: builtin shadow reject", rejection, "from unittest import TestCase as print\n", line=1)
+        def unittest_runtime_inclusion():
+            for source, used in (("print(7)",False),("import unittest\nprint(7)",False),
+                                 ("from unittest import TestCase as T\nT().assertEqual(1,1)",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_unittest {" in out.stdout)==used
+        check("unittest: runtime included only on actual use", unittest_runtime_inclusion)
         def warnings_differential():
             source = """import warnings as W
 from warnings import warn as Notify, simplefilter as Filter

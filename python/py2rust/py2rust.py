@@ -260,6 +260,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+UNITTEST_REQUIRED_USE = 'standalone TestCase().assertEqual(a, b): zero-argument immediate constructor, exactly two positional expressions of the same type int (i128), str (<=65536 UTF-8 bytes each), or list[int] (<=4096 items each); evaluate once left-to-right, native equality, AssertionError on mismatch; integer message exact, bounded first-difference diagnostics for str/list without CPython diffs or traceback; no msg, stored cases, inheritance, runner, other APIs'
 WARNINGS_REQUIRED_USE = 'standalone simplefilter(one literal action default/ignore/always), warn(one str expression[, unshadowed builtin UserWarning]); fresh default, dedup by message and call line, reset on each filter call, <=65536 UTF-8 bytes per message and <=4096 registry entries; basename and line stderr without source text, no environment filters, other categories/actions, stacklevel, hooks or other APIs'
 TRACEBACK_REQUIRED_USE = "format_exception_only(ValueError([one str expression])) or format_exception_only(ValueError, ValueError([one str expression])); builtin ValueError only, immutable one-line list, Unicode scalar strings, no raise, traceback objects, notes, mutation or other APIs"
 DIS_REQUIRED_USE = 'opname[one signed i128 int expression]; CPython 3.12.16 immutable 267-name table including placeholders, negative indices and IndexError bounds; no bool, slices, whole table, mutation, bytecode processing or other API'
@@ -370,6 +371,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
+    "unittest": ModuleAdapter({}, {"TestCase": 0}),
     "warnings": ModuleAdapter({}, {"simplefilter": 1, "warn": 1}),
     "traceback": ModuleAdapter({}, {"format_exception_only": 1}),
     "dis": ModuleAdapter({"opname": Value(Type.STR, "")}, {}),
@@ -447,6 +449,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": UNITTEST_REQUIRED_USE} if name == "unittest" else {}),
                 **({"required_use": WARNINGS_REQUIRED_USE} if name == "warnings" else {}),
                 **({"required_use": TRACEBACK_REQUIRED_USE} if name == "traceback" else {}),
                 **({"required_use": DIS_REQUIRED_USE} if name == "dis" else {}),
@@ -609,6 +612,7 @@ class Compiler:
         self.needs_glob = False
         self.needs_ast = False
         self.needs_tokenize = False
+        self.needs_unittest = False
         self.needs_warnings = False
         self.needs_traceback = False
         self.needs_dis = False
@@ -780,7 +784,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "keyword", "dis", "traceback", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2531,6 +2535,8 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("unittest", "TestCase"):
+            self.error(node, "unittest requires a standalone TestCase().assertEqual(a, b) call")
         if binding in {("warnings", "warn"), ("warnings", "simplefilter")}:
             self.error(node, "warnings calls are supported only as stand-alone statements")
         if binding == ("traceback", "format_exception_only"):
@@ -3266,6 +3272,22 @@ class Compiler:
             return [f"{variable.rust_name} = Some({out.text});"]
         if isinstance(node, ast.Expr):
             call = node.value
+            if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and call.func.attr == "assertEqual"
+                    and isinstance(constructor := call.func.value, ast.Call)
+                    and self.module_member(constructor.func) == ("unittest", "TestCase")):
+                if constructor.args or constructor.keywords:
+                    self.error(constructor, "unittest.TestCase requires zero arguments")
+                if len(call.args) != 2 or call.keywords or any(isinstance(arg, ast.Starred) for arg in call.args):
+                    self.error(call, "unittest.assertEqual requires exactly two positional values")
+                left, right = (self.expr(arg, scope) for arg in call.args)
+                methods = {Type.INT: "assert_int", Type.STR: "assert_str", Type.INT_LIST: "assert_list"}
+                if left.kind not in methods or right.kind != left.kind:
+                    self.error(call, "unittest.assertEqual requires same-type int, str or list[int] values")
+                self.needs_unittest = True
+                # Rust evaluates arguments left-to-right; the IntList handle
+                # remains an alias until both Python argument expressions finish.
+                return [f"py_unittest::{methods[left.kind]}({left.text}, {right.text}, {self.location(call)});"]
             if isinstance(call, ast.Call) and self.module_member(call.func) in {
                     ("warnings", "simplefilter"), ("warnings", "warn")}:
                 binding = self.module_member(call.func)
@@ -3477,6 +3499,7 @@ class Compiler:
                                          (self.needs_tarfile, "py_tarfile", "tarfile.rs"),
                                          (self.needs_sqlite3, "py_sqlite3", "sqlite3.rs"),
                                          (self.needs_argparse, "py_argparse", "argparse.rs"),
+                                         (self.needs_unittest, "py_unittest", "unittest.rs"),
                                          (self.needs_warnings, "py_warnings", "warnings.rs"),
                                          (self.needs_logging, "py_logging", "logging.rs"),
                                          (self.needs_contextlib, "py_contextlib", "contextlib.rs"),
