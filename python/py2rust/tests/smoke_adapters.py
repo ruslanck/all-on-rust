@@ -204,6 +204,7 @@ def main():
                 "gzip": ([], ["decompress"]),
                 "zlib": ([], ["compress", "decompress"]),
                 "bz2": ([], ["decompress"]),
+                "lzma": ([], ["decompress"]),
                 "shutil": ([], ["copyfile"]),
                 "tempfile": ([], ["TemporaryDirectory"]),
                 "glob": ([], ["iglob"]),
@@ -308,6 +309,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "lzma":
+                    expected["required_use"] = 'decompress(one positional bytes expression); one XZ stream with single LZMA2 filter, compressed/uncompressed chunks, NONE/CRC32/CRC64, strict framing/index; <=4096 blocks, <=65536 chunks, input <=4300000 bytes, output <=4194304 bytes; no SHA256, other filters, format variants, trailing bytes or other API'
                 if name == "bz2":
                     expected["required_use"] = "decompress(one positional bytes expression); single BZh1-9 bzip2 stream, up to 4096 ordinary blocks, strict block/combined CRC and zero padding, input <=4300000 bytes, output <=4194304 bytes; no randomized blocks, trailing bytes or other API"
                 if name == "zlib":
@@ -630,6 +633,43 @@ def main():
                 assert out.returncode == 0, desc(out)
                 assert (b"mod py_bz2 {" in out.stdout) == used
         check("bz2: runtime included only on actual use", bz2_runtime_inclusion)
+        import lzma
+        xwire = lzma.compress(b"hello world" * 50 + bytes(range(256)), preset=1)
+        empty_x = lzma.compress(b"")
+        check("lzma: aliases, bytes expressions and mixed codec chain", positive, f"""
+            import lzma as B
+            from lzma import decompress as D
+            from zlib import compress as C, decompress as Z
+            from binascii import hexlify, unhexlify
+            def decode(wire: bytes) -> bytes:
+                return D(wire)
+            payload = {xwire!r}
+            raw = decode(payload)
+            print(len(raw), raw[-1], D(unhexlify(hexlify(payload))) == raw)
+            print(hexlify(B.decompress({empty_x!r})))
+            print(Z(C(D(payload))) == raw)
+            if False:
+                print(D(b"bad"))
+            """)
+        bad_x = xwire[:8] + bytes([xwire[8] ^ 1]) + xwire[9:]
+        check("lzma: checked stream header CRC failure", runtime_reject,
+              f"from lzma import decompress as D\nprint(D({bad_x!r}))\n",
+              2, b"XZ CRC32 mismatch", python_error=b"LZMAError")
+        for statement in (
+            "D()", "D(b'a', b'b')", "D('text')", "D(1)", "D(data=b'a')", "D(b'a', format=0)", "D(b'a', memlimit=1)",
+            "D(*(b'a',))", "B.compress(b'a')", "B.open('x')",
+            "from lzma import LZMAFile", "from lzma import decompress as print", "f=D",
+        ):
+            check("lzma: atomic reject " + statement, rejection,
+                  "import lzma as B\nfrom lzma import decompress as D\n" + statement + "\n", line=3)
+        def lzma_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import lzma\nprint(7)", False),
+                                 ("from lzma import decompress as D\nprint(D(b'x'))", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_lzma {" in out.stdout) == used
+        check("lzma: runtime included only on actual use", lzma_runtime_inclusion)
         def shutil_positive():
             folder, path = case("""
                 import shutil as S

@@ -246,6 +246,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+LZMA_REQUIRED_USE = 'decompress(one positional bytes expression); one XZ stream with single LZMA2 filter, compressed/uncompressed chunks, NONE/CRC32/CRC64, strict framing/index; <=4096 blocks, <=65536 chunks, input <=4300000 bytes, output <=4194304 bytes; no SHA256, other filters, format variants, trailing bytes or other API'
 BZ2_REQUIRED_USE = 'decompress(one positional bytes expression); single BZh1-9 bzip2 stream, up to 4096 ordinary blocks, strict block/combined CRC and zero padding, input <=4300000 bytes, output <=4194304 bytes; no randomized blocks, trailing bytes or other API'
 ZLIB_REQUIRED_USE = 'compress/decompress(one positional bytes expression); RFC1950 default 32 KiB window, deterministic stored blocks for compress, stored/fixed/dynamic DEFLATE for decompress, strict Adler32; raw <=4194304 bytes, wire <=4198400 bytes; no dictionary, trailing bytes or other API'
 GZIP_REQUIRED_USE = 'decompress(one positional bytes expression); single RFC1952 gzip member, stored/fixed/dynamic DEFLATE, strict CRC32/ISIZE and header CRC when present, compressed <=1048576 bytes, output <=4194304 bytes; no trailing bytes or other API'
@@ -323,6 +324,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "os": ModuleAdapter({}, {"getcwd": 0, "getenv": 1}),
     "gzip": ModuleAdapter({}, {"decompress": 1}),
     "bz2": ModuleAdapter({}, {"decompress": 1}),
+    "lzma": ModuleAdapter({}, {"decompress": 1}),
     "zlib": ModuleAdapter({}, {"compress": 1, "decompress": 1}),
     "shutil": ModuleAdapter({}, {"copyfile": 2}),
     "tempfile": ModuleAdapter({}, {"TemporaryDirectory": 0}),
@@ -351,7 +353,7 @@ MODULES: dict[str, ModuleAdapter] = {
 # Only these bytes -> bytes operations share the chain lowering below.
 BYTE_CODEC_CALLS = frozenset({("base64", "b64encode"), ("base64", "b64decode"),
                               ("binascii", "hexlify"), ("binascii", "unhexlify"), ("gzip", "decompress"), ("zlib", "compress"),
-                              ("zlib", "decompress"), ("bz2", "decompress")})
+                              ("zlib", "decompress"), ("bz2", "decompress"), ("lzma", "decompress")})
 
 
 def capabilities() -> dict:
@@ -403,6 +405,7 @@ def capabilities() -> dict:
                 **({"required_use": IO_REQUIRED_USE} if name == "io" else {}),
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
+                **({"required_use": LZMA_REQUIRED_USE} if name == "lzma" else {}),
                 **({"required_use": ZLIB_REQUIRED_USE} if name == "zlib" else {}),
                 **({"required_use": GZIP_REQUIRED_USE} if name == "gzip" else {}),
                 **({"required_use": SHUTIL_REQUIRED_USE} if name == "shutil" else {}),
@@ -693,7 +696,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "stringprep", "struct", "sys", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "stringprep", "struct", "sys", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2907,6 +2910,7 @@ class Compiler:
                                          (bool({"gzip", "zlib"} & self.used_byte_codecs), "py_gzip", "gzip.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),
+                                         ("lzma" in self.used_byte_codecs, "py_lzma", "lzma.rs"),
                                          (self.needs_struct, "py_struct", "struct.rs")):
             if needed:
                 src = Path(__file__).with_name("native") / filename

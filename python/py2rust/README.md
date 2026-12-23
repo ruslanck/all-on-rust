@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [lzma](https://docs.python.org/3.12/library/lzma.html) | `decompress(bytes)` одного потока XZ с LZMA2, CRC32/CRC64; чистый Rust. |
 | [bz2](https://docs.python.org/3.12/library/bz2.html) | `decompress(bytes)` одного потока BZh1–9, обычные блоки, CRC; чистый Rust. |
 | [zlib](https://docs.python.org/3.12/library/zlib.html) | `compress(bytes)` и `decompress(bytes)`, RFC1950, один поток, Adler32; чистый Rust. Кодировщик хранит несжатые блоки. |
 | [gzip](https://docs.python.org/3.12/library/gzip.html#gzip.decompress) | Только `decompress(bytes)`: один gzip-участок, чистый Rust, строгая проверка и ограниченный выход. |
@@ -1013,6 +1014,28 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## lzma.decompress: один поток XZ в памяти
+
+Поддержано `lzma.decompress(data)` (один позиционный аргумент bytes), включая
+`import lzma as L` и `from lzma import decompress as D`. Результат — неизменяемые
+bytes. Реализация на Rust без Python, зависимостей, FFI или доступа к файлам.
+Ровно один поток XZ с единственным фильтром LZMA2; до 4096 блоков и 65536
+LZMA2-чанков. Вход не больше 4300000 байт, выход не больше 4194304 байт;
+размер заявленного словаря не используется для выделения памяти.
+
+Проверяются заголовки и их CRC32, канонические VLI, размеры блоков,
+нулевое дополнение, индекс, CRC32 индекса, флаги и обратный размер footer.
+Поддержаны сжатые (range decoder, литералы, совпадения/повторы, сбросы
+словаря/модели/свойств) и несжатые чанки LZMA2, свойства lc+lp <= 4.
+Проверяются CRC32/CRC64 блоков, если задан соответствующий Check; Check NONE
+не проверяет содержимое, но заголовки/индекс/footer по-прежнему проверяются.
+
+Не поддержаны Check SHA256, цепочки фильтров (Delta/BCJ), форматы RAW/ALONE,
+конкатенация потоков, даже нулевой хвост, дополнительные аргументы, другие
+API lzma (включая compress, LZMAFile, LZMADecompressor) и файловый ввод/вывод.
+Диагностики подмножества. Спецификация [XZ 1.2.1](https://tukaani.org/xz/xz-file-format.txt).
+Проверено на CPython 3.12.16 и Rust 1.96 на Linux; Windows не проверялась.
+
 ## bz2.decompress: один поток в памяти
 
 Поддержано `bz2.decompress(data)` (один позиционный аргумент bytes), включая
@@ -1156,6 +1179,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/lzma_conformance.py                # XZ, LZMA2, CRC, границы
 python3 tests/bz2_conformance.py                 # bzip2, обычные блоки, CRC, границы
 python3 tests/zlib_conformance.py                # zlib roundtrip, Adler32, границы, debug и -O
 python3 tests/gzip_conformance.py                # gzip в памяти: ограничения, CRC32, ISIZE, debug и -O
