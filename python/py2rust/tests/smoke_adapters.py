@@ -202,6 +202,7 @@ def main():
                 "os": ([], ["getcwd", "getenv"]),
                 "sys": (["argv"], []),
                 "gzip": ([], ["decompress"]),
+                "zlib": ([], ["compress", "decompress"]),
                 "shutil": ([], ["copyfile"]),
                 "tempfile": ([], ["TemporaryDirectory"]),
                 "glob": ([], ["iglob"]),
@@ -306,6 +307,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "zlib":
+                    expected["required_use"] = 'compress/decompress(one positional bytes expression); RFC1950 default 32 KiB window, deterministic stored blocks for compress, stored/fixed/dynamic DEFLATE for decompress, strict Adler32; raw <=4194304 bytes, wire <=4198400 bytes; no dictionary, trailing bytes or other API'
                 if name == "gzip":
                     expected["required_use"] = 'decompress(one positional bytes expression); single RFC1952 gzip member, stored/fixed/dynamic DEFLATE, strict CRC32/ISIZE and header CRC when present, compressed <=1048576 bytes, output <=4194304 bytes; no trailing bytes or other API'
                 if name == "shutil":
@@ -549,6 +552,44 @@ def main():
                 assert out.returncode == 0, desc(out)
                 assert (b"mod py_gzip {" in out.stdout) == used
         check("gzip: runtime included only on actual use", gzip_runtime_inclusion)
+        import zlib
+        zwire = zlib.compress(b"hello world" * 50 + bytes(range(256)))
+        check("zlib: aliases, roundtrip and mixed codec chain", positive, f"""
+            import zlib as Z
+            from zlib import compress as C, decompress as D
+            from binascii import hexlify, unhexlify
+            from gzip import decompress as G
+            def decode(wire: bytes) -> bytes:
+                return D(wire)
+            payload = {zwire!r}
+            raw = decode(payload)
+            print(len(raw), raw[-1], Z.decompress(C(raw)) == raw)
+            print(hexlify(D(C(b''))), D(unhexlify(hexlify(Z.compress(raw)))) == raw)
+            print(D(C(G({gz!r}))) == G({gz!r}))
+            if False:
+                print(D(b"bad"))
+            """)
+        bad_z = zwire[:-1] + bytes([zwire[-1] ^ 1])
+        check("zlib: checked Adler32 failure", runtime_reject,
+              f"from zlib import decompress as D\nprint(D({bad_z!r}))\n",
+              2, b"zlib Adler32 mismatch", python_error=b"zlib.error")
+        for statement in (
+            "D()", "D(b'a',15)", "D('text')", "D(data=b'a')",
+            "D(*(b'a',))", "C(1)", "C(b'a',1)", "C(data=b'a')",
+            "C(b'a',level=1)", "Z.compressobj()", "from zlib import crc32",
+            "from zlib import compress as print", "f=C",
+        ):
+            check("zlib: atomic reject " + statement, rejection,
+                  "import zlib as Z\nfrom zlib import compress as C, decompress as D\n" + statement + "\n", line=3)
+        def zlib_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import zlib\nprint(7)", False),
+                                 ("from zlib import compress as C\nprint(C(b'x'))", True)):
+                folder, path = case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode == 0, desc(out)
+                assert (b"mod py_zlib {" in out.stdout) == used
+                assert (b"inflate_zlib(" in out.stdout) == used
+        check("zlib: runtime included only on actual use", zlib_runtime_inclusion)
         def shutil_positive():
             folder, path = case("""
                 import shutil as S

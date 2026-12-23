@@ -107,6 +107,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
+| [zlib](https://docs.python.org/3.12/library/zlib.html) | `compress(bytes)` и `decompress(bytes)`, RFC1950, один поток, Adler32; чистый Rust. Кодировщик хранит несжатые блоки. |
 | [gzip](https://docs.python.org/3.12/library/gzip.html#gzip.decompress) | Только `decompress(bytes)`: один gzip-участок, чистый Rust, строгая проверка и ограниченный выход. |
 | [shutil](https://docs.python.org/3.12/library/shutil.html#shutil.copyfile) | Только `copyfile(src, dst)`: простые имена, приватный cwd, новый файл до 16 МиБ, Linux x86_64. |
 | [tempfile](https://docs.python.org/3.12/library/tempfile.html#tempfile.TemporaryDirectory) | Только `with TemporaryDirectory() as name` в явно заданном приватном TMPDIR Linux x86_64. |
@@ -1011,6 +1012,32 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## zlib.compress / zlib.decompress: один поток в памяти
+
+Поддержаны `zlib.compress(data)` и `zlib.decompress(data)` с **одним
+позиционным аргументом bytes**, также алиасы import и from-import. Результат —
+неизменяемые bytes. Нативный Rust без Python, зависимостей, FFI или доступа к
+файлам. Формат RFC 1950 (zlib) поверх RFC 1951 (DEFLATE), не gzip и не raw DEFLATE.
+
+Кодировщик формирует детерминированные корректные **несжатые DEFLATE-блоки**
+размером до 65535 байт, заголовок 32 КиБ (0x78, 0x01) и Adler32.
+`zlib.decompress` в CPython читает этот результат; побайтовое совпадение
+с результатом компрессора CPython и уменьшение размера не обещаются.
+Максимум 4194304 байт исходных данных; даже максимум кодируется в пределах
+лимита декодировщика. Пустая последовательность кодируется корректным потоком.
+
+Декодировщик принимает ровно один поток, проверяет CM=8, CINFO=7 (окно 32 КиБ,
+как при настройках по умолчанию), FCHECK, отсутствие FDICT и Adler32. Общий
+проверенный DEFLATE-декодировщик поддерживает stored/fixed/dynamic-блоки,
+проверяет деревья, длины и обратные ссылки, ограничивает распаковку до каждого
+расширения буфера. Вход не больше 4198400 байт, выход не больше 4194304 байт.
+Пустой вход, обрезанные/повреждённые данные и лишние байты, словари,
+заголовки с меньшим окном и другие параметры отклоняются. В отличие от
+CPython, хвост потока не игнорируется. Другие API zlib, значения уровня
+сжатия, wbits, bufsize, именованные аргументы и потоки файлов не поддержаны.
+Диагностики подмножества, не точное воспроизведение всех исключений CPython.
+Проверено на CPython 3.12.16 и Rust 1.96 на Linux; Windows не проверялась.
+
 ## gzip.decompress: один участок в памяти
 
 Поддержано `gzip.decompress(data)` (один позиционный аргумент типа bytes), включая
@@ -1108,6 +1135,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/zlib_conformance.py                # zlib roundtrip, Adler32, границы, debug и -O
 python3 tests/gzip_conformance.py                # gzip в памяти: ограничения, CRC32, ISIZE, debug и -O
 python3 tests/shutil_conformance.py              # синтетические файлы, без перезаписи
 python3 tests/tempfile_conformance.py            # только синтетический TMPDIR, жизненный цикл и границы
