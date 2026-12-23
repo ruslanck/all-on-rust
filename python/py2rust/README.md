@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [contextlib](https://docs.python.org/3.12/library/contextlib.html) | Одиночный `with nullcontext([value]) [as name]`, без `closing` и пользовательского контекстного протокола. |
 | [logging](https://docs.python.org/3.12/library/logging.html) | `getLogger(name)`, `StreamHandler()`, отдельные `addHandler(handler)` и `warning(str)`; stderr. |
 | [sqlite3](https://docs.python.org/3.12/library/sqlite3.html) | `connect(':memory:').execute('SELECT ?, ...', (int, ...)).fetchone()` для проекций INTEGER без таблиц. |
 | [tarfile](https://docs.python.org/3.12/library/tarfile.html) | `open(fileobj=BytesIO(bytes), mode='r:').getnames()` для простого несжатого USTAR в памяти. |
@@ -1019,6 +1020,34 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## contextlib: контекст без управления ресурсами
+
+~~~python
+from contextlib import nullcontext
+total = 0
+with nullcontext(42) as value:
+    total += value
+print(total, value)
+with nullcontext():
+    print("без ресурса")
+~~~
+
+Прямой одиночный оператор `with nullcontext([value]) [as name]` допускает
+ровно один позиционный аргумент или отсутствие аргумента, с импортом
+модуля либо функции и псевдонимом импорта. Аргумент вычисляется один раз,
+перед входом в тело; поддерживаются значения int (i128), float, complex,
+bool, str, bytes и существующий изменяемый list[int]. При наличии `as`
+имя остаётся доступным в текущей области видимости после выхода, а список
+сохраняет общую идентичность. Без `as` допустимы также None и ноль
+аргументов. Тело выполняется один раз, с обычными ветвлениями, вложенными
+контекстами, break/continue/return. Выход ничего не закрывает, не подавляет
+ошибки и не меняет значение: нативный Rust реализует тождественный вход
+и управление потоком. Границы исходных типов сохраняются.
+Не поддерживаются `closing`, произвольный контекстный протокол,
+сохранение/сравнение объекта контекста, несколько контекстов в одной
+строке with, распаковка, ключевые аргументы и привязка None к имени.
+Проверено на Linux x86_64 с CPython 3.12.16, Rust 1.96; Windows не проверена.
+
 ## logging: предупреждения с обработчиком stderr
 
 ~~~python
@@ -1339,6 +1368,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/contextlib_conformance.py           # nullcontext: типизированный вход, область видимости, CPython parity
 python3 tests/logging_conformance.py              # stderr, реестр, идентичность обработчиков, CPython parity
 python3 tests/argparse_conformance.py             # CLI, помощь и ошибки, CPython parity
 python3 tests/sqlite3_conformance.py              # ограниченные INTEGER-проекции, CPython parity

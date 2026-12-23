@@ -188,6 +188,7 @@ def main():
             ), desc(version)
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
+                "contextlib": ([], ["nullcontext"]),
                 "logging": ([], ["StreamHandler", "getLogger"]),
                 "array": ([], ["array"]),
                 "calendar": ([], ["isleap", "monthrange"]),
@@ -314,6 +315,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "contextlib":
+                    expected["required_use"] = 'with nullcontext([one positional value]) [as ordinary_name]: single item; int/float/complex/bool/str/bytes/list[int], None or zero arguments without as; evaluate once, same-name scope and aliases retained; no context object storage, closing, exception interception, multiple items or other API'
                 if name == "logging":
                     expected["required_use"] = 'getLogger(one positional ASCII literal name [A-Za-z0-9_-]{1,64}, not root), StreamHandler(); standalone addHandler(handler), warning(str); aliases and shared per-name registry, identity deduplication, default stderr/lastResort, <=256 loggers and <=256 attached handlers per logger, <=65536 UTF-8 bytes per message; fresh process, UTF-8 writable stderr, no hierarchy, format arguments, root/global configuration, files or other API'
                 if name == "argparse":
@@ -743,6 +746,83 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        def contextlib_cli():
+            folder, source = case("""
+                import contextlib as C
+                from contextlib import nullcontext as N
+                import heapq
+                def count(x: int) -> int:
+                    print("enter", x)
+                    return x
+                def f(i: int) -> int:
+                    with N(count(i)) as v:
+                        return v + 1
+                values = [1, 3]
+                with C.nullcontext(values) as alias:
+                    heapq.heappush(alias, 2)
+                    print(alias, values)
+                print(alias, values)
+                with N("Привет") as text:
+                    print(text)
+                    with N(17) as inner:
+                        print(inner)
+                print(text, inner)
+                with N(b"abc") as data:
+                    print(data)
+                with N(2.5) as real:
+                    print(real)
+                with N(3j) as z:
+                    print(z)
+                with N(True) as flag:
+                    print(flag)
+                with N(count(10)):
+                    print("no target")
+                with N(None):
+                    pass
+                with N():
+                    print(f(42))
+                for i in range(5):
+                    with N(i) as local:
+                        if i == 1:
+                            continue
+                        if i == 3:
+                            break
+                        print(local)
+                print(local)
+                """)
+            expected = run([sys.executable, "-I", "-X", "utf8", source], folder)
+            assert expected.returncode == 0, desc(expected)
+            rust, binary = folder/"test.rs", folder/("test.exe" if os.name=="nt" else "test")
+            translated = run([sys.executable, converter, source, "-o", rust], folder)
+            assert translated.returncode == 0, desc(translated)
+            built = run([rustc, "--edition=2021", "-O", rust, "-o", binary], folder)
+            assert built.returncode == 0, desc(built)
+            actual = run([binary], folder, native_env)
+            elapsed["native"] += 1
+            assert (actual.returncode,actual.stdout,actual.stderr)==(expected.returncode,expected.stdout,expected.stderr), (desc(expected),desc(actual))
+        if sys.version_info[:2] == (3,12):
+            check("contextlib: nullcontext preserves value, aliases, scope and control", contextlib_cli)
+        for statement in (
+            "x=N(1)", "N()", "print(N(1))", "x=N(1).__enter__()",
+            "with N(1,2): pass", "with N(enter_result=1): pass",
+            "with N(*[1]): pass", "with N(**{}): pass", "with N(1) as (x,y): pass",
+            "with N(1) as __builtins__: pass", "with N(1) as __annotations__: pass",
+            "with N(1) as print: pass", "with N() as x: pass", "with N(None) as x: pass",
+            "with N(1), N(2): pass", "with N(1) as x, N(2) as y: pass",
+            "with N({'x':1}): pass", "with C.closing(1): pass", "from contextlib import closing",
+            "from contextlib import nullcontext as print", "from contextlib import nullcontext as __annotations__",
+            "with N(1) as N: pass", "x = 1; x = 's'",
+        ):
+            check("contextlib: atomic reject "+statement, rejection,
+                  "import contextlib as C\nfrom contextlib import nullcontext as N\n"+statement+"\n", line=3)
+        def contextlib_runtime_inclusion():
+            for source, used in (("print(7)",False),("import contextlib\nprint(7)",False),
+                                 ("from contextlib import nullcontext as N\nwith N(): pass",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_contextlib {" in out.stdout)==used
+        check("contextlib: runtime included only on actual use", contextlib_runtime_inclusion)
         def logging_cli():
             folder, source = case("""
                 import logging as L

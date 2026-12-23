@@ -256,6 +256,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+CONTEXTLIB_REQUIRED_USE = 'with nullcontext([one positional value]) [as ordinary_name]: single item; int/float/complex/bool/str/bytes/list[int], None or zero arguments without as; evaluate once, same-name scope and aliases retained; no context object storage, closing, exception interception, multiple items or other API'
 LOGGING_REQUIRED_USE = 'getLogger(one positional ASCII literal name [A-Za-z0-9_-]{1,64}, not root), StreamHandler(); standalone addHandler(handler), warning(str); aliases and shared per-name registry, identity deduplication, default stderr/lastResort, <=256 loggers and <=256 attached handlers per logger, <=65536 UTF-8 bytes per message; fresh process, UTF-8 writable stderr, no hierarchy, format arguments, root/global configuration, files or other API'
 ARGPARSE_REQUIRED_USE = 'ArgumentParser() or ArgumentParser(prog=literal ASCII 1..24); standalone add_argument(literal public ASCII identifier 1..24) exactly once per parser, parse_args() on explicit startup argv, string field/Namespace repr/equality; default help and English usage, exit 0/2, POSIX basename, UTF-8 C locale 80 columns; no other options or APIs'
 SQLITE3_REQUIRED_USE = "connect(literal ':memory:').execute(literal 'SELECT ?, ...', inline tuple/list of int or bool expressions).fetchone(); connection binding/alias permitted, 1..16 anonymous positional projections, SQL <=1024 UTF-8 bytes with ASCII case-insensitive SELECT, whitespace space/tab/CR/LF and optional terminal semicolon, INTEGER signed 64-bit, immutable integer tuple; no cursors retained, tables, general SQL, filesystem, native SQLite library or other API"
@@ -283,6 +284,7 @@ EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
 
 MODULES: dict[str, ModuleAdapter] = {
+    "contextlib": ModuleAdapter({}, {"nullcontext": 1}),
     "logging": ModuleAdapter({}, {"getLogger": 1, "StreamHandler": 0}),
     "argparse": ModuleAdapter({}, {"ArgumentParser": 0}),
     "array": ModuleAdapter({}, {"array": 1}),
@@ -426,6 +428,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": CONTEXTLIB_REQUIRED_USE} if name == "contextlib" else {}),
                 **({"required_use": LOGGING_REQUIRED_USE} if name == "logging" else {}),
                 **({"required_use": ARGPARSE_REQUIRED_USE} if name == "argparse" else {}),
                 **({"required_use": SQLITE3_REQUIRED_USE} if name == "sqlite3" else {}),
@@ -571,6 +574,7 @@ class Compiler:
         self.needs_shutil = False
         self.needs_tempfile = False
         self.needs_glob = False
+        self.needs_contextlib = False
         self.needs_logging = False
         self.needs_argparse = False
         self.needs_sys = False
@@ -736,7 +740,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "contextlib", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2543,6 +2547,8 @@ class Compiler:
             return self.struct_call(binding[1], node, scope)
         if binding in BYTE_CODEC_CALLS:
             return self.byte_codec_call(node, scope)
+        if binding == ("contextlib", "nullcontext"):
+            self.error(node, "contextlib.nullcontext is supported only in a direct single-item with statement")
         if binding == ("tempfile", "TemporaryDirectory"):
             self.error(node, "tempfile.TemporaryDirectory is supported only in a direct with/as statement")
         if binding == ("glob", "iglob"):
@@ -2750,6 +2756,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "contextlib" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with contextlib require an unshadowed __annotations__")
             if any(mod == "logging" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with logging require an unshadowed __annotations__")
             if any(mod == "struct" for mod, _ in self.imports.values()):
@@ -2929,6 +2937,33 @@ class Compiler:
 
     def stmt(self, node: ast.stmt, scope: Scope) -> list[str]:
         if isinstance(node, ast.With):
+            if any(isinstance(i.context_expr, ast.Call)
+                   and self.module_member(i.context_expr.func) == ("contextlib", "nullcontext")
+                   for i in node.items):
+                if len(node.items) != 1:
+                    self.error(node, "contextlib.nullcontext requires a single with item")
+                item = node.items[0]
+                call = item.context_expr
+                if len(call.args) > 1 or call.keywords or any(isinstance(arg, ast.Starred) for arg in call.args):
+                    self.error(call, "contextlib.nullcontext accepts zero or one positional value")
+                if item.optional_vars is not None and (not isinstance(item.optional_vars, ast.Name)
+                        or item.optional_vars.id.startswith("__") and item.optional_vars.id.endswith("__")):
+                    self.error(item.optional_vars, "contextlib.nullcontext requires an ordinary name after as")
+                value = self.expr(call.args[0], scope) if call.args else Value(Type.NONE, "()")
+                if value.kind not in (Type.INT, Type.FLOAT, Type.COMPLEX, Type.BOOL,
+                                      Type.STR, Type.BYTES, Type.INT_LIST, Type.NONE):
+                    self.error(call, "unsupported nullcontext value type")
+                expression = f"py_contextlib::enter({value.text})"
+                if item.optional_vars is not None:
+                    if value.kind == Type.NONE:
+                        self.error(item.optional_vars, "nullcontext None cannot be bound in this subset")
+                    variable = scope.bind(item.optional_vars, value.kind)
+                    entry = f"{variable.rust_name} = Some({expression});"
+                else:
+                    entry = f"let _ = {expression};"
+                self.needs_contextlib = True
+                body = self.block(node.body, scope)
+                return ["{", *self.indent([entry, *body]), "}"]
             if len(node.items) != 1:
                 self.error(node, "tempfile requires a single with/as context")
             item = node.items[0]
@@ -3136,6 +3171,7 @@ class Compiler:
                                          (self.needs_sqlite3, "py_sqlite3", "sqlite3.rs"),
                                          (self.needs_argparse, "py_argparse", "argparse.rs"),
                                          (self.needs_logging, "py_logging", "logging.rs"),
+                                         (self.needs_contextlib, "py_contextlib", "contextlib.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),
                                          ("lzma" in self.used_byte_codecs, "py_lzma", "lzma.rs"),
