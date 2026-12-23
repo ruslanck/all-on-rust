@@ -188,6 +188,7 @@ def main():
             ), desc(version)
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
+                "ast": ([], ["parse", "dump", "walk"]),
                 "inspect": ([], ["signature"]),
                 "contextlib": ([], ["nullcontext"]),
                 "logging": ([], ["StreamHandler", "getLogger"]),
@@ -316,6 +317,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "ast":
+                    expected["required_use"] = "parse(one positional ASCII str literal <=4096 bytes, mode='eval'); immutable expression AST, Name/unsigned int 0..i128::MAX, unary +/- and binary +,-,*,/,//,%,**, <=256 nodes (including operators/context), <=32 depth (root=1); dump(node[, include_attributes=literal bool]) and direct for node in walk(tree), native fields/byte coordinates and BFS; no evaluation, runtime parsing, direct field access, mutation or other API"
                 if name == "inspect":
                     expected["required_use"] = 'str(inspect.signature(f)): direct name of a static typed top-level function; 0..64 required positional/positional-only parameters, ASCII identifier names 1..64 bytes and non-keywords, int/float/complex/bool/str/bytes annotations and None return, unshadowed annotation builtins; no defaults, decorators, varargs, keyword-only args, stored Signature, runtime reflection or other API'
                 if name == "contextlib":
@@ -749,6 +752,42 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("ast: native node metadata, BFS, aliases and coordinates", positive, """
+            import ast as A
+            from ast import parse as P, dump as D, walk as W
+            tree=P("x + 1",mode='eval')
+            same=tree
+            print(A.dump(tree))
+            print(D(same,include_attributes=True))
+            for n in W(tree):
+                print(D(n,include_attributes=True))
+            print(D(n), bool(n))
+            q=P("1/0",mode='eval')
+            print(D(q))
+            for n in A.walk(P("-(x // 2)**3 + (4 % 5)", mode='eval')):
+                print(D(n))
+                if D(n) == "Mult()":
+                    break
+            """)
+        for statement in (
+            "P('x')", "P('x', 'eval')", "P('x',mode='exec')", "P('x', mode='eval', filename='a')",
+            "x='x'; P(x,mode='eval')", "P('x(',mode='eval')", "P('x()',mode='eval')",
+            "P('x.attr',mode='eval')", "P('True',mode='eval')", "P('1.5',mode='eval')",
+            "P('я',mode='eval')", "P('x & y',mode='eval')", "P('x if y else z',mode='eval')",
+            "P('x',mode='eval').body", "D(t,False)", "D(t,include_attributes=1)",
+            "D(t,annotate_fields=False)", "D(t,indent=2)", "W(t)", "print(t)", "print(t==t)",
+            "t.body=1", "from ast import literal_eval", "from ast import parse as print",
+        ):
+            check("ast: atomic reject "+statement, rejection,
+                  "from ast import parse as P, dump as D, walk as W\nt=P('x + 1',mode='eval')\n"+statement+"\n", line=3)
+        def ast_runtime_inclusion():
+            for source, used in (("print(7)",False),("import ast\nprint(7)",False),
+                                 ("from ast import parse as P, dump as D\nprint(D(P('x',mode='eval')))",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_ast {" in out.stdout)==used
+        check("ast: runtime included only on actual use",ast_runtime_inclusion)
         if sys.version_info[:2] == (3,12):
             check("inspect: typed signatures with positional-only separators and aliases", positive, """
                 import inspect as I

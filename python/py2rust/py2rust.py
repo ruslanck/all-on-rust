@@ -80,6 +80,7 @@ class Type(Enum):
     TAR_NAMES = ("tarfile name list", "py_tarfile::Names")
     LOGGING_LOGGER = ("logging.Logger", "py_logging::Logger")
     LOGGING_HANDLER = ("logging.StreamHandler", "py_logging::Handler")
+    AST_NODE = ("ast.AST", "py_ast::Node")
     ARGPARSE_PARSER = ("argparse.ArgumentParser", "py_argparse::Parser")
     ARGPARSE_NAMESPACE = ("argparse.Namespace", "py_argparse::Namespace")
     SQL_CONNECTION = ("sqlite3.Connection", "py_sqlite3::Connection")
@@ -256,6 +257,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+AST_REQUIRED_USE = "parse(one positional ASCII str literal <=4096 bytes, mode='eval'); immutable expression AST, Name/unsigned int 0..i128::MAX, unary +/- and binary +,-,*,/,//,%,**, <=256 nodes (including operators/context), <=32 depth (root=1); dump(node[, include_attributes=literal bool]) and direct for node in walk(tree), native fields/byte coordinates and BFS; no evaluation, runtime parsing, direct field access, mutation or other API"
 INSPECT_REQUIRED_USE = 'str(inspect.signature(f)): direct name of a static typed top-level function; 0..64 required positional/positional-only parameters, ASCII identifier names 1..64 bytes and non-keywords, int/float/complex/bool/str/bytes annotations and None return, unshadowed annotation builtins; no defaults, decorators, varargs, keyword-only args, stored Signature, runtime reflection or other API'
 CONTEXTLIB_REQUIRED_USE = 'with nullcontext([one positional value]) [as ordinary_name]: single item; int/float/complex/bool/str/bytes/list[int], None or zero arguments without as; evaluate once, same-name scope and aliases retained; no context object storage, closing, exception interception, multiple items or other API'
 LOGGING_REQUIRED_USE = 'getLogger(one positional ASCII literal name [A-Za-z0-9_-]{1,64}, not root), StreamHandler(); standalone addHandler(handler), warning(str); aliases and shared per-name registry, identity deduplication, default stderr/lastResort, <=256 loggers and <=256 attached handlers per logger, <=65536 UTF-8 bytes per message; fresh process, UTF-8 writable stderr, no hierarchy, format arguments, root/global configuration, files or other API'
@@ -285,6 +287,7 @@ EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
 
 MODULES: dict[str, ModuleAdapter] = {
+    "ast": ModuleAdapter({}, {"parse": 1, "dump": 1, "walk": 1}),
     "inspect": ModuleAdapter({}, {"signature": 1}),
     "contextlib": ModuleAdapter({}, {"nullcontext": 1}),
     "logging": ModuleAdapter({}, {"getLogger": 1, "StreamHandler": 0}),
@@ -430,6 +433,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": AST_REQUIRED_USE} if name == "ast" else {}),
                 **({"required_use": INSPECT_REQUIRED_USE} if name == "inspect" else {}),
                 **({"required_use": CONTEXTLIB_REQUIRED_USE} if name == "contextlib" else {}),
                 **({"required_use": LOGGING_REQUIRED_USE} if name == "logging" else {}),
@@ -577,6 +581,7 @@ class Compiler:
         self.needs_shutil = False
         self.needs_tempfile = False
         self.needs_glob = False
+        self.needs_ast = False
         self.needs_inspect = False
         self.needs_contextlib = False
         self.needs_logging = False
@@ -744,7 +749,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1110,7 +1115,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE, Type.LOGGING_LOGGER, Type.LOGGING_HANDLER):
+        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE, Type.LOGGING_LOGGER, Type.LOGGING_HANDLER, Type.AST_NODE):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.XML_ELEMENT:
             self.error(node, "XML Element truth tests are unsupported; test a .findtext() result")
@@ -1138,6 +1143,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.AST_NODE:
+            self.error(node, "AST nodes cannot be formatted directly; use ast.dump()")
         if value.kind == Type.XML_ELEMENT:
             self.error(node, "an XML Element cannot be formatted; use .findtext()")
         if value.kind in (Type.XML_TEXT, Type.ENV_TEXT):
@@ -1265,6 +1272,8 @@ class Compiler:
                 self.error(node, "these @dataclass records support equality but not ordering")
             # No short-cut based on class alone: both expressions must run.
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
+        if Type.AST_NODE in (left.kind, right.kind):
+            self.error(node, "AST node comparisons are unsupported")
         if Type.XML_ELEMENT in (left.kind, right.kind):
             self.error(node, "comparing XML Elements is unsupported")
         if Type.XML_TEXT in (left.kind, right.kind):
@@ -2309,6 +2318,81 @@ class Compiler:
         self.needs_zoneinfo = True
         return Value(Type.ZONE_OFFSET, f"py_zoneinfo::utcoffset({parts}, {self.location(dt)})")
 
+    def ast_parse(self, node: ast.Call) -> Value:
+        if (len(node.args) != 1 or len(node.keywords) != 1
+                or node.keywords[0].arg != "mode"
+                or not isinstance(node.keywords[0].value, ast.Constant)
+                or type(node.keywords[0].value.value) is not str
+                or node.keywords[0].value.value != "eval"):
+            self.error(node, "ast.parse requires one positional literal source and explicit mode='eval'")
+        source = node.args[0]
+        if (not isinstance(source, ast.Constant) or type(source.value) is not str
+                or not source.value.isascii() or len(source.value) > 4096):
+            self.error(node, "ast.parse source must be a literal ASCII str of at most 4096 bytes")
+        try:
+            # Only parse metadata. Never compile to Python bytecode or execute.
+            tree = ast.parse(source.value, mode="eval", feature_version=(3, 12))
+        except (SyntaxError, ValueError, RecursionError):
+            self.error(node, "invalid ast.parse expression syntax")
+        count = 0
+
+        def lower(part: ast.AST, depth: int) -> str:
+            nonlocal count
+            count += 1
+            if depth > 32 or count > 256:
+                self.error(node, "ast.parse exceeds 32 levels or 256 AST nodes")
+            cls = type(part)
+            # Field order follows CPython's _fields. Only immutable metadata
+            # from an explicitly allowed node schema is lowered.
+            children: list[tuple[str, str]] = []
+            if cls is ast.Expression:
+                children = [("body", lower(part.body, depth + 1))]
+            elif cls is ast.Name:
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part.id):
+                    self.error(node, "ast.parse supports only ASCII identifiers")
+                children = [("id", "py_ast::Field::Identifier(" + rust_string(part.id) + ")"),
+                            ("ctx", lower(part.ctx, depth + 1))]
+            elif cls is ast.Constant:
+                if type(part.value) is not int or not 0 <= part.value <= INT_MAX or part.kind is not None:
+                    self.error(node, "ast.parse supports only unsigned integer constants through i128::MAX")
+                children = [("value", f"py_ast::Field::Integer({part.value}_i128)")]
+            elif cls is ast.UnaryOp:
+                children = [("op", lower(part.op, depth + 1)),
+                            ("operand", lower(part.operand, depth + 1))]
+            elif cls is ast.BinOp:
+                children = [("left", lower(part.left, depth + 1)),
+                            ("op", lower(part.op, depth + 1)),
+                            ("right", lower(part.right, depth + 1))]
+            elif cls not in (ast.Load, ast.UAdd, ast.USub, ast.Add, ast.Sub, ast.Mult,
+                             ast.Div, ast.FloorDiv, ast.Mod, ast.Pow):
+                self.error(node, "ast.parse unsupported expression node: " + cls.__name__)
+            span = "None"
+            if cls in (ast.Name, ast.Constant, ast.UnaryOp, ast.BinOp):
+                span = f"Some(py_ast::Span({part.lineno}, {part.col_offset}, {part.end_lineno}, {part.end_col_offset}))"
+            fields = ", ".join(f"({rust_string(name)}, {value})" for name, value in children)
+            return "py_ast::Field::Node(py_ast::Node::new(" + rust_string(cls.__name__) + f", vec![{fields}], {span}))"
+        # The root is constructed as an actual native node, not a preformatted
+        # dump. Strip the outer, generated Field::Node wrapper for the root.
+        lowered = lower(tree, 1)
+        prefix = "py_ast::Field::Node("
+        assert lowered.startswith(prefix) and lowered.endswith(")")
+        self.needs_ast = True
+        return Value(Type.AST_NODE, lowered[len(prefix):-1])
+
+    def ast_dump(self, node: ast.Call, scope: Scope) -> Value:
+        if len(node.args) != 1 or len(node.keywords) > 1:
+            self.error(node, "ast.dump expects one positional AST and optional include_attributes=literal bool")
+        attributes = "false"
+        if node.keywords:
+            arg = node.keywords[0]
+            if (arg.arg != "include_attributes" or not isinstance(arg.value, ast.Constant)
+                    or type(arg.value.value) is not bool):
+                self.error(node, "ast.dump supports only include_attributes=literal bool")
+            attributes = "true" if arg.value.value else "false"
+        source = self.require(self.expr(node.args[0], scope), Type.AST_NODE, node.args[0])
+        self.needs_ast = True
+        return Value(Type.STR, f"({source}).dump({attributes})")
+
     def inspect_signature(self, node: ast.Call, signature: ast.Call, scope: Scope) -> Value:
         if (node.keywords or self.shadowed_builtin("str", scope)
                 or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
@@ -2352,6 +2436,12 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("ast", "parse"):
+            return self.ast_parse(node)
+        if binding == ("ast", "dump"):
+            return self.ast_dump(node, scope)
+        if binding == ("ast", "walk"):
+            self.error(node, "ast.walk is supported only in a direct for loop")
         if binding == ("inspect", "signature"):
             self.error(node, "inspect.signature requires immediate str(inspect.signature(f))")
         if binding == ("graphlib", "TopologicalSorter"):
@@ -2793,6 +2883,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "ast" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with ast require an unshadowed __annotations__")
             if any(mod == "inspect" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with inspect require an unshadowed __annotations__")
             if any(mod == "contextlib" for mod, _ in self.imports.values()):
@@ -2907,7 +2999,14 @@ class Compiler:
         call = node.iter
         binding = self.module_member(call.func) if isinstance(call, ast.Call) else None
         kind = Type.INT
-        if binding == ("glob", "iglob"):
+        if binding == ("ast", "walk"):
+            if len(call.args) != 1 or call.keywords:
+                self.error(call, "ast.walk requires one positional AST node")
+            tree = self.require(self.expr(call.args[0], scope), Type.AST_NODE, call.args[0])
+            self.needs_ast = True
+            iterator = f"({tree}).walk()"
+            kind = Type.AST_NODE
+        elif binding == ("glob", "iglob"):
             if (len(call.args) != 1 or call.keywords or not isinstance(call.args[0], ast.Constant)
                     or type(call.args[0].value) is not str or call.args[0].value != "*"):
                 self.error(call, "glob.iglob requires exactly one positional literal '*'")
@@ -3211,6 +3310,7 @@ class Compiler:
                                          (self.needs_argparse, "py_argparse", "argparse.rs"),
                                          (self.needs_logging, "py_logging", "logging.rs"),
                                          (self.needs_contextlib, "py_contextlib", "contextlib.rs"),
+                                         (self.needs_ast, "py_ast", "ast.rs"),
                                          (self.needs_inspect, "py_inspect", "inspect.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),

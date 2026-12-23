@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [ast](https://docs.python.org/3.12/library/ast.html) | `parse(ASCII-литерал, mode='eval')`, неизменяемые узлы выражения, `dump` с координатами, `walk` в for; без вычисления выражения. |
 | [inspect](https://docs.python.org/3.12/library/inspect.html) | `str(inspect.signature(f))` для статически объявленной типизированной функции; строковое представление параметров, без динамической рефлексии. |
 | [contextlib](https://docs.python.org/3.12/library/contextlib.html) | Одиночный `with nullcontext([value]) [as name]`, без `closing` и пользовательского контекстного протокола. |
 | [logging](https://docs.python.org/3.12/library/logging.html) | `getLogger(name)`, `StreamHandler()`, отдельные `addHandler(handler)` и `warning(str)`; stderr. |
@@ -1021,6 +1022,40 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## ast: неизменяемое дерево выражения
+
+~~~python
+import ast
+from ast import dump, walk
+tree = ast.parse("x + 1", mode="eval")
+print(dump(tree))
+for node in walk(tree):
+    print(dump(node, include_attributes=True))
+~~~
+
+Поддерживается один позиционный ASCII-литерал длиной до 4096 байт и
+обязательное именованное `mode="eval"`. Только имена, неотрицательные целые
+0…2¹²⁷−1, унарные +/− и бинарные +, −, *, /, //, %, **; разрешены скобки и
+обычные пробелы, комментарии и переводы строк по синтаксису CPython. До 256
+узлов (включая Expression, оператор и контекст каждого употребления),
+до 32 уровней дерева (корень — уровень 1). Разбор литерала выполняет
+стандартный AST-парсер при трансляции, а не при запуске бинарника. Он не
+вычисляет выражение: например, `ast.parse("1/0", mode="eval")` допустим.
+Сгенерированный Rust строит реальные неизменяемые узлы с полями и
+координатами в байтах. `dump(tree)` и необязательный литеральный
+`include_attributes=True/False` формируют строку в Rust. `walk(tree)` —
+только непосредственный цикл for; Rust обходит дерево в ширину, в
+порядке CPython 3.12.16. Узлы можно связывать с именами, сохранять после
+цикла и использовать с dump; их логическое значение истинно. Поддержаны
+импорт модуля и функций с псевдонимами.
+
+Нет динамического текста, выполнения выражений, других режимов parse,
+дополнительных опций dump, непосредственного доступа к полям, изменения
+дерева, сравнений узлов, прямого вывода объектов, сохранения итератора
+или других API. Синтаксические ошибки и неподдержанные формы отвергаются
+при трансляции до записи выходного файла. Проверено Linux x86_64 с
+CPython 3.12.16 и Rust 1.96; Windows не проверена.
+
 ## inspect: строка статической сигнатуры
 
 ~~~python
@@ -1396,6 +1431,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/ast_conformance.py                  # дерево выражения: dump, обход, координаты и границы
 python3 tests/inspect_conformance.py              # статические сигнатуры: формат, границы и CPython parity
 python3 tests/contextlib_conformance.py           # nullcontext: типизированный вход, область видимости, CPython parity
 python3 tests/logging_conformance.py              # stderr, реестр, идентичность обработчиков, CPython parity
