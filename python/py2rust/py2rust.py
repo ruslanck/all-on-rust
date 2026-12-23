@@ -78,6 +78,8 @@ class Type(Enum):
     ZIP_NAMES = ("zipfile name list", "py_zipfile::Names")
     TAR_ARCHIVE = ("tarfile.TarFile", "py_tarfile::Archive")
     TAR_NAMES = ("tarfile name list", "py_tarfile::Names")
+    LOGGING_LOGGER = ("logging.Logger", "py_logging::Logger")
+    LOGGING_HANDLER = ("logging.StreamHandler", "py_logging::Handler")
     ARGPARSE_PARSER = ("argparse.ArgumentParser", "py_argparse::Parser")
     ARGPARSE_NAMESPACE = ("argparse.Namespace", "py_argparse::Namespace")
     SQL_CONNECTION = ("sqlite3.Connection", "py_sqlite3::Connection")
@@ -254,6 +256,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files")
+LOGGING_REQUIRED_USE = 'getLogger(one positional ASCII literal name [A-Za-z0-9_-]{1,64}, not root), StreamHandler(); standalone addHandler(handler), warning(str); aliases and shared per-name registry, identity deduplication, default stderr/lastResort, <=256 loggers and <=256 attached handlers per logger, <=65536 UTF-8 bytes per message; fresh process, UTF-8 writable stderr, no hierarchy, format arguments, root/global configuration, files or other API'
 ARGPARSE_REQUIRED_USE = 'ArgumentParser() or ArgumentParser(prog=literal ASCII 1..24); standalone add_argument(literal public ASCII identifier 1..24) exactly once per parser, parse_args() on explicit startup argv, string field/Namespace repr/equality; default help and English usage, exit 0/2, POSIX basename, UTF-8 C locale 80 columns; no other options or APIs'
 SQLITE3_REQUIRED_USE = "connect(literal ':memory:').execute(literal 'SELECT ?, ...', inline tuple/list of int or bool expressions).fetchone(); connection binding/alias permitted, 1..16 anonymous positional projections, SQL <=1024 UTF-8 bytes with ASCII case-insensitive SELECT, whitespace space/tab/CR/LF and optional terminal semicolon, INTEGER signed 64-bit, immutable integer tuple; no cursors retained, tables, general SQL, filesystem, native SQLite library or other API"
 TARFILE_REQUIRED_USE = "open(fileobj=inline BytesIO(one positional bytes expression), mode='r:').getnames(); archive binding/alias permitted, read-only printable ASCII name list, uncompressed USTAR regular files/directories, unsigned header checksum and strict framing, input <=65536 bytes, <=126 members, 512-byte alignment; no links, GNU/PAX, compression, extraction or paths on disk"
@@ -280,6 +283,7 @@ EMAIL_DATETIME_INPUTS = {"datetime", "timezone", "UTC"}
 EMAIL_DATETIME_FIELDS = ("year", "month", "day", "hour", "minute", "second", "microsecond")
 
 MODULES: dict[str, ModuleAdapter] = {
+    "logging": ModuleAdapter({}, {"getLogger": 1, "StreamHandler": 0}),
     "argparse": ModuleAdapter({}, {"ArgumentParser": 0}),
     "array": ModuleAdapter({}, {"array": 1}),
     "base64": ModuleAdapter({}, {"b64encode": 1, "b64decode": 1}),
@@ -422,6 +426,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": LOGGING_REQUIRED_USE} if name == "logging" else {}),
                 **({"required_use": ARGPARSE_REQUIRED_USE} if name == "argparse" else {}),
                 **({"required_use": SQLITE3_REQUIRED_USE} if name == "sqlite3" else {}),
                 **({"required_use": ZIPFILE_REQUIRED_USE} if name == "zipfile" else {}),
@@ -505,6 +510,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.LOGGING_LOGGER, Type.LOGGING_HANDLER):
+            self.compiler.error(name, "cannot use logging objects as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE):
             self.compiler.error(name, "cannot use argparse objects as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.SQL_CONNECTION, Type.SQL_ROW):
@@ -564,6 +571,7 @@ class Compiler:
         self.needs_shutil = False
         self.needs_tempfile = False
         self.needs_glob = False
+        self.needs_logging = False
         self.needs_argparse = False
         self.needs_sys = False
         self.needs_codecs = False
@@ -728,7 +736,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1094,7 +1102,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE):
+        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE, Type.LOGGING_LOGGER, Type.LOGGING_HANDLER):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.XML_ELEMENT:
             self.error(node, "XML Element truth tests are unsupported; test a .findtext() result")
@@ -1130,6 +1138,8 @@ class Compiler:
             self.error(node, "a whole TOML table cannot be formatted in this subset; print its fields")
         if value.kind == Type.CONFIG:
             self.error(node, "a ConfigParser cannot be formatted in this subset; use .get()")
+        if value.kind in (Type.LOGGING_LOGGER, Type.LOGGING_HANDLER):
+            self.error(node, "logging objects cannot be formatted in this subset")
         if value.kind == Type.ARGPARSE_PARSER:
             self.error(node, "an ArgumentParser cannot be formatted in this subset")
         if value.kind == Type.ARGPARSE_NAMESPACE:
@@ -1273,6 +1283,8 @@ class Compiler:
             self.error(node, "comparing TOML tables is unsupported")
         if left.kind == Type.CONFIG:
             self.error(node, "comparing ConfigParser objects is unsupported")
+        if left.kind in (Type.LOGGING_LOGGER, Type.LOGGING_HANDLER):
+            self.error(node, "logging object comparisons are unsupported")
         if left.kind == Type.ARGPARSE_PARSER:
             self.error(node, "ArgumentParser comparisons are unsupported")
         if left.kind == Type.ARGPARSE_NAMESPACE and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -2422,6 +2434,22 @@ class Compiler:
                 return Value(Type.ENV_TEXT, f"py_os::getenv(&({key}), {self.location(node)})")
             default = self.require(self.expr(node.args[1], scope), Type.STR, node.args[1])
             return Value(Type.STR, f"py_os::getenv_default(&({key}), {default}, {self.location(node)})")
+        if binding == ("logging", "getLogger"):
+            if (len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Constant)
+                    or type(node.args[0].value) is not str
+                    or node.args[0].value == "root"
+                    or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", node.args[0].value)):
+                self.error(node, "logging.getLogger requires one positional literal ASCII name (1..64, non-root, no dots)")
+            self.needs_logging = True
+            return Value(Type.LOGGING_LOGGER, f"py_logging::Logger::get({rust_string(node.args[0].value)}, {self.location(node)})")
+        if binding == ("logging", "StreamHandler"):
+            if node.args or node.keywords:
+                self.error(node, "logging.StreamHandler requires no arguments (default stderr only)")
+            self.needs_logging = True
+            return Value(Type.LOGGING_HANDLER, "py_logging::Handler::new()")
+        if (isinstance(node.func, ast.Attribute) and node.func.attr in {"addHandler", "warning"}
+                and any(mod == "logging" for mod, _ in self.imports.values())):
+            self.error(node, "logging.addHandler and warning are supported only as stand-alone statements")
         if binding == ("argparse", "ArgumentParser"):
             if node.args or len(node.keywords) > 1:
                 self.error(node, "argparse.ArgumentParser accepts only optional literal prog=")
@@ -2722,6 +2750,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "logging" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with logging require an unshadowed __annotations__")
             if any(mod == "struct" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with struct require an unshadowed __annotations__")
             if any(mod == "tomllib" for mod, _ in self.imports.values()):
@@ -2930,6 +2960,18 @@ class Compiler:
         if isinstance(node, ast.Expr):
             call = node.value
             if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and call.func.attr in {"addHandler", "warning"}
+                    and any(mod == "logging" for mod, _ in self.imports.values())):
+                receiver = self.require(self.expr(call.func.value, scope), Type.LOGGING_LOGGER, call.func.value)
+                if len(call.args) != 1 or call.keywords or isinstance(call.args[0], ast.Starred):
+                    self.error(call, "logging logger method requires one positional argument")
+                arg = self.expr(call.args[0], scope)
+                if call.func.attr == "addHandler":
+                    handler = self.require(arg, Type.LOGGING_HANDLER, call.args[0])
+                    return [f"({receiver}).add_handler({handler}, {self.location(call)});"]
+                message = self.require(arg, Type.STR, call.args[0])
+                return [f"({receiver}).warning(&({message}), {self.location(call)});"]
+            if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
                     and call.func.attr == "add_argument"
                     and any(mod == "argparse" for mod, _ in self.imports.values())):
                 receiver = self.require(self.expr(call.func.value, scope), Type.ARGPARSE_PARSER, call.func.value)
@@ -3093,6 +3135,7 @@ class Compiler:
                                          (self.needs_tarfile, "py_tarfile", "tarfile.rs"),
                                          (self.needs_sqlite3, "py_sqlite3", "sqlite3.rs"),
                                          (self.needs_argparse, "py_argparse", "argparse.rs"),
+                                         (self.needs_logging, "py_logging", "logging.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),
                                          ("lzma" in self.used_byte_codecs, "py_lzma", "lzma.rs"),

@@ -188,6 +188,7 @@ def main():
             ), desc(version)
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
+                "logging": ([], ["StreamHandler", "getLogger"]),
                 "array": ([], ["array"]),
                 "calendar": ([], ["isleap", "monthrange"]),
                 "time": ([], ["gmtime"]),
@@ -313,6 +314,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "logging":
+                    expected["required_use"] = 'getLogger(one positional ASCII literal name [A-Za-z0-9_-]{1,64}, not root), StreamHandler(); standalone addHandler(handler), warning(str); aliases and shared per-name registry, identity deduplication, default stderr/lastResort, <=256 loggers and <=256 attached handlers per logger, <=65536 UTF-8 bytes per message; fresh process, UTF-8 writable stderr, no hierarchy, format arguments, root/global configuration, files or other API'
                 if name == "argparse":
                     expected["required_use"] = 'ArgumentParser() or ArgumentParser(prog=literal ASCII 1..24); standalone add_argument(literal public ASCII identifier 1..24) exactly once per parser, parse_args() on explicit startup argv, string field/Namespace repr/equality; default help and English usage, exit 0/2, POSIX basename, UTF-8 C locale 80 columns; no other options or APIs'
                 if name == "sqlite3":
@@ -740,6 +743,61 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        def logging_cli():
+            folder, source = case("""
+                import logging as L
+                from logging import getLogger as G, StreamHandler as H
+                def run(i: int) -> None:
+                    logger = G('sample')
+                    logger.warning('run %s '+str(i))
+                    h = H()
+                    logger.addHandler(h)
+                    logger.addHandler(h)
+                    logger.warning('hi 😀')
+                a = L.getLogger('sample')
+                h = L.StreamHandler()
+                other = a
+                other.addHandler(h)
+                run(2)
+                a.warning('Та же запись')
+                if bool(h) and bool(other):
+                    G('fresh').warning('fallback')
+                print('done')
+                """)
+            expected = run([sys.executable, "-I", "-X", "utf8", source], folder)
+            assert expected.returncode == 0, desc(expected)
+            rust, binary = folder/"test.rs", folder/("test.exe" if os.name=="nt" else "test")
+            translated = run([sys.executable, converter, source, "-o", rust], folder)
+            assert translated.returncode == 0, desc(translated)
+            built = run([rustc, "--edition=2021", "-O", rust, "-o", binary], folder)
+            assert built.returncode == 0, desc(built)
+            actual = run([binary], folder, native_env)
+            elapsed["native"] += 1
+            assert (actual.returncode,actual.stdout,actual.stderr)==(expected.returncode,expected.stdout,expected.stderr), (desc(expected),desc(actual))
+        if sys.platform.startswith("linux") and sys.version_info[:2] == (3,12):
+            check("logging: shared logger, duplicate handler identity, stderr and fallback", logging_cli)
+        for statement in (
+            "G()", "G('')", "G('root')", "G('a.b')", "G('a b')", "G('я')",
+            "G('x'*65)", "G(name='demo')", "G(2)", "n='demo'; G(n)",
+            "H(2)", "H(stream=None)", "a=G('a'); a.warning()", "a=G('a'); a.warning(7)",
+            "a=G('a'); a.warning('x=%s', 'y')", "a=G('a'); a.warning(msg='x')",
+            "a=G('a'); a.warning('x', exc_info=True)", "a=G('a'); print(a.warning('x'))",
+            "a=G('a'); a.addHandler()", "a=G('a'); a.addHandler(a)", "a=G('a'); a.addHandler(hdlr=H())",
+            "a=G('a'); z=a.addHandler(H())", "a=G('a'); a.setLevel(20)", "a=G('a'); a.info('x')",
+            "a=G('a'); a.removeHandler(H())", "h=H(); h.setFormatter(7)", "a=G('a'); print(a)",
+            "h=H(); print(str(h))", "a=G('a'); print(a==a)", "h=H(); print(h==H())",
+            "__annotations__=G('a')", "from logging import basicConfig", "from logging import getLogger as print",
+        ):
+            check("logging: atomic reject "+statement, rejection,
+                  "from logging import getLogger as G, StreamHandler as H\n"+statement+"\n", line=2)
+        def logging_runtime_inclusion():
+            for source, used in (("print(7)",False),("import logging\nprint(7)",False),
+                                 ("from logging import StreamHandler as H\nh=H()",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path], folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_logging {" in out.stdout)==used
+        check("logging: runtime included only on actual use", logging_runtime_inclusion)
         def argparse_cli():
             folder, source = case("""
                 import argparse as A

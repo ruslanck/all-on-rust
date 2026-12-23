@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [logging](https://docs.python.org/3.12/library/logging.html) | `getLogger(name)`, `StreamHandler()`, отдельные `addHandler(handler)` и `warning(str)`; stderr. |
 | [sqlite3](https://docs.python.org/3.12/library/sqlite3.html) | `connect(':memory:').execute('SELECT ?, ...', (int, ...)).fetchone()` для проекций INTEGER без таблиц. |
 | [tarfile](https://docs.python.org/3.12/library/tarfile.html) | `open(fileobj=BytesIO(bytes), mode='r:').getnames()` для простого несжатого USTAR в памяти. |
 | [zipfile](https://docs.python.org/3.12/library/zipfile.html) | `ZipFile(BytesIO(bytes)).namelist()/read(str)` для простого ZIP32 в памяти, stored/deflate. |
@@ -1018,6 +1019,41 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## logging: предупреждения с обработчиком stderr
+
+~~~python
+import logging
+from logging import StreamHandler
+
+logger = logging.getLogger('scan')
+handler = StreamHandler()
+logger.addHandler(handler)
+logger.warning('Готово')
+~~~
+
+Только `getLogger` с одним позиционным строковым ASCII-литералом
+`[A-Za-z0-9_-]{1,64}` (не `root`), и `StreamHandler()` без аргументов.
+Отдельные операторы `logger.addHandler(handler)` и
+`logger.warning(str_expression)` принимают ровно один позиционный аргумент.
+Оба объекта можно сохранять и присваивать псевдонимам; повторный
+`getLogger` того же имени разделяет реестр и список обработчиков. Повторно
+добавленный тот же обработчик не дублирует запись, разные обработчики
+выводят её каждый один раз. Без обработчика действует стандартный
+WARNING lastResort: одна строка в stderr. Текст сообщения не форматируется
+и сохраняется как есть (включая проценты, Unicode и переводы строк);
+после каждой записи добавляется один перевод строки.
+
+Ограничения: до 256 разных имён логгеров, до 256 разных добавленных
+обработчиков на логгер и до 65 536 байт UTF-8 на сообщение. Границы
+проверяются при выполнении; неподдерживаемые вызовы отклоняются при
+переводе. Булевы проверки объектов допустимы, сравнение и форматирование
+объектов не поддерживаются. Семантика свежего процесса CPython 3.12.16,
+UTF-8, нормально работающий stderr; Linux x86_64 проверен, Windows нет.
+Нет иерархии имён, настройки root, уровней, форматтеров, аргументов
+форматирования, потоков кроме stderr, файлов, сетевых обработчиков,
+изменения глобальной конфигурации процесса, Python runtime или
+других API logging.
+
 ## argparse: обязательный позиционный строковый аргумент
 
 ~~~python
@@ -1303,6 +1339,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/logging_conformance.py              # stderr, реестр, идентичность обработчиков, CPython parity
 python3 tests/argparse_conformance.py             # CLI, помощь и ошибки, CPython parity
 python3 tests/sqlite3_conformance.py              # ограниченные INTEGER-проекции, CPython parity
 python3 tests/tarfile_conformance.py             # USTAR getnames, заголовки и checksum
