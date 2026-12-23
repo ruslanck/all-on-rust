@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [traceback](https://docs.python.org/3.12/library/traceback.html) | `format_exception_only` для встроенного ValueError; нативный неизменяемый одноэлементный список строк, без стека. |
 | [dis](https://docs.python.org/3.12/library/dis.html) | Только `opname[int]`: неизменяемая таблица CPython 3.12.16, 267 названий, отрицательные индексы и ошибки границ; без дизассемблирования. |
 | [keyword](https://docs.python.org/3.12/library/keyword.html) | `iskeyword(str)`, `issoftkeyword(str)`: точные таблицы CPython 3.12.16; регистр важен, без нормализации или иных API. |
 | [tokenize](https://docs.python.org/3.12/library/tokenize.html) | `generate_tokens(io.StringIO(ASCII-литерал).readline)` в непосредственном for: NAME = целочисленный токен, TokenInfo, координаты, имена типов. |
@@ -1025,6 +1026,25 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## traceback: форматирование простого ValueError
+
+~~~python
+import traceback
+message = "ошибка"
+lines = traceback.format_exception_only(ValueError(message))
+print(lines, lines[0])
+~~~
+
+Поддержаны только `format_exception_only(ValueError([str]))` и прежняя форма
+`format_exception_only(ValueError, ValueError([str]))`: встроенный ValueError
+без аргументов либо с одним позиционным строковым выражением, без подмены имени.
+Нативный неизменяемый одноэлементный список поддерживает алиасы, `print`,
+`str`, `len`, `bool`, целочисленный индекс i128 (без bool), цикл по строке,
+сравнение == и != с результатом того же типа. Формат строки и repr списка
+соответствуют CPython 3.12.16 для Unicode scalar values. Нет мутации, срезов,
+сортировки, объектов исключений, заметок, raise, обработчиков, кадров,
+исходников, стеков, остальных API или Python runtime.
+
 ## dis: названия инструкций CPython
 
 ~~~python
@@ -1512,6 +1532,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/traceback_conformance.py            # простое исключение ValueError
 python3 tests/dis_conformance.py                  # все 267 названий и индексы
 python3 tests/keyword_conformance.py              # точные hard/soft таблицы и строки
 python3 tests/tokenize_conformance.py             # лексер TokenInfo, имена, координаты и границы

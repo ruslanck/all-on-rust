@@ -78,6 +78,7 @@ class Type(Enum):
     ZIP_NAMES = ("zipfile name list", "py_zipfile::Names")
     TAR_ARCHIVE = ("tarfile.TarFile", "py_tarfile::Archive")
     TAR_NAMES = ("tarfile name list", "py_tarfile::Names")
+    TRACEBACK_LINES = ("traceback exception-only list[str]", "py_traceback::Lines")
     LOGGING_LOGGER = ("logging.Logger", "py_logging::Logger")
     LOGGING_HANDLER = ("logging.StreamHandler", "py_logging::Handler")
     AST_NODE = ("ast.AST", "py_ast::Node")
@@ -259,6 +260,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+TRACEBACK_REQUIRED_USE = "format_exception_only(ValueError([one str expression])) or format_exception_only(ValueError, ValueError([one str expression])); builtin ValueError only, immutable one-line list, Unicode scalar strings, no raise, traceback objects, notes, mutation or other APIs"
 DIS_REQUIRED_USE = 'opname[one signed i128 int expression]; CPython 3.12.16 immutable 267-name table including placeholders, negative indices and IndexError bounds; no bool, slices, whole table, mutation, bytecode processing or other API'
 KEYWORD_REQUIRED_USE = 'iskeyword(one positional str expression), issoftkeyword(one positional str expression); exact case-sensitive CPython 3.12.16 hard/soft keyword tables (35/4), Unicode without normalization; no lists, mutation or other API'
 TOKENIZE_REQUIRED_USE = "generate_tokens(io.StringIO(literal ASCII assignment <=4096 bytes).readline) in direct simple for loop; NAME, =, unsigned decimal/base-prefixed integer token with single underscore separators, spaces/tabs around = and trailing, optional LF/CRLF; native TokenInfo fields type/string/start/end/line/exact_type and print/str, tok_name[token.type or token.exact_type], coordinate literal index; no evaluation, stream/generator storage, other syntax or APIs"
@@ -367,6 +369,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
+    "traceback": ModuleAdapter({}, {"format_exception_only": 1}),
     "dis": ModuleAdapter({"opname": Value(Type.STR, "")}, {}),
     "keyword": ModuleAdapter({}, {"iskeyword": 1, "issoftkeyword": 1}),
     "fnmatch": ModuleAdapter({}, {"fnmatchcase": 2}),
@@ -442,6 +445,7 @@ def capabilities() -> dict:
                 **({"required_use": OS_REQUIRED_USE} if name == "os" else {}),
                 **({"required_use": BZ2_REQUIRED_USE} if name == "bz2" else {}),
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
+                **({"required_use": TRACEBACK_REQUIRED_USE} if name == "traceback" else {}),
                 **({"required_use": DIS_REQUIRED_USE} if name == "dis" else {}),
                 **({"required_use": KEYWORD_REQUIRED_USE} if name == "keyword" else {}),
                 **({"required_use": TOKENIZE_REQUIRED_USE} if name == "tokenize" else {}),
@@ -540,6 +544,8 @@ class Scope:
             self.compiler.error(name, "cannot use argparse objects as special module mappings")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.SQL_CONNECTION, Type.SQL_ROW):
             self.compiler.error(name, "cannot use a SQLite object as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.TRACEBACK_LINES:
+            self.compiler.error(name, "cannot use traceback result as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.TAR_ARCHIVE, Type.TAR_NAMES):
             self.compiler.error(name, "cannot use a TAR object as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.ZIP_ARCHIVE, Type.ZIP_NAMES):
@@ -597,6 +603,7 @@ class Compiler:
         self.needs_glob = False
         self.needs_ast = False
         self.needs_tokenize = False
+        self.needs_traceback = False
         self.needs_dis = False
         self.needs_keyword = False
         self.needs_inspect = False
@@ -645,7 +652,7 @@ class Compiler:
         # complex and isinstance could be ordinary variables in older versions;
         # a replacement module __builtins__ also makes builtin lookup ambiguous.
         return {n.id for stmt in body for n in ast.walk(stmt) if isinstance(n, ast.Name)
-                and n.id in {"complex", "bytes", "isinstance", "tuple", "__builtins__", "__annotations__"} and isinstance(n.ctx, ast.Store)}
+                and n.id in {"complex", "bytes", "isinstance", "tuple", "ValueError", "__builtins__", "__annotations__"} and isinstance(n.ctx, ast.Store)}
 
     def shadowed_builtin(self, name: str, scope: Scope) -> bool:
         return (name in self.imports or name in scope.variables or name in scope.builtin_stores
@@ -766,7 +773,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "keyword", "dis", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"argparse", "logging", "contextlib", "inspect", "ast", "tokenize", "keyword", "dis", "traceback", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1092,12 +1099,12 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
                 if isinstance(key, ast.Slice):
                     which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.SQL_ROW: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time", Type.HSV: "tuple"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
-                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.SYS_ARGV: Type.STR, Type.ZIP_NAMES: Type.STR, Type.TAR_NAMES: Type.STR, Type.PATH_PARTS: Type.STR, Type.HSV: Type.FLOAT}.get(obj.kind, Type.INT)
+                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.SYS_ARGV: Type.STR, Type.ZIP_NAMES: Type.STR, Type.TAR_NAMES: Type.STR, Type.TRACEBACK_LINES: Type.STR, Type.PATH_PARTS: Type.STR, Type.HSV: Type.FLOAT}.get(obj.kind, Type.INT)
                 return Value(kind, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.DECIMAL_TUPLE:
                 # The record is heterogeneous. Choosing the field at translation
@@ -1184,7 +1191,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, TomlTableType):
             return f"({s}).len() != 0"
@@ -1222,7 +1229,7 @@ class Compiler:
             self.error(node, "a whole BytesIO buffer cannot be formatted in this subset")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
-        if value.kind in (Type.BYTES, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.PATH_PARTS):
+        if value.kind in (Type.BYTES, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.PATH_PARTS):
             return f"({value.text}).text()"
         if value.kind == Type.CSV_ROW:
             self.error(node, "a whole CSV row cannot be formatted in this subset; print its fields instead")
@@ -1365,6 +1372,8 @@ class Compiler:
             self.error(node, "SQLite connection comparisons are unsupported")
         if left.kind == Type.TAR_ARCHIVE:
             self.error(node, "TAR archive comparisons are unsupported")
+        if left.kind == Type.TRACEBACK_LINES and not isinstance(op, (ast.Eq, ast.NotEq)):
+            self.error(node, "traceback result lists support only == and !=")
         if left.kind == Type.TAR_NAMES and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "TAR name lists support only == and !=")
         if left.kind == Type.ZIP_ARCHIVE:
@@ -1729,7 +1738,7 @@ class Compiler:
         if name == "len":
             if isinstance(arg.kind, TomlTableType):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -2480,6 +2489,25 @@ class Compiler:
         self.needs_inspect = True
         return Value(Type.STR, f"py_inspect::format_signature(&[{', '.join(entries)}], {len(fn.node.args.posonlyargs)}, {result})")
 
+    def traceback_format_exception_only(self, node: ast.Call, scope: Scope) -> Value:
+        if node.keywords or len(node.args) not in (1, 2):
+            self.error(node, "traceback.format_exception_only requires one inline builtin ValueError, or ValueError and an inline builtin ValueError")
+        if (self.shadowed_builtin("ValueError", scope) or self.declared("ValueError")
+                or "ValueError" in self.main_builtin_stores
+                or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores):
+            self.error(node, "traceback format requires unshadowed builtin ValueError")
+        if len(node.args) == 2 and not (isinstance(node.args[0], ast.Name) and node.args[0].id == "ValueError"):
+            self.error(node.args[0], "legacy traceback form requires the builtin ValueError type")
+        exc = node.args[-1]
+        if (not isinstance(exc, ast.Call) or not isinstance(exc.func, ast.Name)
+                or exc.func.id != "ValueError" or exc.keywords or len(exc.args) > 1
+                or any(isinstance(arg, ast.Starred) for arg in exc.args)):
+            self.error(exc, "traceback requires inline ValueError() or ValueError(one positional str expression)")
+        msg = self.require(self.expr(exc.args[0], scope), Type.STR, exc.args[0]) if exc.args else 'String::new()'
+        self.needs_traceback = True
+        return Value(Type.TRACEBACK_LINES, f"py_traceback::format_value_error(&({msg}))")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if name == "print":
@@ -2496,6 +2524,8 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("traceback", "format_exception_only"):
+            return self.traceback_format_exception_only(node, scope)
         if binding == ("tokenize", "generate_tokens"):
             self.error(node, "tokenize.generate_tokens is supported only in a direct simple for loop")
         if binding == ("io", "StringIO"):
@@ -2947,6 +2977,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "traceback" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with traceback require an unshadowed __annotations__")
             if any(mod == "dis" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with dis require an unshadowed __annotations__")
             if any(mod == "keyword" for mod, _ in self.imports.values()):
@@ -3123,6 +3155,10 @@ class Compiler:
               or (isinstance(call, ast.Name) and call.id in scope.variables and scope.variables[call.id].kind == Type.ZIP_NAMES))):
             names = self.require(self.expr(call, scope), Type.ZIP_NAMES, call)
             iterator = f"({names}).cells()"
+            kind = Type.STR
+        elif (binding == ("traceback", "format_exception_only") or (isinstance(call, ast.Name) and call.id in scope.variables
+              and scope.variables[call.id].kind == Type.TRACEBACK_LINES)):
+            iterator = f"({self.expr(call, scope).text}).cells()"
             kind = Type.STR
         elif (binding == ("shlex", "split") or (isinstance(call, ast.Name) and call.id in scope.variables
               and scope.variables[call.id].kind == Type.TOKENS)):
@@ -3460,6 +3496,10 @@ pub(super) fn repr_arg(text: &str) -> String {
     let repr = Arguments(vec![text.to_owned()].into()).text();
     repr[1..repr.len()-1].to_owned()
 }""".strip())
+        if self.needs_traceback:
+            native = Path(__file__).with_name("native")
+            bytes_runtime += ["mod py_traceback {", (native / "traceback.rs").read_text(encoding="utf-8").rstrip(),
+                              "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
         if self.needs_shlex:
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_shlex {", (native / "shlex.rs").read_text(encoding="utf-8").rstrip(),

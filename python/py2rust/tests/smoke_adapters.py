@@ -189,6 +189,7 @@ def main():
             manifest = {
                 "argparse": ([], ["ArgumentParser"]),
                 "ast": ([], ["parse", "dump", "walk"]),
+                "traceback": ([], ["format_exception_only"]),
                 "dis": (["opname"], []),
                 "keyword": ([], ["iskeyword", "issoftkeyword"]),
                 "tokenize": (["tok_name"], ["generate_tokens"]),
@@ -320,6 +321,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "traceback":
+                    expected["required_use"] = "format_exception_only(ValueError([one str expression])) or format_exception_only(ValueError, ValueError([one str expression])); builtin ValueError only, immutable one-line list, Unicode scalar strings, no raise, traceback objects, notes, mutation or other APIs"
                 if name == "dis":
                     expected["required_use"] = 'opname[one signed i128 int expression]; CPython 3.12.16 immutable 267-name table including placeholders, negative indices and IndexError bounds; no bool, slices, whole table, mutation, bytecode processing or other API'
                 if name == "keyword":
@@ -761,6 +764,51 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("traceback: builtin ValueError messages, aliases, lists and loops", positive, r"""
+            import traceback as T
+            from traceback import format_exception_only as F
+            def lookup(s: str) -> str:
+                return F(ValueError(s))[0]
+            s="ошибка\n'\t\"\x00"
+            a=F(ValueError(s))
+            b=T.format_exception_only(ValueError,ValueError(s))
+            c=a
+            print(a,b,c,len(c),bool(c),str(a),a==b,a!=b,lookup(s))
+            print(a[-1], F(ValueError()), F(ValueError,ValueError()), F(ValueError('')))
+            for line in c:
+                print(line)
+            for line in F(ValueError()):
+                print(line)
+            """)
+        for index in ("1", "-2", "170141183460469231731687303715884105727",
+                      "-170141183460469231731687303715884105728"):
+            token = (b"cannot fit 'int' into an index-sized integer" if len(index)>5 else b"list index out of range")
+            check("traceback: runtime boundary "+index, runtime_reject,
+                  "import traceback as T\nprint(T.format_exception_only(ValueError())["+index+"])\n", 2, token, python_error=b"IndexError")
+        traceback_imports="import traceback as T\nfrom traceback import format_exception_only as F\n"
+        for statement in (
+            "F()", "F(value=ValueError())", "F(ValueError('x','y'))", "F(ValueError(0))",
+            "F(ValueError(True))", "F(ValueError(None))", "F(ValueError(b'x'))", "F(ValueError(*['x']))",
+            "F(ValueError(message='x'))", "F(TypeError('x'))", "F(TypeError,ValueError())",
+            "F(None,ValueError())", "F(ValueError)", "F('x')", "e=ValueError('x')",
+            "raise ValueError('x')", "print(F(ValueError())[:])", "print(F(ValueError())[True])",
+            "F(ValueError()).append('x')", "F(ValueError())[0]='x'", "print(F(ValueError())<F(ValueError()))",
+            "T.format_exc()", "print(T.TracebackException)",
+        ):
+            check("traceback: atomic reject "+statement, rejection, traceback_imports+statement+"\n", line=3)
+        for statement in ("from traceback import *", "from traceback import format_exc",
+                          "import traceback as print", "from traceback import format_exception_only as ValueError"):
+            check("traceback: atomic reject "+statement, rejection, statement+"\n", line=1)
+        check("traceback: future global ValueError binding rejected", rejection,
+              traceback_imports+"F(ValueError())\nValueError='x'\n", line=3)
+        def traceback_runtime_inclusion():
+            for source, used in (("print(7)",False),("import traceback\nprint(7)",False),
+                                 ("from traceback import format_exception_only as F\nprint(F(ValueError()))",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_traceback {" in out.stdout)==used
+        check("traceback: runtime included only on actual use", traceback_runtime_inclusion)
         check("dis: all opcode names including placeholders and negative indices", positive, """
             import dis as D
             from dis import opname as Names
