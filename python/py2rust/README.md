@@ -121,6 +121,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [toolz](https://pypi.org/project/toolz/1.2.0/) | `partition_all(n, seq)` непосредственно в `for`: ограниченный ленивый итератор неизменяемых кортежей `int`, последняя неполная группа. |
 | [cachetools](https://pypi.org/project/cachetools/8.0.5/) | `LRUCache(maxsize)` для str → int: чтение с обновлением LRU, membership без обновления, замена/вытеснение/удаление. |
 | [sortedcontainers](https://pypi.org/project/sortedcontainers/2.4.0/) | `SortedList.add(int)`, `bisect_left(int)`: сортировка int, дубликаты, алиасы. |
+| [bidict](https://pypi.org/project/bidict/0.24.1/) | `bidict({str: str}).inverse`: двустороннее чтение, уникальные значения. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1092,6 +1093,38 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## bidict: ограниченное двустороннее отображение str → str
+
+```python
+from bidict import bidict
+m = bidict({"north": "N", "south": "S"})
+inv = m.inverse
+print(inv["N"], inv.inverse["south"], len(inv))  # north S 2
+```
+
+Явный import bidict или from bidict import bidict с допустимыми
+псевдонимами. Создание пустого отображения без аргументов или один
+позиционный inline dict из 0…4096 пар вычисляемых str. Ключ и значение
+каждой пары вычисляются слева направо, повторный ключ заменяет его
+значение до проверки уникальности значений. Два согласованных HashMap
+хранятся совместно через Rc; .inverse меняет направление чтения,
+повторная .inverse возвращает исходное направление. Порядок обхода не
+предоставляется. Алиасы разделяют неизменяемые данные, поддерживаются
+индекс str в обоих направлениях, len и bool/truth. Максимум 4096 байт
+UTF-8 для каждого входного ключа, значения и индекса, включая
+перезаписанные пары; Unicode-скаляры и NUL допустимы. Ограничение
+размера inline dict проверяется при переводе, строк — при выполнении.
+Повторные значения после перезаписи ключей дают ValueDuplicationError,
+отсутствующий ключ — KeyError; диагностируется координата исходника,
+без точного Python repr. Нет общей поддержки dict, kwargs/распаковки,
+итерации, сравнения, membership, identity, вывода объекта, изменения
+или иных API. Нет Python runtime.
+Эталон: официальный wheel bidict 0.24.1 SHA256
+`fd3eaa737917d8a14f4baa391670c433c4e3f6f5fd2cd99d4bf436437f432364`,
+CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
+`python3 tests/bidict_conformance.py --reference-wheel /path/to/bidict-0.24.1-py3-none-any.whl`
+использует проверенный wheel в PYTHONPATH только эталона (без установки).
 
 ## sortedcontainers: ограниченный SortedList[int]
 
@@ -2423,6 +2456,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/bidict_conformance.py --reference-wheel /path/to/bidict-0.24.1-py3-none-any.whl
 python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedcontainers-2.4.0-py2.py3-none-any.whl
 python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl
 python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl

@@ -71,6 +71,7 @@ class Type(Enum):
     STR = ("str", "String")
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
+    BIDICT = ("bidict.bidict[str, str]", "py_bidict::Map")
     SORTED_LIST = ("sortedcontainers.SortedList[int]", "py_sorted::SortedList")
     LRU_CACHE = ("cachetools.LRUCache[str, int]", "py_cachetools::Cache")
     TOOLZ_GROUP = ("toolz integer tuple", "py_toolz::Group")
@@ -278,6 +279,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+BIDICT_REQUIRED_USE = "bidict() or one positional inline dict of 0..4096 str pairs (each <=4096 UTF-8 bytes); last duplicate key wins before duplicate-value validation; read-only inverse, aliases, str lookup, len/truth; no object formatting, mutations, membership, comparisons or other APIs"
 SORTED_REQUIRED_USE = "SortedList() or one positional/iterable= inline list/tuple of 0..4096 exact int/i128 expressions; named or immediate constructor .add and .bisect_left one positional/value= int; shared aliases, len/truth/index/display; max4096 elements; no keyed sorting, membership/comparisons, iteration or other APIs"
 CACHE_REQUIRED_USE = "LRUCache(int maxsize positional or maxsize=; 0..4096), str key <=4096 UTF-8 bytes, exact int/i128 values; single subscript assignment/read/del, membership without touch, len/truth/maxsize/currsize, named clear(), shared aliases; no general map or other APIs"
 TOOLZ_REQUIRED_USE = 'partition_all(int n, inline list/tuple of 0..4096 int/i128 expressions) in direct for; n within signed index-size range, n<=0 empty, n>4096 subset error; immutable int tuple groups, len/truth/index/eq-ne/display/iteration; no named source, saved iterator, kwargs or other APIs'
@@ -386,6 +388,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "bidict": ModuleAdapter({}, {"bidict": 1}),
     "sortedcontainers": ModuleAdapter({}, {"SortedList": 1}),
     "dateutil": ModuleAdapter({}, {"relativedelta": 1}),
     "platformdirs": ModuleAdapter({}, {"user_cache_dir": 1}),
@@ -540,6 +543,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": BIDICT_REQUIRED_USE} if name == "bidict" else {}),
                 **({"required_use": SORTED_REQUIRED_USE} if name == "sortedcontainers" else {}),
                 **({"required_use": TOOLZ_REQUIRED_USE} if name == "toolz" else {}),
                 **({"required_use": DATEUTIL_REQUIRED_USE} if name == "dateutil" else {}),
@@ -659,6 +663,8 @@ class Scope:
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.LRU_CACHE:
             self.compiler.error(name, "cannot use LRUCache as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.BIDICT:
+            self.compiler.error(name, "cannot use bidict as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.SORTED_LIST:
             self.compiler.error(name, "cannot use SortedList as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.TOOLZ_GROUP:
@@ -797,6 +803,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_bidict = False
         self.needs_sorted = False
         self.needs_dateutil = False
         self.needs_calendar = False
@@ -1007,7 +1014,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1360,6 +1367,10 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if obj.kind == Type.BIDICT:
+                if node.attr != "inverse":
+                    self.error(node, "only bidict.inverse is supported")
+                return Value(Type.BIDICT, f"({obj.text}).inverse()")
             if obj.kind == Type.LRU_CACHE:
                 if node.attr not in ("maxsize", "currsize"):
                     self.error(node, "only LRUCache maxsize and currsize attributes are supported")
@@ -1505,6 +1516,9 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
+            if obj.kind == Type.BIDICT:
+                idx = self.require(self.expr(key, scope), Type.STR, key)
+                return Value(Type.STR, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.LRU_CACHE:
                 idx = self.require(self.expr(key, scope), Type.STR, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
@@ -1611,7 +1625,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.BIDICT, Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (TomlTableType, AttrMapType, PydanticMapType)):
             return f"({s}).len() != 0"
@@ -1621,6 +1635,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.BIDICT:
+            self.error(node, "bidict object formatting is unsupported")
         if value.kind == Type.LRU_CACHE:
             self.error(node, "LRUCache object formatting is unsupported")
         if value.kind in (Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS, Type.PACKAGING_VERSION):
@@ -1784,6 +1800,8 @@ class Compiler:
                 return v.text
             test = f"py_array::weakref::same(&{option(left)}, &{option(right)})"
             return Value(Type.BOOL, f"!({test})" if isinstance(op, ast.IsNot) else test)
+        if Type.BIDICT in (left.kind, right.kind):
+            self.error(node, "bidict comparison and membership are unsupported")
         if Type.SORTED_LIST in (left.kind, right.kind):
             self.error(node, "SortedList comparison and membership are unsupported")
         if Type.LRU_CACHE in (left.kind, right.kind):
@@ -2251,7 +2269,7 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.BIDICT, Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -3086,6 +3104,32 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("bidict", "bidict"):
+            items = []
+            if not node.args and not node.keywords:
+                pass
+            elif len(node.args) == 1 and not node.keywords:
+                source = node.args[0]
+                if not isinstance(source, ast.Dict) or len(source.keys) > 4096 or any(key is None for key in source.keys):
+                    self.error(source, "bidict requires inline dict of 0..4096 str pairs without unpacking")
+                all_literal = all(isinstance(item, ast.Constant) and type(item.value) is str
+                                  for item in (*source.keys, *source.values))
+                for key, value in zip(source.keys, source.values):
+                    k = self.require(self.expr(key, scope), Type.STR, key)
+                    v = self.require(self.expr(value, scope), Type.STR, value)
+                    if all_literal:
+                        # Keep large literal dictionaries in static data instead
+                        # of thousands of optimized String allocation expressions.
+                        items.append(f"({rust_string(key.value)}, {rust_string(value.value)})")
+                    else:
+                        items.append(f"({k}, {v})")
+                if all_literal:
+                    self.needs_bidict = True
+                    return Value(Type.BIDICT, f"py_bidict::Map::new_literals(&[{', '.join(items)}], {self.location(node)})")
+            else:
+                self.error(node, "bidict requires no argument or one positional inline str dict")
+            self.needs_bidict = True
+            return Value(Type.BIDICT, f"py_bidict::Map::new(vec![{', '.join(items)}], {self.location(node)})")
         if binding == ("sortedcontainers", "SortedList"):
             items = []
             if not node.args and not node.keywords:
@@ -4458,6 +4502,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_bidict, "py_bidict", "bidict.rs"),
                                          (self.needs_sorted, "py_sorted", "sortedcontainers.rs"),
                                          (self.needs_dateutil, "py_dateutil", "dateutil.rs"),
                                          (self.needs_calendar, "py_calendar", "calendar.rs"),

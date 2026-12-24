@@ -265,6 +265,7 @@ def main():
                 "toolz": ([], ["partition_all"]),
                 "cachetools": ([], ["LRUCache"]),
                 "sortedcontainers": ([], ["SortedList"]),
+                "bidict": ([], ["bidict"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -304,6 +305,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "bidict":
+                    expected["required_use"] = "bidict() or one positional inline dict of 0..4096 str pairs (each <=4096 UTF-8 bytes); last duplicate key wins before duplicate-value validation; read-only inverse, aliases, str lookup, len/truth; no object formatting, mutations, membership, comparisons or other APIs"
                 if name == "sortedcontainers":
                     expected["required_use"] = "SortedList() or one positional/iterable= inline list/tuple of 0..4096 exact int/i128 expressions; named or immediate constructor .add and .bisect_left one positional/value= int; shared aliases, len/truth/index/display; max4096 elements; no keyed sorting, membership/comparisons, iteration or other APIs"
                 if name == "cachetools":
@@ -1414,6 +1417,63 @@ print(len(s),s[0],s[-1],s.bisect_left(1234),s.bisect_left(4096))
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_sorted {" in out.stdout)==used
         check("sortedcontainers: runtime included only on actual use",sorted_runtime_inclusion)
+        bidict_prefix="from bidict import bidict as B\n"
+        def bidict_native_smoke():
+            folder,path=case(bidict_prefix+"""
+import bidict as M
+def val(s: str)->str:
+    print("value",s)
+    return s
+a=B({val("x"):val("a"),val("y"):val("a"),val("x"):val("c")})
+b=a.inverse
+print(b["c"],b["a"],a["x"],len(a),bool(b))
+c=b.inverse
+a=M.bidict()
+print(len(a),bool(a),c["x"],b["a"],B({"": "😃"}).inverse["😃"])
+""")
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr,desc(actual)
+            expected=b"value x\nvalue a\nvalue y\nvalue a\nvalue x\nvalue c\nx y c 2 True\n0 False c y \n"
+            assert actual.stdout==expected,desc(actual)
+        check("bidict: forward/inverse, aliases, duplicate keys and evaluation order",bidict_native_smoke)
+        def bidict_capacity_smoke():
+            mapping="{"+",".join(repr("k"+str(i))+":"+repr("v"+str(i)) for i in range(4096))+"}"
+            folder,path=case(bidict_prefix+"m=B("+mapping+")\nprint(len(m),m.inverse['v4095'],m['k0'])\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"4096 k4095 v0\n",desc(actual)
+        check("bidict: full 4096 pair capacity",bidict_capacity_smoke)
+        for statement in ('B(True)', 'B(1)', 'B({"a":1})', 'B({1:"a"})', 'B({"a":True})',
+                          'B(a="b")', 'B([("a","b")])', 'B({}, {})', 'B(**{"a":"b"})', 'B({**{}})',
+                          'm=B();m["a"]="b"', 'm=B();del m["a"]', 'm=B();m.clear()', 'm=B();print(m.inv)',
+                          'm=B();print(m==m)', 'm=B();print(m is m)', 'm=B();print("a" in m)',
+                          'm=B();print(m)', 'm=B();print(m[0])', 'from bidict import frozenbidict',
+                          'from bidict import *', 'from bidict import bidict as print'):
+            check("bidict: atomic reject "+statement,rejection,bidict_prefix+statement+"\n",line=2)
+        check("bidict: duplicate value",runtime_reject,bidict_prefix+'m=B({"a":"x","b":"x"})\n',2,b"ValueDuplicationError: duplicate bidict value")
+        check("bidict: missing inverse key",runtime_reject,bidict_prefix+'m=B({"a":"b"}).inverse\nprint(m["z"])\n',3,b"KeyError: missing bidict key")
+        check("bidict: string limit",runtime_reject,bidict_prefix+'m=B({"a":'+repr("x"*4097)+'})\n',2,b"bidict: string exceeds subset limit")
+        def bidict_runtime_inclusion():
+            for source,used in (("print(7)",False),("import bidict\nprint(7)",False),
+                                (bidict_prefix+"m=B()\nprint(len(m))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_bidict {" in out.stdout)==used
+        check("bidict: runtime included only on actual use",bidict_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
