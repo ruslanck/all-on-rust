@@ -124,6 +124,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [bidict](https://pypi.org/project/bidict/0.24.1/) | `bidict({str: str}).inverse`: двустороннее чтение, уникальные значения. |
 | [immutables](https://pypi.org/project/immutables/0.21/) | `Map({str: int}).set(str, int)`: неизменяемое отображение, сохраняет старые значения. |
 | [frozendict](https://pypi.org/project/frozendict/2.5.1/) | `frozendict({str: int}).get(str, int)`: неизменяемый словарь, обязательное целое значение по умолчанию. |
+| [multidict](https://pypi.org/project/multidict/7.3.0/) | `MultiDict([(str, int), ...]).getall(str)`: все значения в порядке вставки, новый список целых. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1096,6 +1097,37 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
 
+## multidict: ограниченное чтение повторяющихся ключей str → int
+
+```python
+from multidict import MultiDict
+m = MultiDict([("color", 7), ("Color", 9), ("color", 8)])
+print(m.getall("color"), len(m))  # [7, 8] 3
+```
+
+Явный import multidict или from multidict import MultiDict, допустимые
+псевдонимы. Пустой конструктор или один позиционный inline list/tuple
+из 0…4096 inline list/tuple пар ровно из двух элементов str → int,
+без распаковки. Элементы и пары вычисляются слева направо, повторные
+ключи и порядок сохраняются, как и регистр. Значения — exact nonbool
+int, signed i128. Каждый ключ (включая поиск) не более 4096 байт UTF-8;
+Unicode-скаляры и NUL допустимы. Нативный Rc<Vec<(String,i128)>>
+хранит пары, getall(key) требует ровно один позиционный str и находит
+все совпадающие ключи; создаётся новый list[int] при каждом вызове.
+Возвращённые списки допускают уже поддерживаемые операции list[int].
+При отсутствии ключа — KeyError с координатой исходника без точного
+Python repr. Поддерживаются именованный объект или непосредственный
+конструктор, алиасы/перепривязка, len (число пар, не уникальных ключей)
+и bool/truth. Не поддерживаются default в getall, изменение объекта,
+индексация MultiDict, итерация объекта, kwargs, dict-конструктор,
+форматирование/сравнение/identity/membership или другие API.
+Нет Python runtime. Эталон: официальный pure Python multidict 7.3.0
+wheel SHA256 `d1d864bdcc5bc0e1cbd1d0c2a4ade7ce7e5474955440a60fb1fd6d0196657fdb`, CPython 3.12.16; Rust 1.96 на Linux x86_64,
+Windows не проверялся.
+`python3 tests/multidict_conformance.py --reference-wheel /path/to/multidict-7.3.0-py3-none-any.whl`
+проверяет хеш и использует wheel через PYTHONPATH только для эталона,
+без установки.
+
 ## frozendict: ограниченное чтение неизменяемого словаря str → int
 
 ```python
@@ -1124,7 +1156,8 @@ formatting/repr, сравнения, membership, identity, изменения,
 Эталон: официальный frozendict 2.5.1 pure Python wheel SHA256
 `b6e602e286b912beca1e12615f50eda6c74646b440c8cfde34221adee6c98c5e`, CPython 3.12.16; Rust 1.96 на Linux x86_64,
 Windows не проверялся.
-`python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl`
+`python3 tests/multidict_conformance.py --reference-wheel /path/to/multidict-7.3.0-py3-none-any.whl
+python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl`
 проверяет хеш и использует wheel через PYTHONPATH только для эталона,
 без установки.
 
@@ -1158,7 +1191,8 @@ membership, identity, изменения, хеширования и иных API
 SHA256
 `dad7c0c74b285cc0e555ec0e97acbdc6f1862fcd16b99abd612df3243732e741`,
 CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
-`python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl
+`python3 tests/multidict_conformance.py --reference-wheel /path/to/multidict-7.3.0-py3-none-any.whl
+python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl
 python3 tests/immutables_conformance.py --reference-wheel /path/to/immutables-0.21-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
 проверяет хеш, распаковывает wheel во временный каталог только эталона
 (без установки; C extension проверяется только у CPython).
@@ -2525,6 +2559,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/multidict_conformance.py --reference-wheel /path/to/multidict-7.3.0-py3-none-any.whl
 python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl
 python3 tests/immutables_conformance.py --reference-wheel /path/to/immutables-0.21-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/bidict_conformance.py --reference-wheel /path/to/bidict-0.24.1-py3-none-any.whl

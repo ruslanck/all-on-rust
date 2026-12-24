@@ -71,6 +71,7 @@ class Type(Enum):
     STR = ("str", "String")
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
+    MULTI_DICT = ("multidict.MultiDict[str, int]", "py_multidict::MultiDict")
     FROZEN_DICT = ("frozendict[str, int]", "py_frozendict::FrozenDict")
     IMMUTABLE_MAP = ("immutables.Map[str, int]", "py_immutables::Map")
     BIDICT = ("bidict.bidict[str, str]", "py_bidict::Map")
@@ -281,6 +282,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+MULTIDICT_REQUIRED_USE = "MultiDict() or one positional inline list/tuple of 0..4096 inline list/tuple str/int pairs; keys <=4096 UTF-8 bytes; exact nonbool int/i128 values; positional getall(str) gives fresh list[int] in insertion order, duplicate keys preserved; missing KeyError; len counts all pairs, truth/aliases; no default, mutation, subscript, display, ordering, comparison or other APIs"
 FROZENDICT_REQUIRED_USE = "frozendict() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional get(str,int) with required explicit int default, str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
 IMMUTABLES_REQUIRED_USE = "Map() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional set(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
 BIDICT_REQUIRED_USE = "bidict() or one positional inline dict of 0..4096 str pairs (each <=4096 UTF-8 bytes); last duplicate key wins before duplicate-value validation; read-only inverse, aliases, str lookup, len/truth; no object formatting, mutations, membership, comparisons or other APIs"
@@ -392,6 +394,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "multidict": ModuleAdapter({}, {"MultiDict": 1}),
     "frozendict": ModuleAdapter({}, {"frozendict": 1}),
     "immutables": ModuleAdapter({}, {"Map": 1}),
     "bidict": ModuleAdapter({}, {"bidict": 1}),
@@ -549,6 +552,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": MULTIDICT_REQUIRED_USE} if name == "multidict" else {}),
                 **({"required_use": FROZENDICT_REQUIRED_USE} if name == "frozendict" else {}),
                 **({"required_use": IMMUTABLES_REQUIRED_USE} if name == "immutables" else {}),
                 **({"required_use": BIDICT_REQUIRED_USE} if name == "bidict" else {}),
@@ -671,6 +675,8 @@ class Scope:
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.LRU_CACHE:
             self.compiler.error(name, "cannot use LRUCache as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.MULTI_DICT:
+            self.compiler.error(name, "cannot use MultiDict as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.FROZEN_DICT:
             self.compiler.error(name, "cannot use frozendict as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.IMMUTABLE_MAP:
@@ -815,6 +821,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_multidict = False
         self.needs_frozendict = False
         self.needs_immutables = False
         self.needs_bidict = False
@@ -1028,7 +1035,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1645,7 +1652,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (TomlTableType, AttrMapType, PydanticMapType)):
             return f"({s}).len() != 0"
@@ -1655,6 +1662,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.MULTI_DICT:
+            self.error(node, "MultiDict object formatting is unsupported")
         if value.kind == Type.FROZEN_DICT:
             self.error(node, "frozendict object formatting is unsupported")
         if value.kind == Type.IMMUTABLE_MAP:
@@ -1824,6 +1833,8 @@ class Compiler:
                 return v.text
             test = f"py_array::weakref::same(&{option(left)}, &{option(right)})"
             return Value(Type.BOOL, f"!({test})" if isinstance(op, ast.IsNot) else test)
+        if Type.MULTI_DICT in (left.kind, right.kind):
+            self.error(node, "MultiDict comparison and membership are unsupported")
         if Type.FROZEN_DICT in (left.kind, right.kind):
             self.error(node, "frozendict comparison and membership are unsupported")
         if Type.IMMUTABLE_MAP in (left.kind, right.kind):
@@ -2297,7 +2308,7 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -3105,6 +3116,11 @@ class Compiler:
             return node.id in scope.variables and scope.variables[node.id].kind == Type.FROZEN_DICT
         return isinstance(node, ast.Call) and self.module_member(node.func) == ("frozendict", "frozendict")
 
+    def is_multi_dict_receiver(self, node: ast.AST, scope: Scope) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in scope.variables and scope.variables[node.id].kind == Type.MULTI_DICT
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("multidict", "MultiDict")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if ((name in scope.variables and scope.variables[name].kind == Type.WEAK_ARRAY_REF)
@@ -3149,6 +3165,53 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("multidict", "MultiDict"):
+            items = []
+            if not node.args and not node.keywords:
+                pass
+            elif len(node.args) == 1 and not node.keywords:
+                source = node.args[0]
+                if not isinstance(source, (ast.List, ast.Tuple)) or len(source.elts) > 4096:
+                    self.error(source, "MultiDict requires inline list/tuple of 0..4096 str/int pairs")
+                pairs = []
+                for item in source.elts:
+                    if not isinstance(item, (ast.List, ast.Tuple)) or len(item.elts) != 2 or any(
+                            isinstance(arg, ast.Starred) for arg in item.elts):
+                        self.error(item, "MultiDict requires each inline pair to be a list/tuple of exactly two elements")
+                    pairs.append(item.elts)
+                all_literal = all(isinstance(key, ast.Constant) and type(key.value) is str
+                                  for key, _ in pairs) and all(
+                    (isinstance(v, ast.Constant) and type(v.value) is int)
+                    or (isinstance(v, ast.UnaryOp) and isinstance(v.op, (ast.UAdd, ast.USub))
+                        and isinstance(v.operand, ast.Constant) and type(v.operand.value) is int)
+                    for _, v in pairs)
+                for key, value in pairs:
+                    k = self.require(self.expr(key, scope), Type.STR, key)
+                    v = self.require(self.expr(value, scope), Type.INT, value)
+                    if all_literal:
+                        # Keep large literal sequences in static data.
+                        # Checked expressions above validate signed i128 bounds.
+                        num = value.value if isinstance(value, ast.Constant) else (
+                            -value.operand.value if isinstance(value.op, ast.USub) else value.operand.value)
+                        items.append(f"({rust_string(key.value)}, {num}_i128)")
+                    else:
+                        items.append(f"({k}, {v})")
+                if all_literal:
+                    self.needs_multidict = True
+                    return Value(Type.MULTI_DICT, f"py_multidict::MultiDict::new_literals(&[{', '.join(items)}], {self.location(node)})")
+            else:
+                self.error(node, "MultiDict requires no argument or one positional inline list/tuple of str/int pairs")
+            self.needs_multidict = True
+            return Value(Type.MULTI_DICT, f"py_multidict::MultiDict::new(vec![{', '.join(items)}], {self.location(node)})")
+        if (isinstance(node.func, ast.Attribute)
+                and self.is_multi_dict_receiver(node.func.value, scope)):
+            if node.func.attr != "getall" or len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+                self.error(node, "MultiDict supports only getall(key) with exactly one positional str argument; no default")
+            receiver_node = node.func.value
+            receiver = self.require(self.expr(receiver_node, scope), Type.MULTI_DICT, receiver_node)
+            key = node.args[0]
+            k = self.require(self.expr(key, scope), Type.STR, key)
+            return Value(Type.INT_LIST, f"({receiver}).getall({k}, {self.location(node)})")
         if binding == ("frozendict", "frozendict"):
             items = []
             if not node.args and not node.keywords:
@@ -4633,6 +4696,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_multidict, "py_multidict", "multidict.rs"),
                                          (self.needs_frozendict, "py_frozendict", "frozendict.rs"),
                                          (self.needs_immutables, "py_immutables", "immutables.rs"),
                                          (self.needs_bidict, "py_bidict", "bidict.rs"),

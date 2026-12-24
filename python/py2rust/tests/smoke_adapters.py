@@ -268,6 +268,7 @@ def main():
                 "bidict": ([], ["bidict"]),
                 "immutables": ([], ["Map"]),
                 "frozendict": ([], ["frozendict"]),
+                "multidict": ([], ["MultiDict"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -307,6 +308,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "multidict":
+                    expected["required_use"] = "MultiDict() or one positional inline list/tuple of 0..4096 inline list/tuple str/int pairs; keys <=4096 UTF-8 bytes; exact nonbool int/i128 values; positional getall(str) gives fresh list[int] in insertion order, duplicate keys preserved; missing KeyError; len counts all pairs, truth/aliases; no default, mutation, subscript, display, ordering, comparison or other APIs"
                 if name == "frozendict":
                     expected["required_use"] = "frozendict() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional get(str,int) with required explicit int default, str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
                 if name == "immutables":
@@ -1602,6 +1605,69 @@ print(F({"x":1}).get("x",9))
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_frozendict {" in out.stdout)==used
         check("frozendict: runtime included only on actual use",fr_runtime_inclusion)
+        md_prefix="from multidict import MultiDict as M\n"
+        def md_native_smoke():
+            folder,path=case(md_prefix+"""
+import multidict as md
+from heapq import heappush
+def key(s: str)->str:
+    print("key",s)
+    return s
+def val(n: int)->int:
+    print("val",n)
+    return n
+a=md.MultiDict([(key("x"),val(1)),[key("y"),val(2)],(key("x"),val(3))])
+alias=a
+a=M()
+r=alias.getall(key("x"))
+heappush(r,0)
+print(r, alias.getall("x"),alias.getall("y"),len(alias),len(a),bool(alias),bool(a))
+print(M([("x",1),("X",2),("x",3)]).getall("x"))
+""")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr,desc(actual)
+            expected=b"key x\nval 1\nkey y\nval 2\nkey x\nval 3\nkey x\n[0, 3, 1] [1, 3] [2] 3 0 True False\n[1, 3]\n"
+            assert actual.stdout==expected,desc(actual)
+        check("MultiDict: duplicate order, fresh list, aliases and evaluation order",md_native_smoke)
+        def md_capacity_smoke():
+            pairs="["+",".join("("+repr("x" if i%2 else "y")+","+str(i)+")" for i in range(4096))+"]"
+            folder,path=case(md_prefix+"m=M("+pairs+")\np=m.getall('x')\nprint(len(m),len(p),p[0],p[-1])\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"4096 2048 1 4095\n",desc(actual)
+        check("MultiDict: full 4096 capacity",md_capacity_smoke)
+        for statement in ('M(True)', 'M(1)', 'M({"a":1})', 'M([(1,2)])', 'M([("a",True)])',
+                          'M(a=1)', 'M([("a",)])', 'M([],[])', 'M(**{"a":1})', 'M([("a",1,2)])',
+                          'm=M();m["a"]=1', 'm=M();del m["a"]', 'm=M();m.add("a",2)', 'm=M();m.getall("a",[])',
+                          'm=M();print(m==m)', 'm=M();print(m is m)', 'm=M();print("a" in m)',
+                          'm=M();print(m)', 'm=M();print(m["a"])', 'from multidict import CIMultiDict',
+                          'from multidict import *', 'from multidict import MultiDict as print',
+                          'm=M();m.getall(key="a")', 'm=M();m.getall()', 'm=M();m.getall(1)'):
+            check("MultiDict: atomic reject "+statement,rejection,md_prefix+statement+"\n",line=2)
+        check("MultiDict: missing key",runtime_reject,md_prefix+'m=M([("a",1)])\nprint(m.getall("z"))\n',3,b"KeyError: missing MultiDict key")
+        check("MultiDict: input key limit",runtime_reject,md_prefix+'m=M([('+repr("x"*4097)+',1)])\n',2,b"MultiDict: key exceeds subset limit")
+        check("MultiDict: query key limit",runtime_reject,md_prefix+'m=M()\nprint(m.getall('+repr("x"*4097)+'))\n',3,b"MultiDict: key exceeds subset limit")
+        def md_runtime_inclusion():
+            for source,used in (("print(7)",False),("import multidict\nprint(7)",False),
+                                (md_prefix+"m=M()\nprint(len(m))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_multidict {" in out.stdout)==used
+        check("MultiDict: runtime included only on actual use",md_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
