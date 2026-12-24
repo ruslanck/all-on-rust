@@ -269,6 +269,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
 ASYNCIO_REQUIRED_USE = 'Top-level typed async def (existing scalar/bytes positional arguments and return or None); direct run(name(args)) in module-level expressions only; await sleep(literal int 0) in coroutine returns None, no binding None; actual Rust single-task Future/yield, sequential runs; no stored coroutine, arbitrary await, nested run, tasks, timers, event-loop access, concurrency or other API'
+PLATFORM_REQUIRED_USE = 'system() no arguments -> str; Rust target OS linux -> Linux, windows -> Windows, macos -> Darwin, other targets fail at call; native target selection, not translator host; no environment access, commands, OS probes or other APIs'
 SOCKET_REQUIRED_USE = 'inet_aton(one positional str expression): four canonical decimal ASCII octets 0..255, no leading zeros except 0; inet_ntoa(one positional bytes expression, exactly four bytes); native bytes/string conversion in network byte order; reject legacy short/octal/hex/whitespace and NUL, no sockets, network, DNS or other APIs'
 CONCURRENT_REQUIRED_USE = 'concurrent.futures.Future() no arguments; set_result(one positional signed i128 int, not bool) -> None (no binding of None), result() -> int only completed; shared single-threaded state, aliases/reassignment, object truth, identity/equality with Future; repeat set_result emits InvalidStateError: FINISHED without object repr; pending result fails explicitly (no wait); no timeout, cancellation, executors, threads, formatting, ordering or other API'
 THREADING_REQUIRED_USE = 'Event() no arguments; single-threaded shared boolean flag initially false; set()/clear() -> None (no binding of None), is_set() -> bool, aliases/reassignment, object truth, Event-to-Event identity and equality; no waits, threads, timeout, synchronization, GIL, formatting, ordering or other API'
@@ -404,6 +405,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "weakref": ModuleAdapter({}, {"ref": 1}),
     "asyncio": ModuleAdapter({}, {"run": 1, "sleep": 1}),
+    "platform": ModuleAdapter({}, {"system": 0}),
     "socket": ModuleAdapter({}, {"inet_aton": 1, "inet_ntoa": 1}),
     "concurrent": ModuleAdapter({}, {"Future": 0}),
     "threading": ModuleAdapter({}, {"Event": 0}),
@@ -474,6 +476,7 @@ def capabilities() -> dict:
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
                 **({"required_use": ASYNCIO_REQUIRED_USE} if name == "asyncio" else {}),
+                **({"required_use": PLATFORM_REQUIRED_USE} if name == "platform" else {}),
                 **({"required_use": SOCKET_REQUIRED_USE} if name == "socket" else {}),
                 **({"required_use": CONCURRENT_REQUIRED_USE} if name == "concurrent" else {}),
                 **({"required_use": THREADING_REQUIRED_USE} if name == "threading" else {}),
@@ -643,6 +646,7 @@ class Compiler:
         self.needs_array = False
         self.needs_weakref = False
         self.needs_asyncio = False
+        self.needs_platform = False
         self.needs_socket = False
         self.needs_concurrent = False
         self.needs_threading = False
@@ -841,7 +845,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2698,6 +2702,11 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("platform", "system"):
+            if node.args or node.keywords:
+                self.error(node, "platform.system takes no arguments in this subset")
+            self.needs_platform = True
+            return Value(Type.STR, f"py_platform::system({self.location(node)})")
         if binding in {("socket", "inet_aton"), ("socket", "inet_ntoa")}:
             method = binding[1]
             if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
@@ -3765,6 +3774,7 @@ class Compiler:
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
+                                         (self.needs_platform, "py_platform", "platform.rs"),
                                          (self.needs_socket, "py_socket", "socket.rs"),
                                          (self.needs_concurrent, "py_concurrent", "concurrent.rs"),
                                          (self.needs_threading, "py_threading", "threading.rs"),

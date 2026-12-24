@@ -191,6 +191,7 @@ def main():
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
                 "weakref": ([], ["ref"]),
+                "platform": ([], ["system"]),
                 "socket": ([], ["inet_aton", "inet_ntoa"]),
                 "concurrent": ([], ["Future"]),
                 "asyncio": ([], ["run", "sleep"]),
@@ -330,6 +331,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "platform":
+                    expected["required_use"] = 'system() no arguments -> str; Rust target OS linux -> Linux, windows -> Windows, macos -> Darwin, other targets fail at call; native target selection, not translator host; no environment access, commands, OS probes or other APIs'
                 if name == "socket":
                     expected["required_use"] = 'inet_aton(one positional str expression): four canonical decimal ASCII octets 0..255, no leading zeros except 0; inet_ntoa(one positional bytes expression, exactly four bytes); native bytes/string conversion in network byte order; reject legacy short/octal/hex/whitespace and NUL, no sockets, network, DNS or other APIs'
                 if name == "concurrent":
@@ -791,6 +794,34 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("platform: target OS name, aliases and typed strings", positive, """
+            import platform
+            import platform as P
+            from platform import system as OS
+            def name() -> str:
+                return OS()
+            x: str = name()
+            print(x, len(x), x == P.system(), platform.system() == x)
+            print("OS: " + P.system(), bool(OS()))
+            print(False and bool(OS()), True or bool(P.system()))
+        """)
+        platform_prefix="import platform as P\nfrom platform import system as OS\n"
+        for statement in (
+            "OS(1)", "OS(*[])", "OS(**{})", "OS(name='Linux')", "P.machine()",
+            "P.release()", "P.system", "from platform import uname",
+            "from platform import *", "from platform import system as print",
+            "import platform as __builtins__", "OS=1", "P=1",
+        ):
+            check("platform: atomic reject "+statement, rejection, platform_prefix+statement+"\n", line=3)
+        def platform_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import platform\nprint(7)", False),
+                                 ("from platform import system as OS\nprint(OS())", True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_platform {" in out.stdout)==used
+                assert (b"std::env::consts::OS" in out.stdout)==used
+        check("platform: runtime included only on actual use", platform_runtime_inclusion)
         check("socket: IPv4 network-order conversion, aliases, composition", positive, """
             import socket
             import socket as S
