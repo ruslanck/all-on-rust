@@ -244,6 +244,8 @@ EMAIL_REQUIRED_USE = ("email.utils.format_datetime(inline datetime with signed i
                       "tzinfo, optional literal bool usegmt); no other time zones or datetime operations")
 URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
+MATPLOTLIB_IMPORT = "matplotlib.pyplot"
+MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
 CONCURRENT_IMPORT = "concurrent.futures"
 CONCURRENT_PACKAGE = ("concurrent", "<package>")
 URLLIB_REQUIRED_USE = ("urllib.parse.quote(one str expression, optional literal str safe default '/'; "
@@ -269,6 +271,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
 ASYNCIO_REQUIRED_USE = 'Top-level typed async def (existing scalar/bytes positional arguments and return or None); direct run(name(args)) in module-level expressions only; await sleep(literal int 0) in coroutine returns None, no binding None; actual Rust single-task Future/yield, sequential runs; no stored coroutine, arbitrary await, nested run, tasks, timers, event-loop access, concurrency or other API'
+MATPLOTLIB_REQUIRED_USE = 'matplotlib.pyplot only: one direct top-level plot(xs, ys), then one direct top-level savefig(literal "out.svg"); positional lists/tuples of int/float expressions or named list[int], no bool; equal lengths 2..127, finite abs<=1e6, nonconstant span >=1e-6*max(1,maxabs); snapshot at plot, default line geometry and fixed SVG viewBox, simple native ticks; exclusive new output, no overwrite/other paths/figure objects/GUI/config/other APIs; not pixel or full pyplot parity'
 RANDOM_REQUIRED_USE = 'Random(one positional nonnegative int expression in signed i128 range, not bool).random() -> float; immediate first 53-bit MT19937 result matching CPython 3.12.16 integer seeding, fresh generator every call; no stored generator/method, other seed types, default/system entropy, global state, cryptographic use or other APIs'
 LOCALE_REQUIRED_USE = 'localeconv() zero-argument immediate subscript by one of the 18 known literal str field keys; fixed C locale only (CPython 3.12.16 Linux CHAR_MAX=127), str/int/fresh list[int] results; no whole dictionary, stored call, host locale/environment, files, setlocale or other APIs'
 GETTEXT_REQUIRED_USE = 'NullTranslations() inline zero-argument constructor only; gettext(one positional str) -> str, ngettext(two positional str expressions and signed i128 int, not bool) -> str, singular if n == 1 else plural; all arguments evaluated left to right; no stored instance/method, fallback, catalog, locale, files, installation or other APIs'
@@ -408,6 +411,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "weakref": ModuleAdapter({}, {"ref": 1}),
     "asyncio": ModuleAdapter({}, {"run": 1, "sleep": 1}),
+    "matplotlib": ModuleAdapter({}, {"plot": 2, "savefig": 1}),
     "random": ModuleAdapter({}, {"Random": 1}),
     "locale": ModuleAdapter({}, {"localeconv": 0}),
     "gettext": ModuleAdapter({}, {"NullTranslations": 0}),
@@ -482,6 +486,7 @@ def capabilities() -> dict:
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
                 **({"required_use": ASYNCIO_REQUIRED_USE} if name == "asyncio" else {}),
+                **({"required_use": MATPLOTLIB_REQUIRED_USE} if name == "matplotlib" else {}),
                 **({"required_use": RANDOM_REQUIRED_USE} if name == "random" else {}),
                 **({"required_use": LOCALE_REQUIRED_USE} if name == "locale" else {}),
                 **({"required_use": GETTEXT_REQUIRED_USE} if name == "gettext" else {}),
@@ -655,6 +660,9 @@ class Compiler:
         self.needs_array = False
         self.needs_weakref = False
         self.needs_asyncio = False
+        self.needs_matplotlib = False
+        self.matplotlib_plot = None
+        self.matplotlib_save = None
         self.needs_random = False
         self.needs_locale = False
         self.needs_gettext = False
@@ -788,6 +796,11 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name == MATPLOTLIB_IMPORT:
+                    bindings.append((alias, ("matplotlib", None) if alias.asname else MATPLOTLIB_PACKAGE))
+                    continue
+                if alias.name == "matplotlib":
+                    self.error(alias, f"import the supported {MATPLOTLIB_IMPORT} module explicitly")
                 if alias.name == CONCURRENT_IMPORT:
                     bindings.append((alias, ("concurrent", None) if alias.asname else CONCURRENT_PACKAGE))
                     continue
@@ -812,7 +825,12 @@ class Compiler:
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            if module == "concurrent":
+            if module == "matplotlib":
+                for alias in node.names:
+                    if alias.name != "pyplot":
+                        self.error(alias, "matplotlib exposes only the pyplot module in this subset")
+                    bindings.append((alias, ("matplotlib", None)))
+            elif module == "concurrent":
                 for alias in node.names:
                     if alias.name != "futures":
                         self.error(alias, "concurrent exposes only the futures module in this subset")
@@ -840,7 +858,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent"}.get(module, module)
+                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -851,13 +869,13 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE) else alias.asname or alias.name
             if binding[0] == "typing" and (
                     name in vars(builtins) or (name.startswith("__") and name.endswith("__"))):
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1027,7 +1045,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1040,6 +1058,10 @@ class Compiler:
                     and isinstance(receiver.value.value, ast.Name)
                     and self.imports.get(receiver.value.value.id) == XML_PACKAGE):
                 return "xml", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "pyplot"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == MATPLOTLIB_PACKAGE):
+                return "matplotlib", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "futures"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == CONCURRENT_PACKAGE):
@@ -2733,6 +2755,8 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding and binding[0] == "matplotlib":
+            self.error(node, "matplotlib supports only standalone top-level pyplot.plot(xs, ys) and pyplot.savefig('out.svg')")
         if binding == ("random", "Random"):
             self.error(node, "random requires immediate Random(nonnegative int).random()")
         if (isinstance(node.func, ast.Attribute)
@@ -3572,6 +3596,17 @@ class Compiler:
             "}",
         ]
 
+    def matplotlib_axis(self, node: ast.expr, scope: Scope) -> str:
+        if isinstance(node, (ast.List, ast.Tuple)):
+            if not 2 <= len(node.elts) <= 127 or any(isinstance(arg, ast.Starred) for arg in node.elts):
+                self.error(node, "pyplot.plot requires a display of 2..127 positional numeric elements")
+            items = [self.to_float(self.expr(element, scope), element) for element in node.elts]
+            return f"py_matplotlib::Input::Numbers(vec![{', '.join(items)}])"
+        if not isinstance(node, ast.Name):
+            self.error(node, "pyplot.plot requires a numeric list/tuple display or a named list[int]")
+        ref = self.require(self.expr(node, scope), Type.INT_LIST, node)
+        return f"py_matplotlib::Input::Ints({ref})"
+
     def stmt(self, node: ast.stmt, scope: Scope) -> list[str]:
         if isinstance(node, ast.With):
             if any(isinstance(i.context_expr, ast.Call)
@@ -3641,6 +3676,20 @@ class Compiler:
             return [f"{variable.rust_name} = Some({out.text});"]
         if isinstance(node, ast.Expr):
             call = node.value
+            binding = self.module_member(call.func) if isinstance(call, ast.Call) else None
+            if binding and binding[0] == "matplotlib":
+                if call is self.matplotlib_plot:
+                    if (len(call.args) != 2 or call.keywords or any(isinstance(arg, ast.Starred) for arg in call.args)):
+                        self.error(call, "pyplot.plot requires exactly two positional axes")
+                    x, y = [self.matplotlib_axis(arg, scope) for arg in call.args]
+                    self.needs_matplotlib = True
+                    return [f"let py_matplotlib_plot = py_matplotlib::plot({x}, {y}, {self.location(call)});"]
+                if call is self.matplotlib_save:
+                    if (len(call.args) != 1 or call.keywords or not isinstance(call.args[0], ast.Constant)
+                            or type(call.args[0].value) is not str or call.args[0].value != "out.svg"):
+                        self.error(call, "pyplot.savefig requires the single literal filename 'out.svg'")
+                    return [f"py_matplotlib_plot.savefig({self.location(call)});"]
+                self.error(call, "matplotlib supports only one direct top-level plot, followed by one direct top-level savefig")
             if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
                     and call.func.attr == "assertEqual"
                     and isinstance(constructor := call.func.value, ast.Call)
@@ -3819,6 +3868,15 @@ class Compiler:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name in {
                         "__warningregistry__", "__name__", "__builtins__"}:
                     self.error(node, "cannot replace special module warning state")
+        # No implicit pyplot global state: validate the entire top-level pair
+        # before compiling, and allow these exact statement nodes only.
+        matplotlib_calls = [n.value for n in main_nodes
+                            if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
+                            and self.module_member(n.value.func) in {("matplotlib", "plot"), ("matplotlib", "savefig")}]
+        if matplotlib_calls:
+            if len(matplotlib_calls) != 2 or [self.module_member(c.func)[1] for c in matplotlib_calls] != ["plot", "savefig"]:
+                self.error(matplotlib_calls[0], "matplotlib requires exactly one direct top-level plot followed by savefig")
+            self.matplotlib_plot, self.matplotlib_save = matplotlib_calls
         funcs = [self.compile_function(fn) for fn in (*self.functions.values(), *self.async_functions.values())]
         scope = Scope(self)
         main_body = self.block(main_nodes, scope)
@@ -3839,6 +3897,7 @@ class Compiler:
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
+                                         (self.needs_matplotlib, "py_matplotlib", "matplotlib.rs"),
                                          (self.needs_random, "py_random", "random.rs"),
                                          (self.needs_locale, "py_locale", "locale.rs"),
                                          (self.needs_gettext, "py_gettext", "gettext.rs"),

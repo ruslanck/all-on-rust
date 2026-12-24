@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [matplotlib](https://matplotlib.org/3.10.8/api/_as_gen/matplotlib.pyplot.plot.html) | Одна линия pyplot.plot(xs, ys) и savefig("out.svg") в новый SVG-файл; нативная геометрия, не полная Matplotlib. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1039,6 +1040,45 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## matplotlib: одна линия в новом SVG-файле
+
+```python
+import matplotlib.pyplot as plt
+xs = [0, 1, 2, 3]
+ys = [2, 4, 1, 5]
+plt.plot(xs, ys)
+plt.savefig("out.svg")
+```
+
+Допустимы `import matplotlib.pyplot` (включая as), `from matplotlib import pyplot`
+и `from matplotlib.pyplot import plot, savefig` с псевдонимами. Только одна пара
+непосредственных выражений верхнего уровня: `plot(xs, ys)`, затем
+`savefig("out.svg")`. Перед ними и между ними допустимы другие операции
+подмножества. Для каждой оси — список либо кортеж непосредственно в вызове
+из выражений int/i128 или float/f64 (не bool), либо именованный list[int].
+После вычисления обоих аргументов слева направо создаются снимки данных.
+Требуются равные длины 2…127, конечные координаты с |v| ≤ 1 000 000;
+непостоянная ось должна иметь размах не менее `1e-6 * max(1, maxabs)`.
+Допускаются постоянные оси, обратный порядок X и повторяющиеся точки.
+
+В Rust строится одна линейная ломаная с координатами default figure/axes
+Matplotlib 3.10.8 (viewBox 460.8 × 345.6, поля осей и 5% запас,
+расширение постоянных осей). Нативные рамка, подписи делений и шрифт
+**не являются точной копией Matplotlib**; не обещается совпадение XML,
+локатора делений или пикселей. SVG создаётся только при savefig, строго
+`out.svg` в текущем рабочем каталоге, эксклюзивно: существующее имя,
+ссылка или каталог отклоняются. Ошибка записи после создания может
+оставить неполный новый файл; прежние файлы никогда не перезаписываются.
+Никаких произвольных путей, форматов, объектов figure/axes/Line2D,
+дополнительных линий, параметров стилей, GUI, matplotlibrc, внешних
+шрифтов/ресурсов в Rust или прочих API. Незнакомый синтаксис отклоняется
+при переводе, динамические ограничения и I/O — с координатами при запуске.
+Проверено по действительной установленной Matplotlib 3.10.8 и CPython
+3.12.16 (default rcParams, Agg/SVG, геометрия полилинии с допуском 0.0001
+SVG pt, Linux x86_64). Windows не проверен. Не требуется Matplotlib при
+переводе или исполнении Rust. Для отдельной сверки нужен установленный
+эталон Matplotlib 3.10.8: `python3 tests/matplotlib_conformance.py`.
+
 ## random: первый результат детерминированного генератора
 
 ```python
@@ -1907,6 +1947,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/matplotlib_conformance.py         # реальная Matplotlib 3.10.8 нужна только для эталона
 python3 tests/random_conformance.py             # первый MT19937 random(), debug и -O
 python3 tests/locale_conformance.py             # фиксированные поля C-локали, debug и -O
 python3 tests/gettext_conformance.py            # NullTranslations, debug и -O

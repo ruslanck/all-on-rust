@@ -310,7 +310,7 @@ def main():
 
         check("unsupported telebot import is atomic", lambda: unsupported("import telebot", "telebot"))
         check("unsupported matplotlib import is atomic",
-              lambda: unsupported("from matplotlib import pyplot", "matplotlib"))
+              lambda: unsupported("from matplotlib import colors", "matplotlib"))
         check("late unsupported import emits no partial Rust",
               lambda: unsupported("import telebot", "", prefix='print("before failure")\n\n'))
         check("invalid Python reports the source location",

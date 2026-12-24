@@ -191,6 +191,7 @@ def main():
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
                 "weakref": ([], ["ref"]),
+                "matplotlib": ([], ["plot", "savefig"]),
                 "random": ([], ["Random"]),
                 "locale": ([], ["localeconv"]),
                 "gettext": ([], ["NullTranslations"]),
@@ -334,6 +335,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "matplotlib":
+                    expected["required_use"] = 'matplotlib.pyplot only: one direct top-level plot(xs, ys), then one direct top-level savefig(literal "out.svg"); positional lists/tuples of int/float expressions or named list[int], no bool; equal lengths 2..127, finite abs<=1e6, nonconstant span >=1e-6*max(1,maxabs); snapshot at plot, default line geometry and fixed SVG viewBox, simple native ticks; exclusive new output, no overwrite/other paths/figure objects/GUI/config/other APIs; not pixel or full pyplot parity'
                 if name == "random":
                     expected["required_use"] = 'Random(one positional nonnegative int expression in signed i128 range, not bool).random() -> float; immediate first 53-bit MT19937 result matching CPython 3.12.16 integer seeding, fresh generator every call; no stored generator/method, other seed types, default/system entropy, global state, cryptographic use or other APIs'
                 if name == "locale":
@@ -803,6 +806,54 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        def matplotlib_svg_smoke():
+            folder,path = case("""
+                from matplotlib import pyplot as P
+                from matplotlib.pyplot import savefig as Save
+                xs = [0, 2, 4]
+                P.plot(xs, (1, 5.0, 2))
+                print(7)
+                Save('out.svg')
+            """)
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable, converter, path, "-o", rust], folder)
+            assert translated.returncode==0, desc(translated)
+            assert not (folder/"out.svg").exists()
+            built=run([rustc,"--edition=2021",rust,"-o",binary], folder)
+            assert built.returncode==0, desc(built)
+            path.unlink()
+            isolate=folder/"isolated";isolate.mkdir()
+            actual=run([binary],isolate,run_env=native_env)
+            elapsed["native"] += 1
+            assert actual.returncode==0 and actual.stdout==b"7\n" and not actual.stderr, desc(actual)
+            out=isolate/"out.svg";data=out.read_bytes()
+            assert b'viewBox="0 0 460.8 345.6"' in data
+            assert b'd="M 73.832727 295.488000 L 236.160000 53.568000 L 398.487273 235.008000"' in data
+            second=run([binary],isolate,run_env=native_env)
+            assert second.returncode!=0 and b"requires a new exclusive out.svg" in second.stderr
+            assert out.read_bytes()==data
+        check("matplotlib: actual native SVG geometry and exclusive output", matplotlib_svg_smoke)
+        mpl_prefix = "import matplotlib.pyplot as P\n"
+        for statement in (
+            "P.plot([1,2], [2,1])", "P.savefig('out.svg')", "P.savefig('out.svg'); P.plot([1,2],[2,1])",
+            "P.plot([1,2],[2,1]); P.savefig('bad.svg')", "P.plot([1,2],[2,1]); P.savefig('../out.svg')",
+            "P.plot([1,2],[2,1], 'r'); P.savefig('out.svg')", "P.plot([True,2],[2,1]); P.savefig('out.svg')",
+            "P.plot([1],[2,1]); P.savefig('out.svg')", "P.plot([1,2],[2,1],linewidth=3); P.savefig('out.svg')",
+            "P.plot([1,2],[2,1]); P.savefig('out.svg'); P.savefig('out.svg')", "P.show()", "import matplotlib",
+            "from matplotlib import colors", "from matplotlib.pyplot import close", "from matplotlib.pyplot import *",
+            "P=1", "line=P.plot([1,2],[2,1])", "P.plot([1,2],[2,1]); P.savefig('out.svg', dpi=72)",
+        ):
+            check("matplotlib: atomic reject "+statement,rejection,mpl_prefix+statement+"\n",line=2)
+        check("matplotlib: invalid lengths rejected at runtime",runtime_reject,
+              mpl_prefix+"P.plot([1,2],[1,2,3]); P.savefig('out.svg')\n",2,token=b"same number of points")
+        def matplotlib_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import matplotlib.pyplot as P\nprint(7)", False),
+                                 ("import matplotlib.pyplot as P\nP.plot([1,2],[1,2]); P.savefig('out.svg')", True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_matplotlib {" in out.stdout)==used
+        check("matplotlib: runtime included only on actual use",matplotlib_runtime_inclusion)
         check("random: exact first 53-bit result, aliases and dynamic seeds", positive, """
             import random
             import random as R
