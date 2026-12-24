@@ -179,7 +179,16 @@ class TomlTableType:
         return None
 
 
-Kind = Type | RecordType | NamespaceType | TomlTableType
+@dataclass(frozen=True)
+class AttrMapType:
+    # The static key set determines supported projections. Insertion order is
+    # an independent native instance property, like Python dict's order.
+    fields: frozenset[str]
+    py = "cattrs unstructured int mapping"
+    rs = "py_cattrs::IntDict"
+
+
+Kind = Type | RecordType | NamespaceType | TomlTableType | AttrMapType
 
 
 @dataclass(frozen=True)
@@ -339,6 +348,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "csv": ModuleAdapter({}, {"reader": 1}),
     "dataclasses": ModuleAdapter({}, {}, decorators=("dataclass",)),
     "attrs": ModuleAdapter({}, {"field": 0}, decorators=("define",)),
+    "cattrs": ModuleAdapter({}, {"unstructure": 1}),
     "datetime": ModuleAdapter({}, {"date": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "difflib": ModuleAdapter({}, {"SequenceMatcher": 3}),
@@ -452,6 +462,8 @@ def capabilities() -> dict:
                 **({"decorators": ["define"],
                     "required_use": "single top-level @define or @define(); 1..64 required public ASCII int fields, optional zero-argument field() marker, positional i128 construction, read-only record fields/display/str/truth/equality; no defaults, options, mutation, hooks, ordering, reflection or legacy attr module"}
                    if name == "attrs" else {}),
+                **({"required_use": "unstructure(one positional supported attrs.define record with 1..64 required int/i128 fields); fresh ordered read-only dict subset, print/str/plain interpolation, len/truth, literal known str-key projections, equality/inequality independent of order/class; no dataclass, kwargs, dynamic keys, mutation, converters, hooks, iteration, other APIs or general dicts"}
+                   if name == "cattrs" else {}),
                 **({"class_bases": list(adapter.class_bases),
                     "required_use": "top-level IntEnum with signed integer literal members; Class.MEMBER.name or .value"}
                    if adapter.class_bases else {}),
@@ -590,6 +602,8 @@ class Scope:
         if (self.signature is None and name.id in {"__annotations__", "__builtins__"}
                 and isinstance(kind, TomlTableType)):
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and isinstance(kind, AttrMapType):
+            self.compiler.error(name, "cannot use a cattrs mapping as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.ZONE_OFFSET:
             self.compiler.error(name, "cannot use a UTC timedelta as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.CONFIG:
@@ -666,6 +680,7 @@ class Compiler:
         self.needs_weakref = False
         self.needs_asyncio = False
         self.needs_matplotlib = False
+        self.needs_cattrs = False
         self.matplotlib_plot = None
         self.matplotlib_save = None
         self.needs_random = False
@@ -883,7 +898,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1269,6 +1284,12 @@ class Compiler:
                         and -2 <= sign * literal.value <= 1):
                     self.error(key, "token coordinate requires a signed literal index from -2 to 1")
                 return Value(Type.INT, f"({obj.text}).field({(sign * literal.value) % 2})")
+            if isinstance(obj.kind, AttrMapType):
+                if not (isinstance(key, ast.Constant) and type(key.value) is str):
+                    self.error(key, "cattrs mapping requires a literal str field key")
+                if key.value not in obj.kind.fields:
+                    self.error(key, f"cattrs mapping key {key.value!r} is absent from the static schema")
+                return Value(Type.INT, f"({obj.text}).int_at({rust_string(key.value)})")
             if isinstance(obj.kind, TomlTableType):
                 if not (isinstance(key, ast.Constant) and type(key.value) is str
                         and re.fullmatch(_TOML_NAME, key.value)):
@@ -1391,7 +1412,7 @@ class Compiler:
             return f"!({s}).is_empty()"
         if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
-        if isinstance(value.kind, TomlTableType):
+        if isinstance(value.kind, (TomlTableType, AttrMapType)):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
@@ -1451,7 +1472,7 @@ class Compiler:
             return f"({value.text}).text()"
         if value.kind == Type.ZONE_OFFSET:
             return f"({value.text}).to_string()"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.SQL_ROW, Type.HSV):
+        if isinstance(value.kind, (RecordType, NamespaceType, AttrMapType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.SQL_ROW, Type.HSV):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
@@ -1559,6 +1580,11 @@ class Compiler:
         token = COMPARE_RUST.get(type(op))
         if token is None:
             self.error(node, f"unsupported comparison {type(op).__name__}")
+        if isinstance(left.kind, AttrMapType) or isinstance(right.kind, AttrMapType):
+            if not (isinstance(left.kind, AttrMapType) and isinstance(right.kind, AttrMapType)
+                    and isinstance(op, (ast.Eq, ast.NotEq))):
+                self.error(node, "cattrs mappings support only equality/inequality with another supported mapping")
+            return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if isinstance(left.kind, NamespaceType) and isinstance(right.kind, NamespaceType):
             if not isinstance(op, (ast.Eq, ast.NotEq)):
                 self.error(node, "SimpleNamespace supports == and != but not ordering")
@@ -1978,7 +2004,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
-            if isinstance(arg.kind, TomlTableType):
+            if isinstance(arg.kind, (TomlTableType, AttrMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
             if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
@@ -2794,6 +2820,18 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding and binding[0] == "cattrs":
+            if binding[1] != "unstructure":
+                self.error(node, "only cattrs.unstructure is supported")
+            if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+                self.error(node, "cattrs.unstructure requires exactly one positional attrs record")
+            record = self.expr(node.args[0], scope)
+            if not isinstance(record.kind, RecordType) or record.kind.origin != "attrs":
+                self.error(node.args[0], "cattrs.unstructure requires a supported attrs.define record")
+            labels = ", ".join(map(rust_string, record.kind.fields))
+            self.needs_cattrs = True
+            return Value(AttrMapType(frozenset(record.kind.fields)),
+                         f"py_cattrs::IntDict::unstructure({record.text}, &[{labels}])")
         if binding and binding[0] == "attrs":
             self.error(node, "attrs.define is only a static class decorator; attrs.field() only an annotated required field marker")
         if binding and binding[0] == "matplotlib":
@@ -3947,6 +3985,7 @@ class Compiler:
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
                                          (self.needs_matplotlib, "py_matplotlib", "matplotlib.rs"),
+                                         (self.needs_cattrs, "py_cattrs", "cattrs.rs"),
                                          (self.needs_random, "py_random", "random.rs"),
                                          (self.needs_locale, "py_locale", "locale.rs"),
                                          (self.needs_gettext, "py_gettext", "gettext.rs"),

@@ -110,6 +110,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
 | [matplotlib](https://matplotlib.org/3.10.8/api/_as_gen/matplotlib.pyplot.plot.html) | Одна линия pyplot.plot(xs, ys) и savefig("out.svg") в новый SVG-файл; нативная геометрия, не полная Matplotlib. |
 | [attrs](https://www.attrs.org/en/26.1.0/api.html) | `define` и `field()` в статической записи с обязательными полями `int`; нативное создание, чтение, вывод и равенство. |
+| [cattrs](https://pypi.org/project/cattrs/26.2.1/) | `unstructure` поддержанной записи `attrs.define`: упорядоченная отображаемая форма обязательных `int` полей, только чтение. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1082,6 +1083,47 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
 
+## cattrs: преобразование обязательных полей attrs в отображение
+
+```python
+import attrs
+from cattrs import unstructure as convert
+
+@attrs.define
+class Point:
+    y: int = attrs.field()
+    x: int
+
+p = Point(-4, 9)
+d = convert(p)
+print(d, d["x"], len(d))
+# {'y': -4, 'x': 9} 9 2
+```
+
+`cattrs.unstructure(value)` с одним позиционным выражением поддержанной
+выше записи `attrs.define` (1…64 обязательных int/i128 полей без bool),
+включая непосредственный конструктор, переменную и совместимые выражения.
+Разрешены явные `import cattrs` или `from cattrs import unstructure` и
+псевдонимы. Аргумент вычисляется один раз; результат — новый снимок пар
+«имя, значение» в порядке объявления полей. Допустимы присваивание и
+алиасы; тип переменной фиксирует набор ключей, но порядок — свойство
+самого значения. Вывод, `str`, простая интерполяция, `len`/истинность,
+чтение по известному литеральному строковому ключу и `==`/`!=` между
+двумя такими результатами соответствуют dict; равенство игнорирует порядок
+и класс происхождения, чтение выполняется по имени. Неизвестный литеральный
+или нелитеральный ключ отклоняется при переводе.
+
+Это ограниченное **неизменяемое** отображение, не полноценный Python dict.
+Нет произвольных dict-литералов, записи/удаления, методов и итерации,
+сравнений с другими типами, идентичности/рефлексии, dataclasses и иных
+объектов, `unstructure_as`, именованных аргументов, converter, hooks,
+динамических преобразований или прочих API. Нативный Rust включает
+небольшой модуль только при использовании; без Python runtime и внешних
+зависимостей. Проверено по cattrs 26.2.1, attrs 26.1.0 и CPython 3.12.16
+на Linux x86_64; Windows не проверялся. `python3 tests/cattrs_conformance.py`
+использует уже доступный эталонный пакет (например, заранее проверенный
+wheel cattrs 26.2.1 через PYTHONPATH), ничего не устанавливает.
+
 ## matplotlib: одна линия в новом SVG-файле
 
 ```python
@@ -1989,6 +2031,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/cattrs_conformance.py             # эталон cattrs 26.2.1 через установленный пакет или проверенный wheel
 python3 tests/attrs_conformance.py              # реальный attrs 26.1.0 нужен только для эталона
 python3 tests/matplotlib_conformance.py         # реальная Matplotlib 3.10.8 нужна только для эталона
 python3 tests/random_conformance.py             # первый MT19937 random(), debug и -O

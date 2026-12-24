@@ -254,6 +254,7 @@ def main():
                 "copy": ([], ["copy"]),
                 "dataclasses": ([], []),
                 "attrs": ([], ["field"]),
+                "cattrs": ([], ["unstructure"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -293,6 +294,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "cattrs":
+                    expected["required_use"] = "unstructure(one positional supported attrs.define record with 1..64 required int/i128 fields); fresh ordered read-only dict subset, print/str/plain interpolation, len/truth, literal known str-key projections, equality/inequality independent of order/class; no dataclass, kwargs, dynamic keys, mutation, converters, hooks, iteration, other APIs or general dicts"
                 if name == "attrs":
                     expected["decorators"] = ["define"]
                     expected["required_use"] = "single top-level @define or @define(); 1..64 required public ASCII int fields, optional zero-argument field() marker, positional i128 construction, read-only record fields/display/str/truth/equality; no defaults, options, mutation, hooks, ordering, reflection or legacy attr module"
@@ -888,6 +891,56 @@ def main():
             assert actual.returncode==0 and not actual.stderr, desc(actual)
             assert actual.stdout==b"Point(y=-9, x=3) Point(y=-9, x=3) 3 True True True\nOther(y=7, x=5) True p=Point(y=-9, x=3)\n", desc(actual)
         check("attrs: native record construction, representation and equality", attrs_native_smoke)
+        def cattrs_native_smoke():
+            folder,path = case("""
+                import attrs as a
+                import cattrs as C
+                from cattrs import unstructure as U
+                @a.define
+                class First:
+                    y: int = a.field()
+                    x: int
+                @a.define()
+                class Reverse:
+                    x: int
+                    y: int = a.field()
+                m = C.unstructure(First(-9, 3))
+                n = U(Reverse(3, -9))
+                print(m, n, m==n, m!=n, len(m), bool(n), m['x'], n['y'])
+                k = m
+                m = n
+                print(k, m, k==m, m['x'], str(n), f"n={n}")
+            """)
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable, converter, path, "-o", rust], folder)
+            assert translated.returncode==0, desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary], folder)
+            assert built.returncode==0, desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"] += 1
+            # Actual cattrs 26.2.1 oracle is exercised in cattrs_conformance.py.
+            assert actual.returncode==0 and not actual.stderr, desc(actual)
+            assert actual.stdout==b"{'y': -9, 'x': 3} {'x': 3, 'y': -9} True False 2 True 3 -9\n{'y': -9, 'x': 3} {'x': 3, 'y': -9} True 3 {'x': 3, 'y': -9} n={'x': 3, 'y': -9}\n", desc(actual)
+        check("cattrs: literal projection, order, alias and mapping equality", cattrs_native_smoke)
+        cat_prefix = "from attrs import define\nfrom cattrs import unstructure as U\n@define\nclass Pair:\n    x: int\n    y: int\n"
+        for statement in ("U()", "U(Pair(1,2),Pair)", "U(Pair(1,2),unstructure_as=Pair)",
+                          "U(1)", "U([1])", "U('x')", "U(Pair(1,2))['z']", "k='x'; U(Pair(1,2))[k]",
+                          "U(Pair(1,2))[0]", "U(Pair(1,2)).get('x')", "U(Pair(1,2)).items()", "U(Pair(1,2))<U(Pair(1,2))",
+                          "m=U(Pair(1,2)); m['x']=3", "m=U(Pair(1,2)); del m['x']", "U(U(Pair(1,2)))", "print(U)",
+                          "for k in U(Pair(1,2)): print(k)", "__builtins__=U(Pair(1,2))", "from cattrs import Converter",
+                          "from cattrs import unstructure as print"):
+            check("cattrs: atomic reject "+statement,rejection,cat_prefix+statement+"\n",line=7)
+        check("cattrs: excludes dataclass",rejection,
+              "from cattrs import unstructure as U\nfrom dataclasses import dataclass\n@dataclass\nclass Pair: x: int\nprint(U(Pair(1)))\n",line=5)
+        def cattrs_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import cattrs\nprint(7)", False),
+                                 (cat_prefix+"print(U(Pair(1,2)))",True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_cattrs {" in out.stdout)==used
+        check("cattrs: runtime included only on actual use",cattrs_runtime_inclusion)
         at_import = "from attrs import define as D, field as F\n"
         at_decl = at_import + "@D\nclass Pair:\n    x: int = F()\n    y: int\n"
         for statement in ("print(Pair())", "print(Pair(1,2,3))", "print(Pair(1,True))",
