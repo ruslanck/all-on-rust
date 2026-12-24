@@ -114,6 +114,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [pydantic](https://pypi.org/project/pydantic/2.13.4/) | `BaseModel.model_dump()` для обязательных int/str полей, точные именованные аргументы и неизменяемое отображение |
 | [annotated-types](https://pypi.org/project/annotated-types/0.8.0/) | `Gt(gt)`, `MinLen(min_length)` для int: неизменяемые метаданные, чтение поля, отображение, равенство; без проверки ограничений. |
 | [typing-extensions](https://pypi.org/project/typing-extensions/4.16.0/) | `get_origin(list[int])`, `get_args(list[int])`: статические дескрипторы встроенных типов и одноэлементный tuple-поднабор. |
+| [packaging](https://pypi.org/project/packaging/26.4/) | `version.Version(str)`: ограниченный нативный парсер и порядок PEP 440, нормализация и некоторые поля. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1085,6 +1086,52 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## packaging: ограниченные версии PEP 440
+
+```python
+from packaging.version import Version
+x = Version(" V2!01.00_RC-2+LOCAL_001 ")
+print(x, x.public, x.base_version)
+# 2!1.0rc2+local.1 2!1.0rc2 2!1.0
+print(Version("1.dev1") < Version("1a1") < Version("1") < Version("1.post1"))
+# True
+```
+
+Явный импорт `packaging.version`, в том числе `import packaging.version
+as P`, `from packaging import version` или `from packaging.version
+import Version`, с разрешёнными ASCII псевдонимами. Один аргумент — строка
+(литеральная или динамическая), позиционно или `version=`. Обычный
+`import packaging` сам по себе не импортирует подмодуль и не поддерживается.
+
+Нативный парсер PEP 440 с ASCII ограничением на вход (не более 1024 байт)
+и числами от 0 до 18446744073709551615 (u64). Поддержаны ASCII
+внешние пробельные символы Python, необязательный v/V, epoch (`n!`),
+одна или больше десятичных частей release через точки, необязательные
+pre-release метки a/alpha, b/beta, rc/c/pre/preview, post-release
+(`-n`, post/rev/r), dev-release (dev) и local (`+foo.1`).
+Для pre/post/dev меток допускаются разделители точка, дефис или
+подчёркивание до/после метки и опущенный номер (0), в указанном порядке.
+Local — непустые ASCII alnum сегменты через одну точку, дефис или
+подчёркивание. Нормализация регистра, чисел и алиасов соответствует
+packaging 26.4. Сравнение учитывает epoch, release без хвостовых
+нулей, pre/post/dev и local (текстовые сегменты перед числовыми,
+лексикографический или числовой порядок); это PEP 440, не SemVer.
+
+Неизменяемый Version, присваивания и алиасы, `print`, `str`, простая
+интерполяция, логическая истинность (true), сравнения == != < <= > >=
+между Version. Поля epoch/major/minor/micro — целочисленные, public и
+base_version — строки, is_prerelease/is_postrelease/is_devrelease —
+логические. Ошибочная ASCII версия завершается явным InvalidVersion
+с координатой исходника. Не-ASCII, превышение 1024 байт или диапазона
+чисел завершаются диагностикой границы подмножества. Нет доступа к
+release/pre/post/dev/local как объектам, repr(), хешированию, identity,
+изменению полей, динамической рефлексии, SpecifierSet и остальному API.
+
+Нативный Rust без Python runtime; проверено с установленными packaging
+26.4, CPython 3.12.16 и Rust 1.96 на Linux x86_64. Windows не проверялся.
+`python3 tests/packaging_conformance.py` использует этот установленный
+эталон и ничего не устанавливает.
 
 ## typing-extensions: статические get_origin и get_args
 
@@ -2156,6 +2203,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/packaging_conformance.py         # эталон packaging 26.4
 python3 tests/typing_extensions_conformance.py # эталон typing-extensions 4.16.0
 python3 tests/annotated_types_conformance.py    # эталон annotated-types 0.8.0
 python3 tests/pydantic_conformance.py           # эталон pydantic 2.13.4, pydantic-core 2.46.4

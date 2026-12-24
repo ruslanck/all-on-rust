@@ -115,6 +115,7 @@ class Type(Enum):
     ANNOTATED_MINLEN = ("annotated_types.MinLen", "py_annotated::Constraint")
     TYPE_DESCRIPTOR = ("builtin type descriptor", "py_typingext::Descriptor")
     TYPE_ARGS = ("singleton tuple of int type descriptor", "py_typingext::Args")
+    PACKAGING_VERSION = ("packaging.version.Version", "py_packaging::Version")
 
     @property
     def py(self) -> str:
@@ -274,6 +275,8 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+PACKAGING_IMPORT = "packaging.version"
+PACKAGING_PACKAGE = ("packaging", "<package>")
 CONCURRENT_IMPORT = "concurrent.futures"
 CONCURRENT_PACKAGE = ("concurrent", "<package>")
 URLLIB_REQUIRED_USE = ("urllib.parse.quote(one str expression, optional literal str safe default '/'; "
@@ -370,6 +373,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pydantic": ModuleAdapter({}, {}, class_bases=("BaseModel",)),
     "annotated_types": ModuleAdapter({}, {"Gt": 1, "MinLen": 1}),
     "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
+    "packaging": ModuleAdapter({}, {"Version": 1}),
     "datetime": ModuleAdapter({}, {"date": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "difflib": ModuleAdapter({}, {"SequenceMatcher": 3}),
@@ -483,6 +487,8 @@ def capabilities() -> dict:
                 **({"decorators": ["define"],
                     "required_use": "single top-level @define or @define(); 1..64 required public ASCII int fields, optional zero-argument field() marker, positional i128 construction, read-only record fields/display/str/truth/equality; no defaults, options, mutation, hooks, ordering, reflection or legacy attr module"}
                    if name == "attrs" else {}),
+                **({"required_use": "Version(one str positional or version=), ASCII PEP440 within 1024 bytes and u64 numeric components; immutable normalization/display/str/plain interpolation/truth, six comparisons between Versions, epoch/major/minor/micro, public/base_version and is_prerelease/is_postrelease/is_devrelease; no other API"}
+                   if name == "packaging" else {}),
                 **({"required_use": "get_origin/get_args of literal unshadowed list[int] positional or tp=; native list/int type descriptors and immutable singleton tuple; print/str/plain interpolation/truth, eq-ne, descriptor identity, tuple len and int index; no other generic or reflective typing APIs, validation, mutation or general tuple"}
                    if name == "typing_extensions" else {}),
                 **({"required_use": "Gt(gt) or MinLen(min_length), one signed i128 int excluding bool as positional or exact keyword; immutable metadata records, field access/display/str/truth/eq-ne; accepts negative MinLen as nonvalidating reference does; no coercion, mutation, ordering, identity, other APIs or Annotated/validation integration"}
@@ -628,6 +634,8 @@ class Scope:
         if (self.signature is None and name.id in {"__annotations__", "__builtins__"}
                 and isinstance(kind, TomlTableType)):
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.PACKAGING_VERSION:
+            self.compiler.error(name, "cannot use packaging Version as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS):
             self.compiler.error(name, "cannot use typing_extensions descriptors as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN):
@@ -716,6 +724,7 @@ class Compiler:
         self.needs_pydantic = False
         self.needs_annotated = False
         self.needs_typingext = False
+        self.needs_packaging = False
         self.matplotlib_plot = None
         self.matplotlib_save = None
         self.needs_random = False
@@ -866,6 +875,11 @@ class Compiler:
                     continue
                 if alias.name == "matplotlib":
                     self.error(alias, f"import the supported {MATPLOTLIB_IMPORT} module explicitly")
+                if alias.name == PACKAGING_IMPORT:
+                    bindings.append((alias, ("packaging", None) if alias.asname else PACKAGING_PACKAGE))
+                    continue
+                if alias.name == "packaging":
+                    self.error(alias, "import the supported packaging.version module explicitly")
                 if alias.name == CONCURRENT_IMPORT:
                     bindings.append((alias, ("concurrent", None) if alias.asname else CONCURRENT_PACKAGE))
                     continue
@@ -895,6 +909,11 @@ class Compiler:
                     if alias.name != "pyplot":
                         self.error(alias, "matplotlib exposes only the pyplot module in this subset")
                     bindings.append((alias, ("matplotlib", None)))
+            elif module == "packaging":
+                for alias in node.names:
+                    if alias.name != "version":
+                        self.error(alias, "packaging exposes only the version module in this subset")
+                    bindings.append((alias, ("packaging", None)))
             elif module == "concurrent":
                 for alias in node.names:
                     if alias.name != "futures":
@@ -923,7 +942,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib"}.get(module, module)
+                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", PACKAGING_IMPORT: "packaging"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -934,7 +953,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, PACKAGING_PACKAGE) else alias.asname or alias.name
             if binding[0] == "typing" and (
                     name in vars(builtins) or (name.startswith("__") and name.endswith("__"))):
                 # For example, binding __annotations__ would change the behavior
@@ -943,7 +962,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "packaging"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1169,7 +1188,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, PACKAGING_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1186,6 +1205,10 @@ class Compiler:
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == MATPLOTLIB_PACKAGE):
                 return "matplotlib", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "version"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == PACKAGING_PACKAGE):
+                return "packaging", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "futures"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == CONCURRENT_PACKAGE):
@@ -1288,6 +1311,13 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if obj.kind == Type.PACKAGING_VERSION:
+                fields = dict.fromkeys(("epoch", "major", "minor", "micro"), Type.INT)
+                fields.update(dict.fromkeys(("public", "base_version"), Type.STR))
+                fields.update(dict.fromkeys(("is_prerelease", "is_postrelease", "is_devrelease"), Type.BOOL))
+                if node.attr not in fields:
+                    self.error(node, "unsupported packaging Version attribute")
+                return Value(fields[node.attr], f"({obj.text}).{node.attr}()")
             if obj.kind == Type.DOCTEST_EXAMPLE:
                 fields = {"source": Type.STR, "want": Type.STR, "lineno": Type.INT, "indent": Type.INT}
                 if node.attr not in fields:
@@ -1496,7 +1526,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS):
+        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS, Type.PACKAGING_VERSION):
             return f"{{ let _ = {s}; true }}"
         if value.kind in (Type.CONCURRENT_FUTURE, Type.EVENT, Type.SIMPLE_QUEUE, Type.WEAK_ARRAY_REF):
             return f"{{ let _ = {s}; true }}"
@@ -1530,7 +1560,7 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
-        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS):
+        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS, Type.PACKAGING_VERSION):
             return f"({value.text}).to_string()"
         if value.kind == Type.CONCURRENT_FUTURE:
             self.error(node, "Future objects cannot be formatted in this subset")
@@ -1691,6 +1721,11 @@ class Compiler:
                 return v.text
             test = f"py_array::weakref::same(&{option(left)}, &{option(right)})"
             return Value(Type.BOOL, f"!({test})" if isinstance(op, ast.IsNot) else test)
+        if Type.PACKAGING_VERSION in (left.kind, right.kind):
+            if left.kind != right.kind or not isinstance(op, (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
+                self.error(node, "packaging Version supports only six comparisons between Version objects")
+            token = COMPARE_RUST[type(op)]
+            return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if left.kind in (Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS) or right.kind in (Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS):
             if left.kind == right.kind == Type.TYPE_DESCRIPTOR and isinstance(op, (ast.Eq, ast.NotEq, ast.Is, ast.IsNot)):
                 token = "==" if isinstance(op, (ast.Eq, ast.Is)) else "!="
@@ -2954,6 +2989,18 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding and binding[0] == "packaging":
+            if binding[1] != "Version":
+                self.error(node, "only packaging.version.Version is supported")
+            if len(node.args) == 1 and not node.keywords and not isinstance(node.args[0], ast.Starred):
+                arg = node.args[0]
+            elif not node.args and len(node.keywords) == 1 and node.keywords[0].arg == "version":
+                arg = node.keywords[0].value
+            else:
+                self.error(node, "Version needs one str positional or version= argument")
+            value = self.require(self.expr(arg, scope), Type.STR, arg)
+            self.needs_packaging = True
+            return Value(Type.PACKAGING_VERSION, f"py_packaging::Version::parse(&({value}), {self.location(node)})")
         if binding and binding[0] == "typing_extensions":
             if binding[1] not in ("get_origin", "get_args"):
                 self.error(node, "only typing_extensions.get_origin and get_args are supported")
@@ -4177,6 +4224,7 @@ class Compiler:
                                          (self.needs_cattrs, "py_cattrs", "cattrs.rs"),
                                          (self.needs_annotated, "py_annotated", "annotated_types.rs"),
                                          (self.needs_typingext, "py_typingext", "typing_extensions.rs"),
+                                         (self.needs_packaging, "py_packaging", "packaging.rs"),
                                          (self.needs_random, "py_random", "random.rs"),
                                          (self.needs_locale, "py_locale", "locale.rs"),
                                          (self.needs_gettext, "py_gettext", "gettext.rs"),

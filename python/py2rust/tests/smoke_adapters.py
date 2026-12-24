@@ -258,6 +258,7 @@ def main():
                 "pydantic": ([], []),
                 "annotated_types": ([], ["Gt", "MinLen"]),
                 "typing_extensions": ([], ["get_origin", "get_args"]),
+                "packaging": ([], ["Version"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -297,6 +298,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "packaging":
+                    expected["required_use"] = 'Version(one str positional or version=), ASCII PEP440 within 1024 bytes and u64 numeric components; immutable normalization/display/str/plain interpolation/truth, six comparisons between Versions, epoch/major/minor/micro, public/base_version and is_prerelease/is_postrelease/is_devrelease; no other API'
                 if name == "typing_extensions":
                     expected["required_use"] = "get_origin/get_args of literal unshadowed list[int] positional or tp=; native list/int type descriptors and immutable singleton tuple; print/str/plain interpolation/truth, eq-ne, descriptor identity, tuple len and int index; no other generic or reflective typing APIs, validation, mutation or general tuple"
                 if name == "annotated_types":
@@ -1032,6 +1035,44 @@ def main():
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_typingext {" in out.stdout)==used
         check("typing_extensions: runtime included only on actual use",typingext_runtime_inclusion)
+        def packaging_native_smoke():
+            folder,path = case("""
+                import packaging.version
+                from packaging.version import Version as V
+                from packaging import version as P
+                a = V(" V2!01.00_RC-2+LOCAL_001 ")
+                print(a,a.public,a.base_version,a.epoch,a.major,a.minor,a.micro)
+                print(a.is_prerelease,a.is_postrelease,a.is_devrelease,bool(a))
+                print(P.Version(version="1.dev1") < V("1a1") < V("1") < V("1.post1"))
+                print(packaging.version.Version("1.0.0") == V("1"), V("1+2") > V("1+a"))
+            """)
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0, desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0, desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr, desc(actual)
+            assert actual.stdout==b"2!1.0rc2+local.1 2!1.0rc2 2!1.0 2 1 0 0\nTrue False False True\nTrue\nTrue True\n", desc(actual)
+        check("packaging: native PEP440 normalization and ordering",packaging_native_smoke)
+        pv_prefix = "from packaging.version import Version as V\n"
+        for statement in ('V()', 'V(1)', 'V(True)', 'V("1","2")','V(x="1")','V(*["1"])',
+                          'V("1", version="2")','V("1").release','V("1").local','V("1").pre',
+                          'V("1")[0]','len(V("1"))','V("1") is V("1")','V("1") == "1"',
+                          'a=V("1");a.epoch=1','hash(V("1"))','repr(V("1"))',
+                          'from packaging.version import parse','from packaging.version import Version as print',
+                          '__annotations__=V("1")'):
+            check("packaging: atomic reject "+statement,rejection,pv_prefix+statement+"\n",line=2)
+        def packaging_runtime_inclusion():
+            for source,used in (("print(7)",False),("import packaging.version\nprint(7)",False),
+                                (pv_prefix+'print(V("1.0"))',True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_packaging {" in out.stdout)==used
+        check("packaging: runtime included only on actual use",packaging_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
