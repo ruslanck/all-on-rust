@@ -269,6 +269,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
 ASYNCIO_REQUIRED_USE = 'Top-level typed async def (existing scalar/bytes positional arguments and return or None); direct run(name(args)) in module-level expressions only; await sleep(literal int 0) in coroutine returns None, no binding None; actual Rust single-task Future/yield, sequential runs; no stored coroutine, arbitrary await, nested run, tasks, timers, event-loop access, concurrency or other API'
+LOCALE_REQUIRED_USE = 'localeconv() zero-argument immediate subscript by one of the 18 known literal str field keys; fixed C locale only (CPython 3.12.16 Linux CHAR_MAX=127), str/int/fresh list[int] results; no whole dictionary, stored call, host locale/environment, files, setlocale or other APIs'
 GETTEXT_REQUIRED_USE = 'NullTranslations() inline zero-argument constructor only; gettext(one positional str) -> str, ngettext(two positional str expressions and signed i128 int, not bool) -> str, singular if n == 1 else plural; all arguments evaluated left to right; no stored instance/method, fallback, catalog, locale, files, installation or other APIs'
 PLATFORM_REQUIRED_USE = 'system() no arguments -> str; Rust target OS linux -> Linux, windows -> Windows, macos -> Darwin, other targets fail at call; native target selection, not translator host; no environment access, commands, OS probes or other APIs'
 SOCKET_REQUIRED_USE = 'inet_aton(one positional str expression): four canonical decimal ASCII octets 0..255, no leading zeros except 0; inet_ntoa(one positional bytes expression, exactly four bytes); native bytes/string conversion in network byte order; reject legacy short/octal/hex/whitespace and NUL, no sockets, network, DNS or other APIs'
@@ -406,6 +407,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "weakref": ModuleAdapter({}, {"ref": 1}),
     "asyncio": ModuleAdapter({}, {"run": 1, "sleep": 1}),
+    "locale": ModuleAdapter({}, {"localeconv": 0}),
     "gettext": ModuleAdapter({}, {"NullTranslations": 0}),
     "platform": ModuleAdapter({}, {"system": 0}),
     "socket": ModuleAdapter({}, {"inet_aton": 1, "inet_ntoa": 1}),
@@ -478,6 +480,7 @@ def capabilities() -> dict:
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
                 **({"required_use": ASYNCIO_REQUIRED_USE} if name == "asyncio" else {}),
+                **({"required_use": LOCALE_REQUIRED_USE} if name == "locale" else {}),
                 **({"required_use": GETTEXT_REQUIRED_USE} if name == "gettext" else {}),
                 **({"required_use": PLATFORM_REQUIRED_USE} if name == "platform" else {}),
                 **({"required_use": SOCKET_REQUIRED_USE} if name == "socket" else {}),
@@ -649,6 +652,7 @@ class Compiler:
         self.needs_array = False
         self.needs_weakref = False
         self.needs_asyncio = False
+        self.needs_locale = False
         self.needs_gettext = False
         self.needs_platform = False
         self.needs_socket = False
@@ -849,7 +853,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -1160,6 +1164,25 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if (isinstance(node.value, ast.Call)
+                    and self.module_member(node.value.func) == ("locale", "localeconv")):
+                if node.value.args or node.value.keywords:
+                    self.error(node.value, "locale.localeconv requires zero arguments")
+                if not isinstance(key, ast.Constant) or type(key.value) is not str:
+                    self.error(key, "localeconv requires a literal C locale field key")
+                field = key.value
+                if field in {"decimal_point", "thousands_sep", "int_curr_symbol", "currency_symbol",
+                             "mon_decimal_point", "mon_thousands_sep", "positive_sign", "negative_sign"}:
+                    kind, method = Type.STR, "string"
+                elif field in {"int_frac_digits", "frac_digits", "p_cs_precedes", "p_sep_by_space",
+                               "n_cs_precedes", "n_sep_by_space", "p_sign_posn", "n_sign_posn"}:
+                    kind, method = Type.INT, "integer"
+                elif field in {"grouping", "mon_grouping"}:
+                    kind, method = Type.INT_LIST, "grouping"
+                else:
+                    self.error(key, f"unknown fixed C locale field {field!r}")
+                self.needs_locale = True
+                return Value(kind, f"py_locale::{method}({rust_string(field)})")
             if self.module_member(node.value) == ("dis", "opname"):
                 if isinstance(key, ast.Slice):
                     self.error(node, "dis.opname slices are unsupported")
@@ -2706,6 +2729,8 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("locale", "localeconv"):
+            self.error(node, "localeconv requires immediate indexing by a known literal C locale field key")
         if binding == ("gettext", "NullTranslations"):
             self.error(node, "gettext requires an inline zero-argument NullTranslations().gettext(...) or .ngettext(...)")
         if (isinstance(node.func, ast.Attribute)
@@ -3796,6 +3821,7 @@ class Compiler:
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
+                                         (self.needs_locale, "py_locale", "locale.rs"),
                                          (self.needs_gettext, "py_gettext", "gettext.rs"),
                                          (self.needs_platform, "py_platform", "platform.rs"),
                                          (self.needs_socket, "py_socket", "socket.rs"),

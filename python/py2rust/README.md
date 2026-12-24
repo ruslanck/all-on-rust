@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
 | [platform](https://docs.python.org/3.12/library/platform.html) | Только system() без аргументов: имя целевой ОС Rust (Linux/Windows/Darwin); Linux проверен, остальные отображения не проверены на соответствующих ОС. |
 | [socket](https://docs.python.org/3.12/library/socket.html) | Только inet_aton(str) и inet_ntoa(bytes): строгий IPv4 dotted-quad и 4 байта, без сети. |
@@ -1037,6 +1038,35 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## locale: поля фиксированной C-локали
+
+```python
+import locale as L
+from locale import localeconv as conv
+
+print(L.localeconv()["decimal_point"])
+print(conv()["frac_digits"])
+print(conv()["grouping"])
+```
+
+Только непосредственная индексация нулевого вызова `localeconv()` строго
+литеральным строковым ключом. Все 18 полей фиксированной C-локали:
+`decimal_point` = "."; `thousands_sep`, `int_curr_symbol`,
+`currency_symbol`, `mon_decimal_point`, `mon_thousands_sep`,
+`positive_sign`, `negative_sign` = ""; `int_frac_digits`,
+`frac_digits`, `p_cs_precedes`, `p_sep_by_space`, `n_cs_precedes`,
+`n_sep_by_space`, `p_sign_posn`, `n_sign_posn` = 127 (знаковый i128,
+CHAR_MAX в проверенном Linux x86_64); `grouping` и `mon_grouping`
+возвращают каждый раз новый пустой list[int]. Отдельные извлечённые
+значения можно сохранять и использовать в рамках поддерживаемых типов.
+Сам словарь, его хранение, методы, динамические/неизвестные ключи,
+аргументы, setlocale, чтение реальной системной локали/среды, файлы и
+прочие API не поддерживаются; отказ на этапе перевода. Значения не
+меняются под действием переменных окружения Rust-процесса.
+Сверено с CPython 3.12.16 при LC_ALL=C и CHAR_MAX=127, Linux x86_64;
+Windows и другие локали не проверены и не предполагаются.
+Проверка: `python3 tests/locale_conformance.py` (debug/-O).
+
 ## gettext: NullTranslations без каталогов
 
 ```python
@@ -1845,6 +1875,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/locale_conformance.py             # фиксированные поля C-локали, debug и -O
 python3 tests/gettext_conformance.py            # NullTranslations, debug и -O
 python3 tests/platform_conformance.py           # имя целевой ОС, debug и -O
 python3 tests/socket_conformance.py             # строгий IPv4, network byte order, debug и -O

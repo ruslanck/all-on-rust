@@ -191,6 +191,7 @@ def main():
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
                 "weakref": ([], ["ref"]),
+                "locale": ([], ["localeconv"]),
                 "gettext": ([], ["NullTranslations"]),
                 "platform": ([], ["system"]),
                 "socket": ([], ["inet_aton", "inet_ntoa"]),
@@ -332,6 +333,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "locale":
+                    expected["required_use"] = 'localeconv() zero-argument immediate subscript by one of the 18 known literal str field keys; fixed C locale only (CPython 3.12.16 Linux CHAR_MAX=127), str/int/fresh list[int] results; no whole dictionary, stored call, host locale/environment, files, setlocale or other APIs'
                 if name == "gettext":
                     expected["required_use"] = 'NullTranslations() inline zero-argument constructor only; gettext(one positional str) -> str, ngettext(two positional str expressions and signed i128 int, not bool) -> str, singular if n == 1 else plural; all arguments evaluated left to right; no stored instance/method, fallback, catalog, locale, files, installation or other APIs'
                 if name == "platform":
@@ -797,6 +800,35 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("locale: C projections, types and fresh grouping lists", positive, """
+            import locale
+            from heapq import heappush
+            import locale as L
+            from locale import localeconv as C
+            print(locale.localeconv()["decimal_point"], L.localeconv()["thousands_sep"])
+            print(C()["frac_digits"], C()["p_cs_precedes"])
+            a = C()["grouping"]
+            b = C()["mon_grouping"]
+            heappush(a, 7)
+            print(a, b, C()["grouping"], len(b), bool(b))
+        """, synthetic_env=env | {"LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "1"})
+        locale_prefix = "import locale as L\nfrom locale import localeconv as C\n"
+        for statement in (
+            "x=C()", "C()", "C('C')['decimal_point']", "C(**{})['decimal_point']",
+            "C()['unknown']", "C()[1]", "C()['deci'+'mal_point']", "C()[:]",
+            "C().get('decimal_point')", "C()['decimal_point']='x'",
+            "L.setlocale(1,'C')", "from locale import CHAR_MAX", "from locale import *",
+            "C=1", "L=1",
+        ):
+            check("locale: atomic reject "+statement, rejection, locale_prefix+statement+"\n", line=3)
+        def locale_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import locale\nprint(7)", False),
+                                 ("from locale import localeconv as C\nprint(C()['decimal_point'])", True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_locale {" in out.stdout)==used
+        check("locale: runtime included only on actual use", locale_runtime_inclusion)
         check("gettext: inline null translation, aliases, strings and signed integers", positive, """
             import gettext
             import gettext as G
