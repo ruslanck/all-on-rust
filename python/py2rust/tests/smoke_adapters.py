@@ -261,6 +261,7 @@ def main():
                 "packaging": ([], ["Version"]),
                 "platformdirs": ([], ["user_cache_dir"]),
                 "dateutil": ([], ["relativedelta"]),
+                "more_itertools": ([], ["chunked"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -300,6 +301,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "more_itertools":
+                    expected["required_use"] = 'chunked(inline list/tuple of 0..4096 int/i128 expressions, int n) in direct for; 0<=n<=4096, fresh mutable list[int] per lazy group, last partial; no named source, saved iterator, strict/other keywords or other APIs'
                 if name == "dateutil":
                     expected["required_use"] = '(datetime.date.fromisoformat(literal ASCII YYYY-MM-DD) + relativedelta(months=1)).isoformat(); exact one literal int 1 keyword, proleptic Gregorian month-end clamp, year 1..9999; no standing dates/deltas, other operations or API'
                 if name == "platformdirs":
@@ -1173,6 +1176,51 @@ print(False and bool((D.fromisoformat("0000-01-01")+R(months=1)).isoformat()))
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_dateutil {" in out.stdout)==used
         check("dateutil: runtime included only on actual use",dateutil_runtime_inclusion)
+        chunk_prefix="from more_itertools import chunked as C\n"
+        check("more_itertools: chunked aliases, final group, empty zero and evaluation order", positive, chunk_prefix+"""
+import more_itertools as M
+from heapq import heappush
+
+def value(i: int) -> int:
+    print(i)
+    return i
+n=2
+old=[7]
+for group in C((value(1),value(2),value(3)),value(n)):
+    print(group)
+    alias=group
+    heappush(alias,-1)
+    print(group,old)
+    old=group
+for group in M.chunked([value(8)],value(0)):
+    print(999)
+for group in C([],1):
+    print(999)
+for group in M.chunked([1,2,3,4],n):
+    print(group)
+    break
+print(group)
+""")
+        for statement in ('C([1],1)', 'g=C([1],1)', 'for g in C([1]):\n    print(g)',
+                          'for g in C([1],1,False):\n    print(g)',
+                          'for g in C([True],1):\n    print(g)',
+                          'for g in C([1],True):\n    print(g)',
+                          'for g in C([1],1,strict=False):\n    print(g)',
+                          'items=[1]; \nfor g in C(items,1):\n    print(g)',
+                          'for g in C((1,*[2]),1):\n    print(g)',
+                          'from more_itertools import first', 'from more_itertools import *',
+                          'from more_itertools import chunked as print'):
+            check("more_itertools: atomic reject "+statement,rejection,chunk_prefix+statement+"\n",line=3 if statement.startswith("items=") else 2)
+        check("more_itertools: negative size",runtime_reject,chunk_prefix+"for g in C([1],-1):\n    print(g)\n",2,b"ValueError: n must be at least 0",python_error=b"ValueError: n must be at least 0")
+        check("more_itertools: size subset limit",runtime_reject,chunk_prefix+"for g in C([1],4097):\n    print(g)\n",2,b"size exceeds subset limit 4096")
+        def chunk_runtime_inclusion():
+            for source,used in (("print(7)",False),("import more_itertools\nprint(7)",False),
+                                (chunk_prefix+'for c in C([1],1):\n    print(c)',True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_more_itertools {" in out.stdout)==used
+        check("more_itertools: runtime included only on actual use",chunk_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",

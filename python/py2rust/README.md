@@ -117,6 +117,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [packaging](https://pypi.org/project/packaging/26.4/) | `version.Version(str)`: ограниченный нативный парсер и порядок PEP 440, нормализация и некоторые поля. |
 | [platformdirs](https://pypi.org/project/platformdirs/4.16.0/) | `user_cache_dir(appname)`: ограниченная политика Linux/XDG, строка без создания каталога. |
 | [python-dateutil](https://pypi.org/project/python-dateutil/4.0.0/) | `relativedelta(months=1)` в непосредственном прибавлении к литеральной ISO-дате и `.isoformat()`: календарный месяц с ограничением конечного дня. |
+| [more-itertools](https://pypi.org/project/more-itertools/11.2.1/) | `chunked(items, n)` непосредственно в `for`: ограниченный ленивый итератор свежих списков `int`, последняя неполная группа. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1088,6 +1089,38 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## more-itertools: группы целых чисел
+
+```python
+from more_itertools import chunked
+for group in chunked([1, 2, 3, 4, 5], 2):
+    print(group)
+# [1, 2]
+# [3, 4]
+# [5]
+```
+
+Только непосредственный `for name in chunked(items, n)` с простым именем;
+`import more_itertools` и `from more_itertools import chunked`, в том числе
+разрешённые псевдонимы. Два позиционных аргумента: первый — непосредственно
+записанный list/tuple из 0…4096 вычисляемых целых элементов (signed i128,
+не bool), второй — вычисляемый int/i128 (не bool). Элементы и размер
+вычисляются один раз слева направо, даже при размере 0 или ошибке размера.
+Размер 0 даёт пустой итератор, отрицательный размер — ValueError;
+размер больше 4096 явно отклоняется при выполнении (граница подмножества).
+Ленивый Rust-итератор владеет исходным вектором и создаёт свежий list[int]
+для каждой непустой группы. Последняя может быть короче n. Списки групп
+поддерживают уже реализованные операции list[int], включая чтение,
+вывод, сравнение, shallow copy и операции heapq; присваивание списка
+сохраняет алиасы, следующая группа независима. Работают обычные `break`,
+`continue`, вложенные циклы и прежние правила привязки имён.
+
+Нет именованного источника, произвольных итераторов, сохранённого объекта
+итератора, именованных аргументов (включая `strict`), распаковки, иных типов
+элементов, `for/else` или других API more-itertools. Никакого Python runtime.
+Эталон: установленный more-itertools 11.2.1, CPython 3.12.16; Rust 1.96 на
+Linux x86_64, Windows не проверялся. `python3 tests/more_itertools_conformance.py`.
 
 ## python-dateutil: один календарный месяц
 
@@ -2274,6 +2307,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/more_itertools_conformance.py  # эталон more-itertools 11.2.1
 python3 tests/dateutil_conformance.py         # эталон python-dateutil 4.0.0
 python3 tests/platformdirs_conformance.py     # эталон platformdirs 4.16.0 (см. --reference-wheel)
 python3 tests/packaging_conformance.py         # эталон packaging 26.4

@@ -275,6 +275,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+MORE_ITERTOOLS_REQUIRED_USE = 'chunked(inline list/tuple of 0..4096 int/i128 expressions, int n) in direct for; 0<=n<=4096, fresh mutable list[int] per lazy group, last partial; no named source, saved iterator, strict/other keywords or other APIs'
 DATEUTIL_IMPORT = "dateutil.relativedelta"
 DATEUTIL_PACKAGE = ("dateutil", "<package>")
 DATEUTIL_REQUIRED_USE = "(datetime.date.fromisoformat(literal ASCII YYYY-MM-DD) + relativedelta(months=1)).isoformat(); exact one literal int 1 keyword, proleptic Gregorian month-end clamp, year 1..9999; no standing dates/deltas, other operations or API"
@@ -376,6 +377,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pydantic": ModuleAdapter({}, {}, class_bases=("BaseModel",)),
     "annotated_types": ModuleAdapter({}, {"Gt": 1, "MinLen": 1}),
     "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
+    "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "dateutil": ModuleAdapter({}, {"relativedelta": 1}),
     "platformdirs": ModuleAdapter({}, {"user_cache_dir": 1}),
     "packaging": ModuleAdapter({}, {"Version": 1}),
@@ -527,6 +529,7 @@ def capabilities() -> dict:
                 **({"required_use": URLLIB_REQUIRED_USE} if name == "urllib" else {}),
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
+                **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": DATEUTIL_REQUIRED_USE} if name == "dateutil" else {}),
                 **({"required_use": CALENDAR_REQUIRED_USE} if name == "calendar" else {}),
                 **({"required_use": TIME_REQUIRED_USE} if name == "time" else {}),
@@ -773,6 +776,7 @@ class Compiler:
         self.needs_urllib = False
         self.needs_http = False
         self.needs_date = False
+        self.needs_more_itertools = False
         self.needs_dateutil = False
         self.needs_calendar = False
         self.needs_time = False
@@ -982,7 +986,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -3276,6 +3280,8 @@ class Compiler:
                 return self.date_isoformat(node, receiver)
             if self.module_member(receiver) == ("datetime", "date"):
                 self.error(node, "use datetime.date.fromisoformat(literal).isoformat() immediately")
+        if binding == ("more_itertools", "chunked"):
+            self.error(node, "use more_itertools.chunked directly in a for loop")
         if binding == ("dateutil", "relativedelta"):
             self.error(node, "use (date.fromisoformat(literal) + relativedelta(months=1)).isoformat() immediately")
         if binding and binding[0] == "datetime":
@@ -3948,6 +3954,19 @@ class Compiler:
               (isinstance(call, ast.Name) and call.id in scope.variables
                and scope.variables[call.id].kind == Type.STRUCT_ONE)):
             iterator = f"std::iter::once(({self.expr(call, scope).text}).0)"
+        elif binding == ("more_itertools", "chunked"):
+            if (len(call.args) != 2 or call.keywords
+                    or any(isinstance(arg, ast.Starred) for arg in call.args)):
+                self.error(call, "more_itertools.chunked requires two positional arguments")
+            source, bound = call.args
+            if (not isinstance(source, (ast.List, ast.Tuple)) or len(source.elts) > 4096
+                    or any(isinstance(e, ast.Starred) for e in source.elts)):
+                self.error(source, "chunked requires an inline int list/tuple display of 0..4096 elements")
+            items = [self.require(self.expr(e, scope), Type.INT, e) for e in source.elts]
+            count = self.require(self.expr(bound, scope), Type.INT, bound)
+            self.needs_more_itertools = True
+            iterator = f"py_more_itertools::chunked(vec![{', '.join(items)}], {count}, {self.location(call)})"
+            kind = Type.INT_LIST
         elif binding and binding[0] == "itertools":
             iterator = self.itertools_iterator(call, binding[1], scope)
         elif (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
@@ -4308,6 +4327,7 @@ class Compiler:
                                          (self.needs_urllib, "py_urllib", "urllib_quote.rs"),
                                          (self.needs_http, "py_http", "http_status.rs"),
                                          (self.needs_date, "py_date", "date.rs"),
+                                         (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_dateutil, "py_dateutil", "dateutil.rs"),
                                          (self.needs_calendar, "py_calendar", "calendar.rs"),
                                          (self.needs_time, "py_time", "time_gmtime.rs"),
