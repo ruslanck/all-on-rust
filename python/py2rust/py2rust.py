@@ -71,6 +71,9 @@ class Type(Enum):
     STR = ("str", "String")
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
+    YARL_URL = ("yarl.URL", "py_yarl::Url")
+    YARL_QUERY = ("yarl.URL.query", "py_yarl::Query")
+    YARL_VALUES = ("yarl query list[str]", "py_yarl::Values")
     MULTI_DICT = ("multidict.MultiDict[str, int]", "py_multidict::MultiDict")
     FROZEN_DICT = ("frozendict[str, int]", "py_frozendict::FrozenDict")
     IMMUTABLE_MAP = ("immutables.Map[str, int]", "py_immutables::Map")
@@ -282,6 +285,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+YARL_REQUIRED_USE = "URL(one positional str), 1..4096 ASCII bytes, lowercase http(s):// plus simple DNS host, no port/credentials/fragment/dot segments, printable ASCII percent decoding only; .path, .query first-str indexing/len/truth/getall(str) ordered fresh read-only list[str] display/len/truth/index, no default/mutation/other APIs"
 MULTIDICT_REQUIRED_USE = "MultiDict() or one positional inline list/tuple of 0..4096 inline list/tuple str/int pairs; keys <=4096 UTF-8 bytes; exact nonbool int/i128 values; positional getall(str) gives fresh list[int] in insertion order, duplicate keys preserved; missing KeyError; len counts all pairs, truth/aliases; no default, mutation, subscript, display, ordering, comparison or other APIs"
 FROZENDICT_REQUIRED_USE = "frozendict() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional get(str,int) with required explicit int default, str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
 IMMUTABLES_REQUIRED_USE = "Map() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional set(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
@@ -394,6 +398,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "yarl": ModuleAdapter({}, {"URL": 1}),
     "multidict": ModuleAdapter({}, {"MultiDict": 1}),
     "frozendict": ModuleAdapter({}, {"frozendict": 1}),
     "immutables": ModuleAdapter({}, {"Map": 1}),
@@ -552,6 +557,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": YARL_REQUIRED_USE} if name == "yarl" else {}),
                 **({"required_use": MULTIDICT_REQUIRED_USE} if name == "multidict" else {}),
                 **({"required_use": FROZENDICT_REQUIRED_USE} if name == "frozendict" else {}),
                 **({"required_use": IMMUTABLES_REQUIRED_USE} if name == "immutables" else {}),
@@ -675,6 +681,8 @@ class Scope:
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.LRU_CACHE:
             self.compiler.error(name, "cannot use LRUCache as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.YARL_URL, Type.YARL_QUERY, Type.YARL_VALUES):
+            self.compiler.error(name, "cannot use yarl objects as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.MULTI_DICT:
             self.compiler.error(name, "cannot use MultiDict as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.FROZEN_DICT:
@@ -821,6 +829,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_yarl = False
         self.needs_multidict = False
         self.needs_frozendict = False
         self.needs_immutables = False
@@ -1035,7 +1044,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1388,6 +1397,11 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if obj.kind == Type.YARL_URL:
+                if node.attr not in ("path", "query"):
+                    self.error(node, "only yarl URL.path and URL.query are supported")
+                kind = Type.STR if node.attr == "path" else Type.YARL_QUERY
+                return Value(kind, f"({obj.text}).{node.attr}()")
             if obj.kind == Type.BIDICT:
                 if node.attr != "inverse":
                     self.error(node, "only bidict.inverse is supported")
@@ -1537,6 +1551,11 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
+            if obj.kind in (Type.YARL_QUERY, Type.YARL_VALUES):
+                if isinstance(key, ast.Slice):
+                    self.error(node, "yarl query slices are unsupported")
+                idx = self.require(self.expr(key, scope), Type.STR if obj.kind == Type.YARL_QUERY else Type.INT, key)
+                return Value(Type.STR, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.FROZEN_DICT:
                 idx = self.require(self.expr(key, scope), Type.STR, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
@@ -1652,7 +1671,9 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind == Type.YARL_URL:
+            return f"{{ let _ = {s}; true }}"
+        if value.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (TomlTableType, AttrMapType, PydanticMapType)):
             return f"({s}).len() != 0"
@@ -1662,6 +1683,10 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind in (Type.YARL_URL, Type.YARL_QUERY):
+            self.error(node, "whole yarl URL/query formatting is unsupported")
+        if value.kind == Type.YARL_VALUES:
+            return f"({value.text}).text()"
         if value.kind == Type.MULTI_DICT:
             self.error(node, "MultiDict object formatting is unsupported")
         if value.kind == Type.FROZEN_DICT:
@@ -1833,6 +1858,12 @@ class Compiler:
                 return v.text
             test = f"py_array::weakref::same(&{option(left)}, &{option(right)})"
             return Value(Type.BOOL, f"!({test})" if isinstance(op, ast.IsNot) else test)
+        if any(kind in (Type.YARL_URL, Type.YARL_QUERY) for kind in (left.kind, right.kind)):
+            self.error(node, "whole yarl URL/query comparison or membership is unsupported")
+        if Type.YARL_VALUES in (left.kind, right.kind):
+            if left.kind != right.kind or not isinstance(op, (ast.Eq, ast.NotEq)):
+                self.error(node, "yarl query value lists support only same-type == and !=")
+            return Value(Type.BOOL, f"({left.text}) {COMPARE_RUST[type(op)]} ({right.text})")
         if Type.MULTI_DICT in (left.kind, right.kind):
             self.error(node, "MultiDict comparison and membership are unsupported")
         if Type.FROZEN_DICT in (left.kind, right.kind):
@@ -2308,7 +2339,7 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -3121,6 +3152,16 @@ class Compiler:
             return node.id in scope.variables and scope.variables[node.id].kind == Type.MULTI_DICT
         return isinstance(node, ast.Call) and self.module_member(node.func) == ("multidict", "MultiDict")
 
+    def is_yarl_query_receiver(self, node: ast.AST, scope: Scope) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in scope.variables and scope.variables[node.id].kind == Type.YARL_QUERY
+        if isinstance(node, ast.Attribute) and node.attr == "query":
+            receiver = node.value
+            if isinstance(receiver, ast.Name):
+                return receiver.id in scope.variables and scope.variables[receiver.id].kind == Type.YARL_URL
+            return isinstance(receiver, ast.Call) and self.module_member(receiver.func) == ("yarl", "URL")
+        return False
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if ((name in scope.variables and scope.variables[name].kind == Type.WEAK_ARRAY_REF)
@@ -3165,6 +3206,19 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("yarl", "URL"):
+            if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+                self.error(node, "yarl URL requires exactly one positional str; no options")
+            source = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+            self.needs_yarl = True
+            return Value(Type.YARL_URL, f"py_yarl::Url::new({source}, {self.location(node)})")
+        if isinstance(node.func, ast.Attribute) and self.is_yarl_query_receiver(node.func.value, scope):
+            if node.func.attr != "getall" or len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+                self.error(node, "yarl query supports only getall(key) with exactly one positional str; no default")
+            receiver_node = node.func.value
+            receiver = self.require(self.expr(receiver_node, scope), Type.YARL_QUERY, receiver_node)
+            key = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+            return Value(Type.YARL_VALUES, f"({receiver}).getall({key}, {self.location(node)})")
         if binding == ("multidict", "MultiDict"):
             items = []
             if not node.args and not node.keywords:
@@ -4696,6 +4750,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_yarl, "py_yarl", "yarl.rs"),
                                          (self.needs_multidict, "py_multidict", "multidict.rs"),
                                          (self.needs_frozendict, "py_frozendict", "frozendict.rs"),
                                          (self.needs_immutables, "py_immutables", "immutables.rs"),

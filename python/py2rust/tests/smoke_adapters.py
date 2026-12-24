@@ -269,6 +269,7 @@ def main():
                 "immutables": ([], ["Map"]),
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
+                "yarl": ([], ["URL"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -308,6 +309,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "yarl":
+                    expected["required_use"] = "URL(one positional str), 1..4096 ASCII bytes, lowercase http(s):// plus simple DNS host, no port/credentials/fragment/dot segments, printable ASCII percent decoding only; .path, .query first-str indexing/len/truth/getall(str) ordered fresh read-only list[str] display/len/truth/index, no default/mutation/other APIs"
                 if name == "multidict":
                     expected["required_use"] = "MultiDict() or one positional inline list/tuple of 0..4096 inline list/tuple str/int pairs; keys <=4096 UTF-8 bytes; exact nonbool int/i128 values; positional getall(str) gives fresh list[int] in insertion order, duplicate keys preserved; missing KeyError; len counts all pairs, truth/aliases; no default, mutation, subscript, display, ordering, comparison or other APIs"
                 if name == "frozendict":
@@ -1668,6 +1671,71 @@ print(M([("x",1),("X",2),("x",3)]).getall("x"))
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_multidict {" in out.stdout)==used
         check("MultiDict: runtime included only on actual use",md_runtime_inclusion)
+        yarl_prefix="from yarl import URL as U\n"
+        def yarl_native_smoke():
+            folder,path=case(yarl_prefix+"""
+import yarl as y
+def seen(s: str)->str:
+    print("seen",s)
+    return s
+u=U(seen("http://x.test/a+b/%2f?q=a+b&q=%2B&x&=v&&"))
+q=u.query
+old=q
+u=y.URL("https://x.test?")
+q=u.query
+v=old.getall(seen("q"))
+print(v,v[0],v[-1],len(v),bool(v),v==old.getall("q"))
+print(old["q"],old[""],old["x"],len(old),bool(old),len(q),bool(q),u.path)
+print(U("http://x.test/%25%3F").path)
+""")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr,desc(actual)
+            expected=b"seen http://x.test/a+b/%2f?q=a+b&q=%2B&x&=v&&\nseen q\n['a b', '+'] a b + 2 True True\na b v  4 True 0 False /\n/%?\n"
+            assert actual.stdout==expected,desc(actual)
+        check("yarl: decoded ASCII path, ordered query duplicates, aliases and evaluation",yarl_native_smoke)
+        def yarl_capacity_smoke():
+            source="http://x.test/?x="+("v"*(4096-len("http://x.test/?x=")))
+            folder,path=case(yarl_prefix+"u=U("+repr(source)+")\nprint(len(u.query),len(u.query['x']))\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==f"1 {len(source)-len('http://x.test/?x=')}\n".encode(),desc(actual)
+        check("yarl: exact 4096 ASCII bytes",yarl_capacity_smoke)
+        for statement in ('U()', 'U(1)', 'U(True)', 'U("http://x.test", encoded=True)',
+                          'U(val="http://x.test")', 'U("http://x.test","x")', 'U(*[])',
+                          'u=U("http://x.test");print(u)', 'u=U("http://x.test");print(u.query)',
+                          'u=U("http://x.test");print(u.host)', 'u=U("http://x.test");print(u==u)',
+                          'u=U("http://x.test");print(u is u)', 'u=U("http://x.test");u.path="/"',
+                          'u=U("http://x.test");u.query["x"]="y"', 'u=U("http://x.test");u.query.getall("x",[])',
+                          'u=U("http://x.test");u.query.getall(key="x")', 'u=U("http://x.test");u.query.getall()',
+                          'u=U("http://x.test");u.query.getall(1)', 'u=U("http://x.test");print(u.query[1])',
+                          'u=U("http://x.test");print("x" in u.query)', 'u=U("http://x.test");print(u.query.getall("x")[:1])',
+                          'from yarl import *', 'from yarl import URL as print'):
+            check("yarl: atomic reject "+statement,rejection,yarl_prefix+statement+"\n",line=2)
+        check("yarl: out-of-subset URL",runtime_reject,yarl_prefix+'print(U("http://x.test/%00").path)\n',2,b"yarl URL: outside")
+        check("yarl: missing query key",runtime_reject,yarl_prefix+'print(U("http://x.test").query.getall("x"))\n',2,b"KeyError: missing yarl query key")
+        check("yarl: missing projection",runtime_reject,yarl_prefix+'print(U("http://x.test").query["x"])\n',2,b"KeyError: missing yarl query key")
+        check("yarl: result list index",runtime_reject,yarl_prefix+'print(U("http://x.test?x=1").query.getall("x")[1])\n',2,b"IndexError: list index out of range")
+        def yarl_runtime_inclusion():
+            for source,used in (("print(7)",False),("import yarl\nprint(7)",False),
+                                (yarl_prefix+"print(U('http://x.test').path)",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_yarl {" in out.stdout)==used
+        check("yarl: runtime included only on actual use",yarl_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",

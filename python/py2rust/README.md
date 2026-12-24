@@ -125,6 +125,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [immutables](https://pypi.org/project/immutables/0.21/) | `Map({str: int}).set(str, int)`: неизменяемое отображение, сохраняет старые значения. |
 | [frozendict](https://pypi.org/project/frozendict/2.5.1/) | `frozendict({str: int}).get(str, int)`: неизменяемый словарь, обязательное целое значение по умолчанию. |
 | [multidict](https://pypi.org/project/multidict/7.3.0/) | `MultiDict([(str, int), ...]).getall(str)`: все значения в порядке вставки, новый список целых. |
+| [yarl](https://pypi.org/project/yarl/1.25.1/) | `URL(str).path` и `.query`: ограниченный локальный разбор ASCII HTTP(S), упорядоченные повторные параметры. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1096,6 +1097,44 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## yarl: ограниченный локальный разбор ASCII HTTP(S) URL
+
+```python
+from yarl import URL
+u = URL("https://example.test/a%20b?x=one&x=two+words")
+print(u.path, u.query["x"], u.query.getall("x"))
+# /a b one ['one', 'two words']
+```
+
+Явный import yarl или from yarl import URL (алиасы допустимы).
+Один позиционный str, без kwargs. Только URL из 1…4096 печатных ASCII
+байт, без сырых пробелов, lowercase http:// или https:// и простое
+DNS-имя хоста из 1…253 байт: метки 1…63 букв/цифр/дефисов,
+без начального/конечного дефиса, с хотя бы одной ASCII буквой в имени.
+Без порта, IP-адреса, userinfo, trailing dot или фрагмента.
+Путь и query: unreserved/subdelims/:@/, также ? только в query;
+валидные %HH декодируются только в печатный ASCII 0x20…0x7e.
+Dot-сегменты (включая после декодирования) запрещены, без нормализации;
+нет malformed escapes или Unicode/контрольных символов. Пустой путь
+возвращает '/', плюс в пути остаётся плюсом. Query делится по &, пустые
+поля пропускаются, первое = отделяет ключ/значение, отсутствующее
+значение — пустая строка; + становится пробелом, %HH декодируется
+один раз. Повторные ключи и порядок сохранены, регистр учитывается.
+Поддерживаются URL.path (str), URL.query (readonly Query), именованные
+объекты и алиасы, bool(URL) true; Query len/truth (число пар), строковая
+индексация первого значения и ровно один позиционный getall(str),
+новый read-only список str с форматированием, len/truth, индексами
+(включая отрицательные), сравнением ==/!= с таким же типом.
+Ключ поиска не длиннее 4096 UTF-8 байт, отсутствующий ключ — KeyError
+с координатой исходника без точного Python repr. Неподдерживаемые URL
+дают runtime subset diagnostic. Нет default, мутации, итерации,
+slicing, identity/membership, сравнения/форматирования всего URL/query
+или других API. Не универсальный URL-парсер, без сети и Python runtime.
+Эталон: установленный yarl 1.25.1, CPython 3.12.16; Rust 1.96 на Linux
+x86_64, Windows не проверялся.
+`python3 tests/yarl_conformance.py` проверяет установленную версию и
+сравнивает искусственные данные, не устанавливая пакеты.
 
 ## multidict: ограниченное чтение повторяющихся ключей str → int
 
@@ -2559,6 +2598,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/yarl_conformance.py
 python3 tests/multidict_conformance.py --reference-wheel /path/to/multidict-7.3.0-py3-none-any.whl
 python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl
 python3 tests/immutables_conformance.py --reference-wheel /path/to/immutables-0.21-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl
