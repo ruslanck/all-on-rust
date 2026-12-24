@@ -116,6 +116,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [typing-extensions](https://pypi.org/project/typing-extensions/4.16.0/) | `get_origin(list[int])`, `get_args(list[int])`: статические дескрипторы встроенных типов и одноэлементный tuple-поднабор. |
 | [packaging](https://pypi.org/project/packaging/26.4/) | `version.Version(str)`: ограниченный нативный парсер и порядок PEP 440, нормализация и некоторые поля. |
 | [platformdirs](https://pypi.org/project/platformdirs/4.16.0/) | `user_cache_dir(appname)`: ограниченная политика Linux/XDG, строка без создания каталога. |
+| [python-dateutil](https://pypi.org/project/python-dateutil/4.0.0/) | `relativedelta(months=1)` в непосредственном прибавлении к литеральной ISO-дате и `.isoformat()`: календарный месяц с ограничением конечного дня. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1087,6 +1088,33 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## python-dateutil: один календарный месяц
+
+```python
+from datetime import date
+from dateutil.relativedelta import relativedelta
+print((date.fromisoformat("2024-01-31") + relativedelta(months=1)).isoformat())
+# 2024-02-29
+```
+
+Только непосредственное выражение `(date.fromisoformat("YYYY-MM-DD") + relativedelta(months=1)).isoformat()`;
+результат — обычный `str`. Поддерживаются `import datetime` и `from datetime import date`,
+`import dateutil.relativedelta`, `from dateutil import relativedelta`
+(имя модуля), `from dateutil.relativedelta import relativedelta`, разрешённые псевдонимы.
+Имя даты — один позиционный литерал ASCII `YYYY-MM-DD` как в адаптере datetime;
+у relativedelta — ровно одно именованное `months=1` с целым литералом 1 (не bool,
+не унарное выражение и не переменная); `.isoformat()` без аргументов.
+
+Пролептический григорианский календарь, годы 1…9999; при переходе из декабря
+возрастает год, день ограничивается длиной следующего месяца с учётом високосного
+года. Неверная дата или переход за год 9999 при выполнении выдаёт диагностику
+ValueError с координатой исходного выражения. Дата проверяется до прибавления.
+Нет отдельных объектов date/relativedelta, обратного порядка операндов,
+вычитания, иных параметров или методов, произвольных месяцев, часов,
+часовых поясов, доступа к файлам, системному времени или Python runtime.
+Эталон: установленный python-dateutil 4.0.0, CPython 3.12.16; Rust 1.96 на Linux x86_64,
+Windows не проверялся. `python3 tests/dateutil_conformance.py`.
 
 ## platformdirs: каталог кэша Linux/XDG
 
@@ -2246,6 +2274,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/dateutil_conformance.py         # эталон python-dateutil 4.0.0
 python3 tests/platformdirs_conformance.py     # эталон platformdirs 4.16.0 (см. --reference-wheel)
 python3 tests/packaging_conformance.py         # эталон packaging 26.4
 python3 tests/typing_extensions_conformance.py # эталон typing-extensions 4.16.0

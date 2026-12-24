@@ -275,6 +275,9 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+DATEUTIL_IMPORT = "dateutil.relativedelta"
+DATEUTIL_PACKAGE = ("dateutil", "<package>")
+DATEUTIL_REQUIRED_USE = "(datetime.date.fromisoformat(literal ASCII YYYY-MM-DD) + relativedelta(months=1)).isoformat(); exact one literal int 1 keyword, proleptic Gregorian month-end clamp, year 1..9999; no standing dates/deltas, other operations or API"
 PACKAGING_IMPORT = "packaging.version"
 PACKAGING_PACKAGE = ("packaging", "<package>")
 CONCURRENT_IMPORT = "concurrent.futures"
@@ -373,6 +376,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pydantic": ModuleAdapter({}, {}, class_bases=("BaseModel",)),
     "annotated_types": ModuleAdapter({}, {"Gt": 1, "MinLen": 1}),
     "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
+    "dateutil": ModuleAdapter({}, {"relativedelta": 1}),
     "platformdirs": ModuleAdapter({}, {"user_cache_dir": 1}),
     "packaging": ModuleAdapter({}, {"Version": 1}),
     "datetime": ModuleAdapter({}, {"date": 1}),
@@ -523,6 +527,7 @@ def capabilities() -> dict:
                 **({"required_use": URLLIB_REQUIRED_USE} if name == "urllib" else {}),
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
+                **({"required_use": DATEUTIL_REQUIRED_USE} if name == "dateutil" else {}),
                 **({"required_use": CALENDAR_REQUIRED_USE} if name == "calendar" else {}),
                 **({"required_use": TIME_REQUIRED_USE} if name == "time" else {}),
                 **({"required_use": ZONEINFO_REQUIRED_USE} if name == "zoneinfo" else {}),
@@ -768,6 +773,7 @@ class Compiler:
         self.needs_urllib = False
         self.needs_http = False
         self.needs_date = False
+        self.needs_dateutil = False
         self.needs_calendar = False
         self.needs_time = False
         self.needs_zoneinfo = False
@@ -879,6 +885,11 @@ class Compiler:
                     continue
                 if alias.name == "matplotlib":
                     self.error(alias, f"import the supported {MATPLOTLIB_IMPORT} module explicitly")
+                if alias.name == DATEUTIL_IMPORT:
+                    bindings.append((alias, ("dateutil", None) if alias.asname else DATEUTIL_PACKAGE))
+                    continue
+                if alias.name == "dateutil":
+                    self.error(alias, f"import the supported {DATEUTIL_IMPORT} module explicitly")
                 if alias.name == PACKAGING_IMPORT:
                     bindings.append((alias, ("packaging", None) if alias.asname else PACKAGING_PACKAGE))
                     continue
@@ -913,6 +924,11 @@ class Compiler:
                     if alias.name != "pyplot":
                         self.error(alias, "matplotlib exposes only the pyplot module in this subset")
                     bindings.append((alias, ("matplotlib", None)))
+            elif module == "dateutil":
+                for alias in node.names:
+                    if alias.name != "relativedelta":
+                        self.error(alias, "dateutil exposes only the relativedelta module in this subset")
+                    bindings.append((alias, ("dateutil", None)))
             elif module == "packaging":
                 for alias in node.names:
                     if alias.name != "version":
@@ -946,7 +962,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", PACKAGING_IMPORT: "packaging"}.get(module, module)
+                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -957,7 +973,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, PACKAGING_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding[0] == "typing" and (
                     name in vars(builtins) or (name.startswith("__") and name.endswith("__"))):
                 # For example, binding __annotations__ would change the behavior
@@ -966,7 +982,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1192,7 +1208,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, PACKAGING_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1209,6 +1225,10 @@ class Compiler:
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == MATPLOTLIB_PACKAGE):
                 return "matplotlib", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "relativedelta"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == DATEUTIL_PACKAGE):
+                return "dateutil", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "version"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == PACKAGING_PACKAGE):
@@ -2683,6 +2703,27 @@ class Compiler:
         self.needs_uuid = True
         return Value(Type.STR, f"py_uuid::hex({rust_string(arg.value)}, {self.location(constructor)})")
 
+    def dateutil_isoformat(self, node: ast.Call, addition: ast.BinOp) -> Value:
+        left, right = addition.left, addition.right
+        assert isinstance(left, ast.Call) and isinstance(right, ast.Call)
+        assert isinstance(node.func, ast.Attribute)
+        if node.func.attr != "isoformat" or node.args or node.keywords:
+            self.error(node, "dateutil month addition exposes only immediate .isoformat() without arguments")
+        if not isinstance(addition.op, ast.Add):
+            self.error(addition, "dateutil supports only addition of one month")
+        if len(left.args) != 1 or left.keywords:
+            self.error(left, "datetime.date.fromisoformat requires exactly one positional string literal")
+        arg = left.args[0]
+        if not (isinstance(arg, ast.Constant) and type(arg.value) is str
+                and DATE_ISO_PATTERN.fullmatch(arg.value)):
+            self.error(arg, "datetime.date.fromisoformat requires a literal str in ASCII YYYY-MM-DD form")
+        if (right.args or len(right.keywords) != 1 or right.keywords[0].arg != "months"
+                or not isinstance(right.keywords[0].value, ast.Constant)
+                or type(right.keywords[0].value.value) is not int or right.keywords[0].value.value != 1):
+            self.error(right, "dateutil.relativedelta requires the sole keyword months=1 (literal int)")
+        self.needs_dateutil = True
+        return Value(Type.STR, f"py_dateutil::add_one_month({rust_string(arg.value)}, {self.location(left)}, {self.location(addition)})")
+
     def date_isoformat(self, node: ast.Call, constructor: ast.Call) -> Value:
         assert isinstance(node.func, ast.Attribute)
         if node.func.attr != "isoformat" or node.args or node.keywords:
@@ -3223,12 +3264,20 @@ class Compiler:
                     self.error(node, "UTC timedelta total_seconds takes no arguments")
                 value = self.require(self.expr(receiver, scope), Type.ZONE_OFFSET, receiver)
                 return Value(Type.FLOAT, f"({value}).total_seconds()")
+            if (isinstance(receiver, ast.BinOp) and isinstance(receiver.left, ast.Call)
+                    and isinstance(receiver.left.func, ast.Attribute) and receiver.left.func.attr == "fromisoformat"
+                    and self.module_member(receiver.left.func.value) == ("datetime", "date")
+                    and isinstance(receiver.right, ast.Call)
+                    and self.module_member(receiver.right.func) == ("dateutil", "relativedelta")):
+                return self.dateutil_isoformat(node, receiver)
             if (isinstance(receiver, ast.Call) and isinstance(receiver.func, ast.Attribute)
                     and receiver.func.attr == "fromisoformat"
                     and self.module_member(receiver.func.value) == ("datetime", "date")):
                 return self.date_isoformat(node, receiver)
             if self.module_member(receiver) == ("datetime", "date"):
                 self.error(node, "use datetime.date.fromisoformat(literal).isoformat() immediately")
+        if binding == ("dateutil", "relativedelta"):
+            self.error(node, "use (date.fromisoformat(literal) + relativedelta(months=1)).isoformat() immediately")
         if binding and binding[0] == "datetime":
             if binding[1] == "date":
                 self.error(node, "use datetime.date.fromisoformat(literal).isoformat() immediately")
@@ -4259,6 +4308,7 @@ class Compiler:
                                          (self.needs_urllib, "py_urllib", "urllib_quote.rs"),
                                          (self.needs_http, "py_http", "http_status.rs"),
                                          (self.needs_date, "py_date", "date.rs"),
+                                         (self.needs_dateutil, "py_dateutil", "dateutil.rs"),
                                          (self.needs_calendar, "py_calendar", "calendar.rs"),
                                          (self.needs_time, "py_time", "time_gmtime.rs"),
                                          (self.needs_zoneinfo, "py_zoneinfo", "zoneinfo_utc.rs"),

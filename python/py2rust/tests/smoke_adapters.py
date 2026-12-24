@@ -260,6 +260,7 @@ def main():
                 "typing_extensions": ([], ["get_origin", "get_args"]),
                 "packaging": ([], ["Version"]),
                 "platformdirs": ([], ["user_cache_dir"]),
+                "dateutil": ([], ["relativedelta"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -299,6 +300,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "dateutil":
+                    expected["required_use"] = '(datetime.date.fromisoformat(literal ASCII YYYY-MM-DD) + relativedelta(months=1)).isoformat(); exact one literal int 1 keyword, proleptic Gregorian month-end clamp, year 1..9999; no standing dates/deltas, other operations or API'
                 if name == "platformdirs":
                     expected["required_use"] = 'user_cache_dir(one str positional or appname=); Linux only; 1..255 UTF-8 bytes single component, no slash/backslash/dot components/ASCII controls; explicit absolute Unicode HOME and optional empty/absolute XDG_CACHE_HOME, each <=4096 UTF-8 bytes without ASCII controls; lexical read-only paths, no directory creation or passwd fallback, no other API'
                 if name == "packaging":
@@ -1122,6 +1125,54 @@ def main():
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_platformdirs {" in out.stdout)==used
         check("platformdirs: runtime included only on actual use",platformdirs_runtime_inclusion)
+        rd_prefix="from datetime import date as D\nfrom dateutil.relativedelta import relativedelta as R\n"
+        def dateutil_native_smoke():
+            folder,path=case(rd_prefix+"""
+import dateutil.relativedelta
+import dateutil.relativedelta as M
+from dateutil import relativedelta as RM
+print((D.fromisoformat("1900-01-31")+R(months=1)).isoformat())
+print((D.fromisoformat("2000-01-31")+M.relativedelta(months=1)).isoformat())
+print((D.fromisoformat("2024-12-31")+RM.relativedelta(months=1)).isoformat())
+print((D.fromisoformat("9999-11-30")+dateutil.relativedelta.relativedelta(months=1)).isoformat())
+print(D.fromisoformat("2024-02-29").isoformat())
+print(False and bool((D.fromisoformat("0000-01-01")+R(months=1)).isoformat()))
+""")
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0, desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0, desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr, desc(actual)
+            assert actual.stdout==b"1900-02-28\n2000-02-29\n2025-01-31\n9999-12-30\n2024-02-29\nFalse\n", desc(actual)
+        check("dateutil: Gregorian clamp, rollover and alias forms",dateutil_native_smoke)
+        for statement in ('R(months=1)', '(D.fromisoformat("20240101")+R(months=1)).isoformat()',
+                          '(D.fromisoformat("2024-01-31")+R(months=True)).isoformat()',
+                          '(D.fromisoformat("2024-01-31")+R(months=2)).isoformat()',
+                          '(D.fromisoformat("2024-01-31")+R(months=1,days=1)).isoformat()',
+                          '(D.fromisoformat("2024-01-31")-R(months=1)).isoformat()',
+                          '(R(months=1)+D.fromisoformat("2024-01-31")).isoformat()',
+                          '(D.fromisoformat("2024-01-31")+R(months=1)).isoformat(1)',
+                          '(D.fromisoformat("2024-01-31")+R(months=1)).year',
+                          'from dateutil import parser', 'from dateutil.relativedelta import *',
+                          'import dateutil.relativedelta as print'):
+            check("dateutil: atomic reject "+statement,rejection,rd_prefix+statement+"\n",line=3)
+        for value,token in (("9999-12-31",b"ValueError: year 10000 is out of range"),
+                            ("1900-02-29",b"ValueError: day is out of range for month")):
+            check("dateutil: runtime reject "+value,runtime_reject,
+                  rd_prefix+f'print((D.fromisoformat({value!r})+R(months=1)).isoformat())\n',3,token)
+        def dateutil_runtime_inclusion():
+            for source,used in (("print(7)",False),("import dateutil.relativedelta\nprint(7)",False),
+                                (rd_prefix+'print(D.fromisoformat("2024-02-29").isoformat())',False),
+                                (rd_prefix+'print((D.fromisoformat("2024-01-31")+R(months=1)).isoformat())',True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_dateutil {" in out.stdout)==used
+        check("dateutil: runtime included only on actual use",dateutil_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
