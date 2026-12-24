@@ -123,6 +123,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [sortedcontainers](https://pypi.org/project/sortedcontainers/2.4.0/) | `SortedList.add(int)`, `bisect_left(int)`: сортировка int, дубликаты, алиасы. |
 | [bidict](https://pypi.org/project/bidict/0.24.1/) | `bidict({str: str}).inverse`: двустороннее чтение, уникальные значения. |
 | [immutables](https://pypi.org/project/immutables/0.21/) | `Map({str: int}).set(str, int)`: неизменяемое отображение, сохраняет старые значения. |
+| [frozendict](https://pypi.org/project/frozendict/2.5.1/) | `frozendict({str: int}).get(str, int)`: неизменяемый словарь, обязательное целое значение по умолчанию. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1095,6 +1096,38 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
 
+## frozendict: ограниченное чтение неизменяемого словаря str → int
+
+```python
+from frozendict import frozendict
+m = frozendict({"north": 1})
+print(m.get("north", 0), m.get("south", -1), len(m))  # 1 -1 1
+```
+
+Явный import frozendict или from frozendict import frozendict, допустимые
+псевдонимы. Создание пустого словаря без аргументов или один
+позиционный inline dict из 0…4096 вычисляемых пар str → int.
+Ключи и значения вычисляются слева направо, повторный ключ
+перезаписывается. Значения — exact nonbool int, signed i128. Каждый
+ключ (включая перезаписанные пары и поиск) не более 4096 байт UTF-8.
+Unicode-скаляры и NUL допустимы. Метод `get(key, default)` требует ровно
+два позиционных аргумента str/int; значение по умолчанию вычисляется
+даже при наличии ключа. Отсутствие ключа возвращает заданный int.
+Вызов get без явного default отклоняется при преобразовании: результат
+None в этом этапе не типизирован. Поддерживаются именованный словарь
+или непосредственный конструктор, неизменяемые алиасы (Rc<HashMap>),
+str-индексация, len и bool/truth. Отсутствие ключа при индексации —
+KeyError с координатой исходника без точного Python repr. Нет общей
+поддержки dict, kwargs, распаковки, итерации и порядка, object
+formatting/repr, сравнения, membership, identity, изменения,
+хеширования или других API. Нет Python runtime.
+Эталон: официальный frozendict 2.5.1 pure Python wheel SHA256
+`b6e602e286b912beca1e12615f50eda6c74646b440c8cfde34221adee6c98c5e`, CPython 3.12.16; Rust 1.96 на Linux x86_64,
+Windows не проверялся.
+`python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl`
+проверяет хеш и использует wheel через PYTHONPATH только для эталона,
+без установки.
+
 ## immutables: ограниченное неизменяемое отображение str → int
 
 ```python
@@ -1125,7 +1158,8 @@ membership, identity, изменения, хеширования и иных API
 SHA256
 `dad7c0c74b285cc0e555ec0e97acbdc6f1862fcd16b99abd612df3243732e741`,
 CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
-`python3 tests/immutables_conformance.py --reference-wheel /path/to/immutables-0.21-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
+`python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl
+python3 tests/immutables_conformance.py --reference-wheel /path/to/immutables-0.21-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
 проверяет хеш, распаковывает wheel во временный каталог только эталона
 (без установки; C extension проверяется только у CPython).
 
@@ -2491,6 +2525,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl
 python3 tests/immutables_conformance.py --reference-wheel /path/to/immutables-0.21-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/bidict_conformance.py --reference-wheel /path/to/bidict-0.24.1-py3-none-any.whl
 python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedcontainers-2.4.0-py2.py3-none-any.whl

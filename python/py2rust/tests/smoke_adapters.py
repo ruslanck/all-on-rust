@@ -267,6 +267,7 @@ def main():
                 "sortedcontainers": ([], ["SortedList"]),
                 "bidict": ([], ["bidict"]),
                 "immutables": ([], ["Map"]),
+                "frozendict": ([], ["frozendict"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -306,6 +307,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "frozendict":
+                    expected["required_use"] = "frozendict() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional get(str,int) with required explicit int default, str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
                 if name == "immutables":
                     expected["required_use"] = "Map() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional set(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
                 if name == "bidict":
@@ -1539,6 +1542,66 @@ print(M({"x":1}).set("x",9)["x"])
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_immutables {" in out.stdout)==used
         check("immutables: runtime included only on actual use",imm_runtime_inclusion)
+        fr_prefix="from frozendict import frozendict as F\n"
+        def fr_native_smoke():
+            folder,path=case(fr_prefix+"""
+import frozendict as fd
+def key(s: str)->str:
+    print("key",s)
+    return s
+def val(n: int)->int:
+    print("val",n)
+    return n
+a=fd.frozendict({key("x"):val(1),key("y"):val(2),key("x"):val(3)})
+alias=a
+a=F()
+print(alias.get(key("x"),val(4)),alias.get(key("z"),val(5)),alias["x"],len(alias),len(a),bool(alias),bool(a))
+print(F({"x":1}).get("x",9))
+""")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr,desc(actual)
+            expected=b"key x\nval 1\nkey y\nval 2\nkey x\nval 3\nkey x\nval 4\nkey z\nval 5\n3 5 3 2 0 True False\n1\n"
+            assert actual.stdout==expected,desc(actual)
+        check("frozendict: default evaluation, alias, duplicate keys and evaluation order",fr_native_smoke)
+        def fr_capacity_smoke():
+            mapping="{"+",".join(repr("k"+str(i))+":"+str(i) for i in range(4096))+"}"
+            folder,path=case(fr_prefix+"m=F("+mapping+")\nprint(len(m),m['k4095'],m.get('k4095', -5),m.get('z', -5))\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"4096 4095 4095 -5\n",desc(actual)
+        check("frozendict: full 4096 capacity",fr_capacity_smoke)
+        for statement in ('F(True)', 'F(1)', 'F({"a":"b"})', 'F({1:2})', 'F({"a":True})',
+                          'F(a=1)', 'F([("a",1)])', 'F({}, {})', 'F(**{"a":1})', 'F({**{}})',
+                          'm=F();m["a"]=1', 'm=F();del m["a"]', 'm=F();m.set("a",2)', 'm=F();m.get("a",True)',
+                          'm=F();print(m==m)', 'm=F();print(m is m)', 'm=F();print("a" in m)',
+                          'm=F();print(m)', 'm=F();print(m[0])', 'from frozendict import FrozenDict',
+                          'from frozendict import *', 'from frozendict import frozendict as print',
+                          'm=F();m.get(key="a",default=1)', 'm=F();m.get("a")','m=F();m.get("a",None)'):
+            check("frozendict: atomic reject "+statement,rejection,fr_prefix+statement+"\n",line=2)
+        check("frozendict: missing key",runtime_reject,fr_prefix+'m=F({"a":1})\nprint(m["z"])\n',3,b"KeyError: missing frozendict key")
+        check("frozendict: key limit",runtime_reject,fr_prefix+'m=F({'+repr("x"*4097)+':1})\n',2,b"frozendict: key exceeds subset limit")
+        check("frozendict: get key limit",runtime_reject,fr_prefix+'m=F()\nprint(m.get('+repr("x"*4097)+',1))\n',3,b"frozendict: key exceeds subset limit")
+        def fr_runtime_inclusion():
+            for source,used in (("print(7)",False),("import frozendict\nprint(7)",False),
+                                (fr_prefix+"m=F()\nprint(len(m))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_frozendict {" in out.stdout)==used
+        check("frozendict: runtime included only on actual use",fr_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
