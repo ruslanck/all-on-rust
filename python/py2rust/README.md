@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
 | [platform](https://docs.python.org/3.12/library/platform.html) | Только system() без аргументов: имя целевой ОС Rust (Linux/Windows/Darwin); Linux проверен, остальные отображения не проверены на соответствующих ОС. |
 | [socket](https://docs.python.org/3.12/library/socket.html) | Только inet_aton(str) и inet_ntoa(bytes): строгий IPv4 dotted-quad и 4 байта, без сети. |
 | [concurrent.futures](https://docs.python.org/3.12/library/concurrent.futures.html) | Future() с однократным set_result(int/i128), result() после завершения, общая идентичность; без ожидания и executor. |
@@ -1036,6 +1037,28 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## gettext: NullTranslations без каталогов
+
+```python
+import gettext as gt
+from gettext import NullTranslations as N
+
+print(gt.NullTranslations().gettext("Привет"))
+print(N().ngettext("one file", "many files", 1))
+print(N().ngettext("one file", "many files", 0))
+```
+
+Поддерживается только непосредственный вызов двух методов временного
+`NullTranslations()` без аргументов. `gettext(str)` возвращает сообщение,
+`ngettext(str, str, int)` выбирает первую форму при n == 1, иначе вторую.
+Все аргументы позиционные, строки обычные UTF-8, число — знаковый i128
+(не bool и не float); выражения вычисляются один раз слева направо,
+включая невыбранную форму. Нет хранения экземпляра/метода, аргументов
+конструктора, fallback, .mo-каталогов, чтения файлов/переменных среды,
+локалей, установки глобальных переводов и других API gettext.
+Проверено Linux x86_64 с CPython 3.12.16 и Rust 1.96; Windows не проверен.
+Проверка: `python3 tests/gettext_conformance.py` (debug/-O).
+
 ## platform: имя целевой ОС
 
 ```python
@@ -1822,6 +1845,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/gettext_conformance.py            # NullTranslations, debug и -O
 python3 tests/platform_conformance.py           # имя целевой ОС, debug и -O
 python3 tests/socket_conformance.py             # строгий IPv4, network byte order, debug и -O
 python3 tests/concurrent_conformance.py         # Future: завершение, ошибки, debug и -O

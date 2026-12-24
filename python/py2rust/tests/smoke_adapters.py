@@ -191,6 +191,7 @@ def main():
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
                 "weakref": ([], ["ref"]),
+                "gettext": ([], ["NullTranslations"]),
                 "platform": ([], ["system"]),
                 "socket": ([], ["inet_aton", "inet_ntoa"]),
                 "concurrent": ([], ["Future"]),
@@ -331,6 +332,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "gettext":
+                    expected["required_use"] = 'NullTranslations() inline zero-argument constructor only; gettext(one positional str) -> str, ngettext(two positional str expressions and signed i128 int, not bool) -> str, singular if n == 1 else plural; all arguments evaluated left to right; no stored instance/method, fallback, catalog, locale, files, installation or other APIs'
                 if name == "platform":
                     expected["required_use"] = 'system() no arguments -> str; Rust target OS linux -> Linux, windows -> Windows, macos -> Darwin, other targets fail at call; native target selection, not translator host; no environment access, commands, OS probes or other APIs'
                 if name == "socket":
@@ -794,6 +797,41 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("gettext: inline null translation, aliases, strings and signed integers", positive, """
+            import gettext
+            import gettext as G
+            from gettext import NullTranslations as N
+            def announce(s: str) -> str:
+                print("arg", s)
+                return s
+            def number(n: int) -> int:
+                print("n", n)
+                return n
+            message: str = G.NullTranslations().gettext("Привет")
+            print(message, len(message))
+            print(N().ngettext(announce("one"), announce("many"), number(1)))
+            for n in range(-2, 4):
+                print(gettext.NullTranslations().ngettext("singular", "plural", n))
+            print(False and bool(N().gettext("skip")), True or bool(N().gettext("skip")))
+        """)
+        gettext_prefix = "import gettext as G\nfrom gettext import NullTranslations as N\n"
+        for statement in (
+            "x=N()", "N().gettext()", "N().gettext(1)", "N().gettext(message='x')",
+            "N().gettext(*['x'])", "N().gettext('x','y')", "N().ngettext('a','b',True)",
+            "N().ngettext('a','b',1.0)", "N().ngettext('a','b')", "N().ngettext('a','b',1,n=2)",
+            "N(None).gettext('a')", "N().add_fallback(N())", "G.gettext('a')",
+            "from gettext import translation", "from gettext import *",
+            "from gettext import NullTranslations as print", "N=1", "G=1",
+        ):
+            check("gettext: atomic reject "+statement, rejection, gettext_prefix+statement+"\n", line=3)
+        def gettext_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import gettext\nprint(7)", False),
+                                 ("from gettext import NullTranslations as N\nprint(N().gettext('x'))", True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_gettext {" in out.stdout)==used
+        check("gettext: runtime included only on actual use", gettext_runtime_inclusion)
         check("platform: target OS name, aliases and typed strings", positive, """
             import platform
             import platform as P
