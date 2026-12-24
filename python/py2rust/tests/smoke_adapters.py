@@ -266,6 +266,7 @@ def main():
                 "cachetools": ([], ["LRUCache"]),
                 "sortedcontainers": ([], ["SortedList"]),
                 "bidict": ([], ["bidict"]),
+                "immutables": ([], ["Map"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -305,6 +306,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "immutables":
+                    expected["required_use"] = "Map() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional set(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
                 if name == "bidict":
                     expected["required_use"] = "bidict() or one positional inline dict of 0..4096 str pairs (each <=4096 UTF-8 bytes); last duplicate key wins before duplicate-value validation; read-only inverse, aliases, str lookup, len/truth; no object formatting, mutations, membership, comparisons or other APIs"
                 if name == "sortedcontainers":
@@ -1474,6 +1477,68 @@ print(len(a),bool(a),c["x"],b["a"],B({"": "😃"}).inverse["😃"])
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_bidict {" in out.stdout)==used
         check("bidict: runtime included only on actual use",bidict_runtime_inclusion)
+        imm_prefix="from immutables import Map as M\n"
+        def imm_native_smoke():
+            folder,path=case(imm_prefix+"""
+import immutables as I
+def key(s: str)->str:
+    print("key",s)
+    return s
+def val(n: int)->int:
+    print("val",n)
+    return n
+a=M({key("x"):val(1),key("y"):val(2),key("x"):val(3)})
+alias=a
+b=a.set(key("x"),val(4))
+c=b.set("z",5).set("空",6)
+a=I.Map()
+print(alias["x"],b["x"],c["z"],c["空"],len(alias),len(c),len(a),bool(c),bool(a))
+print(M({"x":1}).set("x",9)["x"])
+""")
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr,desc(actual)
+            expected=b"key x\nval 1\nkey y\nval 2\nkey x\nval 3\nkey x\nval 4\n3 4 5 6 2 4 0 True False\n9\n"
+            assert actual.stdout==expected,desc(actual)
+        check("immutables: persistent set/alias, duplicate keys and evaluation order",imm_native_smoke)
+        def imm_capacity_smoke():
+            mapping="{"+",".join(repr("k"+str(i))+":"+str(i) for i in range(4096))+"}"
+            folder,path=case(imm_prefix+"m=M("+mapping+")\nn=m.set('k4095', -5)\nprint(len(m),len(n),m['k4095'],n['k4095'])\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"4096 4096 4095 -5\n",desc(actual)
+        check("immutables: full 4096 capacity replacement",imm_capacity_smoke)
+        for statement in ('M(True)', 'M(1)', 'M({"a":"b"})', 'M({1:2})', 'M({"a":True})',
+                          'M(a=1)', 'M([("a",1)])', 'M({}, {})', 'M(**{"a":1})', 'M({**{}})',
+                          'm=M();m["a"]=1', 'm=M();del m["a"]', 'm=M();m.delete("a")', 'm=M();m.set("a",True)',
+                          'm=M();print(m==m)', 'm=M();print(m is m)', 'm=M();print("a" in m)',
+                          'm=M();print(m)', 'm=M();print(m[0])', 'from immutables import MapMutation',
+                          'from immutables import *', 'from immutables import Map as print',
+                          'm=M();m.set(key="a",value=1)', 'm=M();m.set("a")'):
+            check("immutables: atomic reject "+statement,rejection,imm_prefix+statement+"\n",line=2)
+        check("immutables: missing key",runtime_reject,imm_prefix+'m=M({"a":1})\nprint(m["z"])\n',3,b"KeyError: missing immutables.Map key")
+        check("immutables: key limit",runtime_reject,imm_prefix+'m=M({'+repr("x"*4097)+':1})\n',2,b"immutables.Map: key exceeds subset limit")
+        check("immutables: insertion limit",runtime_reject,imm_prefix+'m=M({'+','.join(repr("k"+str(i))+":"+str(i) for i in range(4096))+'})\nm.set("new",1)\n',3,b"immutables.Map: entry count exceeds subset limit")
+        def imm_runtime_inclusion():
+            for source,used in (("print(7)",False),("import immutables\nprint(7)",False),
+                                (imm_prefix+"m=M()\nprint(len(m))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_immutables {" in out.stdout)==used
+        check("immutables: runtime included only on actual use",imm_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",

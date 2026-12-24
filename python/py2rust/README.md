@@ -122,6 +122,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [cachetools](https://pypi.org/project/cachetools/8.0.5/) | `LRUCache(maxsize)` для str → int: чтение с обновлением LRU, membership без обновления, замена/вытеснение/удаление. |
 | [sortedcontainers](https://pypi.org/project/sortedcontainers/2.4.0/) | `SortedList.add(int)`, `bisect_left(int)`: сортировка int, дубликаты, алиасы. |
 | [bidict](https://pypi.org/project/bidict/0.24.1/) | `bidict({str: str}).inverse`: двустороннее чтение, уникальные значения. |
+| [immutables](https://pypi.org/project/immutables/0.21/) | `Map({str: int}).set(str, int)`: неизменяемое отображение, сохраняет старые значения. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1093,6 +1094,40 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## immutables: ограниченное неизменяемое отображение str → int
+
+```python
+from immutables import Map
+m = Map({"north": 1})
+n = m.set("north", 2).set("south", 3)
+print(m["north"], n["north"], len(n))  # 1 2 2
+```
+
+Явный import immutables или from immutables import Map, допустимые
+псевдонимы. Создание пустого отображения без аргументов или один
+позиционный inline dict из 0…4096 вычисляемых пар str → int. Ключи и
+значения вычисляются слева направо, повторный ключ перезаписывается.
+Значения — exact nonbool int, signed i128. Каждый ключ (включая
+перезаписанные пары и поиск) не более 4096 байт UTF-8. Unicode-скаляры
+и NUL допустимы. `set(key, value)` — два позиционных аргумента str/int.
+Поддерживаются именованный объект или цепочка непосредственного
+конструктора и set; метод возвращает новое неизменяемое отображение,
+сохраняя прежний объект и его алиасы. Подложка — Rc<HashMap>,
+обновление копирует словарь (не HAMT). Замена существующего ключа
+допустима при полной ёмкости; вставка 4097-го уникального ключа
+отклоняется во время выполнения (ограничение подмножества). Индексация
+str, len и bool/truth; отсутствие ключа — KeyError с координатой
+исходника, без точного Python repr. Нет общей поддержки dict, kwargs,
+распаковки, итерации и порядка, object formatting/repr, сравнения,
+membership, identity, изменения, хеширования и иных API. Нет Python runtime.
+Эталон: официальный Linux x86_64 CPython 3.12 wheel immutables 0.21
+SHA256
+`dad7c0c74b285cc0e555ec0e97acbdc6f1862fcd16b99abd612df3243732e741`,
+CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
+`python3 tests/immutables_conformance.py --reference-wheel /path/to/immutables-0.21-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
+проверяет хеш, распаковывает wheel во временный каталог только эталона
+(без установки; C extension проверяется только у CPython).
 
 ## bidict: ограниченное двустороннее отображение str → str
 
@@ -2456,6 +2491,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/immutables_conformance.py --reference-wheel /path/to/immutables-0.21-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/bidict_conformance.py --reference-wheel /path/to/bidict-0.24.1-py3-none-any.whl
 python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedcontainers-2.4.0-py2.py3-none-any.whl
 python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl
