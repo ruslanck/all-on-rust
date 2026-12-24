@@ -262,6 +262,7 @@ def main():
                 "platformdirs": ([], ["user_cache_dir"]),
                 "dateutil": ([], ["relativedelta"]),
                 "more_itertools": ([], ["chunked"]),
+                "toolz": ([], ["partition_all"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -301,6 +302,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "toolz":
+                    expected["required_use"] = 'partition_all(int n, inline list/tuple of 0..4096 int/i128 expressions) in direct for; n within signed index-size range, n<=0 empty, n>4096 subset error; immutable int tuple groups, len/truth/index/eq-ne/display/iteration; no named source, saved iterator, kwargs or other APIs'
                 if name == "more_itertools":
                     expected["required_use"] = 'chunked(inline list/tuple of 0..4096 int/i128 expressions, int n) in direct for; 0<=n<=4096, fresh mutable list[int] per lazy group, last partial; no named source, saved iterator, strict/other keywords or other APIs'
                 if name == "dateutil":
@@ -1221,6 +1224,57 @@ print(group)
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_more_itertools {" in out.stdout)==used
         check("more_itertools: runtime included only on actual use",chunk_runtime_inclusion)
+        part_prefix="from toolz import partition_all as P\n"
+        def toolz_native_smoke():
+            folder,path=case(part_prefix+"""
+import toolz as T
+def value(i: int) -> int:
+    print(i)
+    return i
+for group in P(value(2), (value(1),value(3),value(4))):
+    print(group,len(group),group[-1],bool(group),str(group),f"{group}")
+    alias=group
+    print(alias==group,alias!=group)
+    for x in group:
+        print(x)
+for group in T.partition_all(value(0),[value(8)]):
+    print(999)
+for group in P(-1,[1]):
+    print(999)
+print(group)
+""")
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr,desc(actual)
+            assert actual.stdout==b"2\n1\n3\n4\n(1, 3) 2 3 True (1, 3) (1, 3)\nTrue False\n1\n3\n(4,) 1 4 True (4,) (4,)\nTrue False\n4\n0\n8\n(4,)\n",desc(actual)
+        check("toolz: partition_all immutable tuples, aliases, evaluation order and signed size",toolz_native_smoke)
+        for statement in ('P(1,[1])', 'g=P(1,[1])', 'for g in P(1):\n    print(g)',
+                          'for g in P(1,[1],False):\n    print(g)',
+                          'for g in P(1,[True]):\n    print(g)',
+                          'for g in P(True,[1]):\n    print(g)',
+                          'for g in P(1,seq=[1]):\n    print(g)',
+                          'items=[1]; \nfor g in P(1,items):\n    print(g)',
+                          'for g in P(1,(1,*[2])):\n    print(g)',
+                          'for g in P(1,[1]):\n    g[0]=2',
+                          'from toolz import partition', 'from toolz import *',
+                          'from toolz import partition_all as print'):
+            check("toolz: atomic reject "+statement,rejection,part_prefix+statement+"\n",line=3 if statement.startswith("items=") or "g[0]=2" in statement else 2)
+        check("toolz: size subset limit",runtime_reject,part_prefix+"for g in P(4097,[1]):\n    print(g)\n",2,b"size exceeds subset limit 4096")
+        check("toolz: tuple index error",runtime_reject,part_prefix+"for g in P(1,[1]):\n    print(g[-2])\n",3,b"IndexError: tuple index out of range")
+        def toolz_runtime_inclusion():
+            for source,used in (("print(7)",False),("import toolz\nprint(7)",False),
+                                (part_prefix+'for c in P(1,[1]):\n    print(c)',True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_toolz {" in out.stdout)==used
+        check("toolz: runtime included only on actual use",toolz_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",

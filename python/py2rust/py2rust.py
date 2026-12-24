@@ -71,6 +71,7 @@ class Type(Enum):
     STR = ("str", "String")
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
+    TOOLZ_GROUP = ("toolz integer tuple", "py_toolz::Group")
     BYTES = ("bytes", "py_bytes::Bytes")
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
     WEAK_ARRAY_REF = ("weakref.ref(array('B'))", "py_array::weakref::Ref")
@@ -275,6 +276,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+TOOLZ_REQUIRED_USE = 'partition_all(int n, inline list/tuple of 0..4096 int/i128 expressions) in direct for; n within signed index-size range, n<=0 empty, n>4096 subset error; immutable int tuple groups, len/truth/index/eq-ne/display/iteration; no named source, saved iterator, kwargs or other APIs'
 MORE_ITERTOOLS_REQUIRED_USE = 'chunked(inline list/tuple of 0..4096 int/i128 expressions, int n) in direct for; 0<=n<=4096, fresh mutable list[int] per lazy group, last partial; no named source, saved iterator, strict/other keywords or other APIs'
 DATEUTIL_IMPORT = "dateutil.relativedelta"
 DATEUTIL_PACKAGE = ("dateutil", "<package>")
@@ -378,6 +380,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "annotated_types": ModuleAdapter({}, {"Gt": 1, "MinLen": 1}),
     "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
+    "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "dateutil": ModuleAdapter({}, {"relativedelta": 1}),
     "platformdirs": ModuleAdapter({}, {"user_cache_dir": 1}),
     "packaging": ModuleAdapter({}, {"Version": 1}),
@@ -530,6 +533,7 @@ def capabilities() -> dict:
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
+                **({"required_use": TOOLZ_REQUIRED_USE} if name == "toolz" else {}),
                 **({"required_use": DATEUTIL_REQUIRED_USE} if name == "dateutil" else {}),
                 **({"required_use": CALENDAR_REQUIRED_USE} if name == "calendar" else {}),
                 **({"required_use": TIME_REQUIRED_USE} if name == "time" else {}),
@@ -645,6 +649,8 @@ class Scope:
         if (self.signature is None and name.id in {"__annotations__", "__builtins__"}
                 and isinstance(kind, TomlTableType)):
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.TOOLZ_GROUP:
+            self.compiler.error(name, "cannot use a toolz tuple as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.PACKAGING_VERSION:
             self.compiler.error(name, "cannot use packaging Version as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS):
@@ -777,6 +783,7 @@ class Compiler:
         self.needs_http = False
         self.needs_date = False
         self.needs_more_itertools = False
+        self.needs_toolz = False
         self.needs_dateutil = False
         self.needs_calendar = False
         self.needs_time = False
@@ -986,7 +993,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1480,6 +1487,11 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
+            if obj.kind == Type.TOOLZ_GROUP:
+                if isinstance(key, ast.Slice):
+                    self.error(node, "toolz group slices are not supported")
+                idx = self.require(self.expr(key, scope), Type.INT, key)
+                return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
                 if isinstance(key, ast.Slice):
                     which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.SQL_ROW: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time", Type.HSV: "tuple"}.get(obj.kind, "list")
@@ -1578,7 +1590,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (TomlTableType, AttrMapType, PydanticMapType)):
             return f"({s}).len() != 0"
@@ -1588,7 +1600,7 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
-        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS, Type.PACKAGING_VERSION):
+        if value.kind in (Type.TOOLZ_GROUP, Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS, Type.PACKAGING_VERSION):
             return f"({value.text}).to_string()"
         if value.kind == Type.CONCURRENT_FUTURE:
             self.error(node, "Future objects cannot be formatted in this subset")
@@ -1749,6 +1761,10 @@ class Compiler:
                 return v.text
             test = f"py_array::weakref::same(&{option(left)}, &{option(right)})"
             return Value(Type.BOOL, f"!({test})" if isinstance(op, ast.IsNot) else test)
+        if Type.TOOLZ_GROUP in (left.kind, right.kind):
+            if left.kind != right.kind or not isinstance(op, (ast.Eq, ast.NotEq)):
+                self.error(node, "toolz group supports only == and != between groups")
+            return Value(Type.BOOL, f"({left.text}) {COMPARE_RUST[type(op)]} ({right.text})")
         if Type.PACKAGING_VERSION in (left.kind, right.kind):
             if left.kind != right.kind or not isinstance(op, (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
                 self.error(node, "packaging Version supports only six comparisons between Version objects")
@@ -2203,7 +2219,7 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -3280,6 +3296,8 @@ class Compiler:
                 return self.date_isoformat(node, receiver)
             if self.module_member(receiver) == ("datetime", "date"):
                 self.error(node, "use datetime.date.fromisoformat(literal).isoformat() immediately")
+        if binding == ("toolz", "partition_all"):
+            self.error(node, "use toolz.partition_all directly in a for loop")
         if binding == ("more_itertools", "chunked"):
             self.error(node, "use more_itertools.chunked directly in a for loop")
         if binding == ("dateutil", "relativedelta"):
@@ -3954,6 +3972,21 @@ class Compiler:
               (isinstance(call, ast.Name) and call.id in scope.variables
                and scope.variables[call.id].kind == Type.STRUCT_ONE)):
             iterator = f"std::iter::once(({self.expr(call, scope).text}).0)"
+        elif binding == ("toolz", "partition_all"):
+            if (len(call.args) != 2 or call.keywords
+                    or any(isinstance(arg, ast.Starred) for arg in call.args)):
+                self.error(call, "toolz.partition_all requires two positional arguments")
+            bound, source = call.args
+            count = self.require(self.expr(bound, scope), Type.INT, bound)
+            if (not isinstance(source, (ast.List, ast.Tuple)) or len(source.elts) > 4096
+                    or any(isinstance(e, ast.Starred) for e in source.elts)):
+                self.error(source, "partition_all requires an inline int list/tuple display of 0..4096 elements")
+            items = [self.require(self.expr(e, scope), Type.INT, e) for e in source.elts]
+            self.needs_toolz = True
+            iterator = f"py_toolz::partition_all({count}, vec![{', '.join(items)}], {self.location(call)})"
+            kind = Type.TOOLZ_GROUP
+        elif isinstance(call, ast.Name) and call.id in scope.variables and scope.variables[call.id].kind == Type.TOOLZ_GROUP:
+            iterator = f"({self.read_variable(call, scope).text}).cells()"
         elif binding == ("more_itertools", "chunked"):
             if (len(call.args) != 2 or call.keywords
                     or any(isinstance(arg, ast.Starred) for arg in call.args)):
@@ -4328,6 +4361,7 @@ class Compiler:
                                          (self.needs_http, "py_http", "http_status.rs"),
                                          (self.needs_date, "py_date", "date.rs"),
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
+                                         (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_dateutil, "py_dateutil", "dateutil.rs"),
                                          (self.needs_calendar, "py_calendar", "calendar.rs"),
                                          (self.needs_time, "py_time", "time_gmtime.rs"),

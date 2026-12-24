@@ -118,6 +118,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [platformdirs](https://pypi.org/project/platformdirs/4.16.0/) | `user_cache_dir(appname)`: ограниченная политика Linux/XDG, строка без создания каталога. |
 | [python-dateutil](https://pypi.org/project/python-dateutil/4.0.0/) | `relativedelta(months=1)` в непосредственном прибавлении к литеральной ISO-дате и `.isoformat()`: календарный месяц с ограничением конечного дня. |
 | [more-itertools](https://pypi.org/project/more-itertools/11.2.1/) | `chunked(items, n)` непосредственно в `for`: ограниченный ленивый итератор свежих списков `int`, последняя неполная группа. |
+| [toolz](https://pypi.org/project/toolz/1.2.0/) | `partition_all(n, seq)` непосредственно в `for`: ограниченный ленивый итератор неизменяемых кортежей `int`, последняя неполная группа. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1089,6 +1090,43 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## toolz: разбиение на кортежи целых чисел
+
+```python
+from toolz import partition_all
+for group in partition_all(2, [1, 2, 3, 4, 5]):
+    print(group, group[-1])
+# (1, 2) 2
+# (3, 4) 4
+# (5,) 5
+```
+
+Только непосредственный `for name in partition_all(n, seq)` с простым
+именем, `import toolz` и `from toolz import partition_all`, в том числе
+разрешённые псевдонимы. Два позиционных аргумента: первый — вычисляемый
+int/i128 (не bool), второй — непосредственно записанный list/tuple из
+0…4096 вычисляемых целых элементов (signed i128, не bool). Размер
+вычисляется первым, затем элементы по порядку, даже если размер нулевой,
+отрицательный или превысит предел. Размер в диапазоне платформенного
+знакового индекса (`isize`) не больше 0 даёт пустой результат; за границей
+индексного диапазона — OverflowError; размер больше 4096 явно отклоняется
+(граница подмножества). Последняя группа может быть короче n.
+Ленивый Rust-итератор владеет исходным вектором. Группы представлены
+отдельным неизменяемым типом кортежей `int`, не списком: поддерживаются
+print, str, простая f-строка, len, truth, чтение по вычисляемому целому
+индексу (включая отрицательный; IndexError на неверном), ==/!= между
+группами, присваивания и непосредственный for по сохранённой группе.
+Каждая группа независима; приняты прежние правила привязки имён,
+`break`, `continue` и вложенных циклов. Нет общих tuple, изменений,
+срезов/распаковки, порядка/identity кортежей, именованного источника,
+произвольных итераторов, сохранённого объекта итератора, kwargs,
+`for/else` или других API toolz. Никакого Python runtime.
+Эталон: официальный wheel toolz 1.2.0, SHA256
+`890f820b1cb8152785aaf9386d8707770110809035800985ca65cb24ce1120ef`,
+CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
+`python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl`
+загружает проверенный wheel только через PYTHONPATH эталона (без установки).
 
 ## more-itertools: группы целых чисел
 
@@ -2307,6 +2345,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl
 python3 tests/more_itertools_conformance.py  # эталон more-itertools 11.2.1
 python3 tests/dateutil_conformance.py         # эталон python-dateutil 4.0.0
 python3 tests/platformdirs_conformance.py     # эталон platformdirs 4.16.0 (см. --reference-wheel)
