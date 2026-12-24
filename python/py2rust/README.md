@@ -120,6 +120,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [more-itertools](https://pypi.org/project/more-itertools/11.2.1/) | `chunked(items, n)` непосредственно в `for`: ограниченный ленивый итератор свежих списков `int`, последняя неполная группа. |
 | [toolz](https://pypi.org/project/toolz/1.2.0/) | `partition_all(n, seq)` непосредственно в `for`: ограниченный ленивый итератор неизменяемых кортежей `int`, последняя неполная группа. |
 | [cachetools](https://pypi.org/project/cachetools/8.0.5/) | `LRUCache(maxsize)` для str → int: чтение с обновлением LRU, membership без обновления, замена/вытеснение/удаление. |
+| [sortedcontainers](https://pypi.org/project/sortedcontainers/2.4.0/) | `SortedList.add(int)`, `bisect_left(int)`: сортировка int, дубликаты, алиасы. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1091,6 +1092,43 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## sortedcontainers: ограниченный SortedList[int]
+
+```python
+from sortedcontainers import SortedList
+s = SortedList([5, 1, 1])
+alias = s
+alias.add(3)
+print(s, s.bisect_left(3), s[-1])  # SortedList([1, 1, 3, 5]) 2 5
+```
+
+Явный import sortedcontainers или from sortedcontainers import SortedList,
+с допустимыми псевдонимами. Создание пустого списка без аргументов,
+либо один inline list/tuple из 0…4096 вычисляемых целых signed i128 (без
+bool) позиционно или iterable=. Элементы вычисляются слева направо и
+сортируются в Rust Vec; Rc/RefCell сохраняет общий объект у алиасов.
+У именованного объекта или непосредственного конструктора поддержаны
+add(value) и bisect_left(value) с одним целым int (позиционно или value=).
+add вставляет после равных значений и возвращает None; bisect_left
+вычисляет количество строго меньших элементов, то есть левую границу
+дубликатов, не изменяя список. Длина не превышает 4096 элементов:
+слишком большой inline-конструктор отклоняется при переводе, попытка
+вставить 4097-й элемент — при выполнении с координатой исходника
+(ограничение подмножества, не ошибка оригинальной библиотеки).
+Поддержаны len, bool/truth, индекс int (включая отрицательный),
+print/str/обычная интерполяция с представлением SortedList([...]).
+Выход за границы индекса — IndexError: list index out of range.
+Двоичный поиск в отсортированном массиве выполняется через partition_point,
+вставка перемещает элементы массива; это не порт блочной структуры Python.
+Нет ключа сортировки, непустого общего итератора/именованной коллекции
+конструктора, срезов, итерации над объектом, membership, сравнения/identity,
+изменения по индексу, удаления, других методов или иных API. Нет Python
+runtime. Эталон: официальный wheel sortedcontainers 2.4.0 SHA256
+`a163dcaede0f1c021485e957a39245190e74249897e2ae4b2aa38595db237ee0`,
+CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
+`python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedcontainers-2.4.0-py2.py3-none-any.whl`
+использует проверенный wheel в PYTHONPATH только эталона (без установки).
 
 ## cachetools: ограниченный LRUCache[str, int]
 
@@ -2385,6 +2423,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedcontainers-2.4.0-py2.py3-none-any.whl
 python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl
 python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl
 python3 tests/more_itertools_conformance.py  # эталон more-itertools 11.2.1

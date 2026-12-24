@@ -264,6 +264,7 @@ def main():
                 "more_itertools": ([], ["chunked"]),
                 "toolz": ([], ["partition_all"]),
                 "cachetools": ([], ["LRUCache"]),
+                "sortedcontainers": ([], ["SortedList"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -303,6 +304,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "sortedcontainers":
+                    expected["required_use"] = "SortedList() or one positional/iterable= inline list/tuple of 0..4096 exact int/i128 expressions; named or immediate constructor .add and .bisect_left one positional/value= int; shared aliases, len/truth/index/display; max4096 elements; no keyed sorting, membership/comparisons, iteration or other APIs"
                 if name == "cachetools":
                     expected["required_use"] = "LRUCache(int maxsize positional or maxsize=; 0..4096), str key <=4096 UTF-8 bytes, exact int/i128 values; single subscript assignment/read/del, membership without touch, len/truth/maxsize/currsize, named clear(), shared aliases; no general map or other APIs"
                 if name == "toolz":
@@ -1339,6 +1342,78 @@ print(e.is_set())
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_cachetools {" in out.stdout)==used
         check("cachetools: runtime included only on actual use",cache_runtime_inclusion)
+        sorted_prefix="from sortedcontainers import SortedList as S\n"
+        def sorted_native_smoke():
+            folder,path=case(sorted_prefix+"""
+import sortedcontainers as M
+def val(n: int) -> int:
+    print("value",n)
+    return n
+s=S([val(5),val(1),val(1)])
+b=s
+print(s,len(s),bool(s))
+b.add(value=val(3))
+print(s,s[-1],b.bisect_left(value=3))
+print(s,s.add(2))
+s=M.SortedList(iterable=(8,7))
+print(s,b,S((3,4)).bisect_left(4))
+c=S()
+print(c,len(c),bool(c),c.bisect_left(0))
+for i in range(5):
+    c.add(4-i)
+print(c,c[-5],c.bisect_left(3),str(c))
+""")
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr,desc(actual)
+            expected=(b"value 5\nvalue 1\nvalue 1\nSortedList([1, 1, 5]) 3 True\n"
+                      b"value 3\nSortedList([1, 1, 3, 5]) 5 2\nSortedList([1, 1, 2, 3, 5]) None\n"
+                      b"SortedList([7, 8]) SortedList([1, 1, 2, 3, 5]) 1\n"
+                      b"SortedList([]) 0 False 0\nSortedList([0, 1, 2, 3, 4]) 0 3 SortedList([0, 1, 2, 3, 4])\n")
+            assert actual.stdout==expected,desc(actual)
+        check("sortedcontainers: lower bound, duplicates, aliases and order",sorted_native_smoke)
+        def sorted_capacity_smoke():
+            folder,path=case(sorted_prefix+"""
+s=S()
+for i in range(4096):
+    s.add((4095-i)//2)
+print(len(s),s[0],s[-1],s.bisect_left(1234),s.bisect_left(4096))
+""")
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"4096 0 2047 2468 4096\n",desc(actual)
+        check("sortedcontainers: capacity and duplicate block boundary",sorted_capacity_smoke)
+        for statement in ('S(True)', 'S(1)', 'S([True])', 'S((1,2.0))', 'S([1], key=None)',
+                          'a=[1];s=S(a)', 's=S();s.add(True)', 's=S();s.bisect_left(1.0)',
+                          's=S();s.add()', 's=S();s.bisect_left(1,2)', 's=S();s.remove(1)',
+                          's=S();print(s==s)', 's=S();print(1 in s)', 's=S();print(s[:1])',
+                          's=S();s[0]=1', 's=S();s.add(*[1])', 'S(**{"iterable":[1]})',
+                          'from sortedcontainers import SortedDict', 'from sortedcontainers import *',
+                          'from sortedcontainers import SortedList as print'):
+            check("sortedcontainers: atomic reject "+statement,rejection,sorted_prefix+statement+"\n",line=2)
+        check("sortedcontainers: index error",runtime_reject,sorted_prefix+"s=S()\nprint(s[0])\n",3,b"IndexError: list index out of range")
+        check("sortedcontainers: negative index error",runtime_reject,sorted_prefix+"s=S([2])\nprint(s[-2])\n",3,b"IndexError: list index out of range")
+        check("sortedcontainers: growth limit",runtime_reject,sorted_prefix+"s=S()\nfor i in range(4097):\n    s.add(i)\n",4,b"length exceeds subset limit 4096")
+        def sorted_runtime_inclusion():
+            for source,used in (("print(7)",False),("import sortedcontainers\nprint(7)",False),
+                                (sorted_prefix+"s=S()\nprint(len(s))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_sorted {" in out.stdout)==used
+        check("sortedcontainers: runtime included only on actual use",sorted_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
