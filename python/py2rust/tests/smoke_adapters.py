@@ -255,6 +255,7 @@ def main():
                 "dataclasses": ([], []),
                 "attrs": ([], ["field"]),
                 "cattrs": ([], ["unstructure"]),
+                "pydantic": ([], []),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -294,6 +295,9 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "pydantic":
+                    expected["class_bases"] = ["BaseModel"]
+                    expected["required_use"] = "top-level BaseModel subclass with 1..64 required int/str fields; exact named arguments, read-only model and model_dump() mapping of these fields; no coercion, defaults, options, validators, mutation, other APIs or general dicts"
                 if name == "cattrs":
                     expected["required_use"] = "unstructure(one positional supported attrs.define record with 1..64 required int/i128 fields); fresh ordered read-only dict subset, print/str/plain interpolation, len/truth, literal known str-key projections, equality/inequality independent of order/class; no dataclass, kwargs, dynamic keys, mutation, converters, hooks, iteration, other APIs or general dicts"
                 if name == "attrs":
@@ -923,6 +927,53 @@ def main():
             assert actual.returncode==0 and not actual.stderr, desc(actual)
             assert actual.stdout==b"{'y': -9, 'x': 3} {'x': 3, 'y': -9} True False 2 True 3 -9\n{'y': -9, 'x': 3} {'x': 3, 'y': -9} True 3 {'x': 3, 'y': -9} n={'x': 3, 'y': -9}\n", desc(actual)
         check("cattrs: literal projection, order, alias and mapping equality", cattrs_native_smoke)
+        def pydantic_native_smoke():
+            folder,path = case("""
+                import pydantic as p
+                from pydantic import BaseModel as B
+                class First(p.BaseModel):
+                    x: int
+                    name: str
+                class Reverse(B):
+                    name: str
+                    x: int
+                def visit(n: int) -> int:
+                    print(n)
+                    return n
+                m = First(name="hello", x=visit(3))
+                d = m.model_dump()
+                e = Reverse(x=3, name="hello").model_dump()
+                print(d, e, d==e, d!=e, len(d), bool(m), m.x, d['name'])
+                old = d
+                d = e
+                print(old, d, d['x'], f"v={d}")
+            """)
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable, converter, path, "-o", rust], folder)
+            assert translated.returncode==0, desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary], folder)
+            assert built.returncode==0, desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"] += 1
+            assert actual.returncode==0 and not actual.stderr, desc(actual)
+            assert actual.stdout==b"3\n{'x': 3, 'name': 'hello'} {'name': 'hello', 'x': 3} True False 2 True 3 hello\n{'x': 3, 'name': 'hello'} {'name': 'hello', 'x': 3} 3 v={'name': 'hello', 'x': 3}\n", desc(actual)
+        check("pydantic: typed model and ordered snapshot", pydantic_native_smoke)
+        pd_prefix = "from pydantic import BaseModel as B\nclass M(B):\n    x: int\n    s: str\n"
+        for statement in ("M(1,'x')", "M(x='1',s='x')", "M(x=True,s='x')", "M(x=1,s=2)",
+                          "M(x=1)", "M(x=1,s='x',z=1)", "M(x=1,s='x').model_dump(mode='json')",
+                          "print(M(x=1,s='x').model_dump()['z'])", "m=M(x=1,s='x'); m.x=2",
+                          "d=M(x=1,s='x').model_dump(); d['x']=7", "print(M(x=1,s='x'))",
+                          "from pydantic import Field", "from pydantic import BaseModel as print"):
+            check("pydantic: atomic reject "+statement,rejection,pd_prefix+statement+"\n",line=5)
+        def pydantic_runtime_inclusion():
+            for source, used in (("print(7)",False),("import pydantic\nprint(7)",False),
+                                 (pd_prefix+"print(M(x=1,s='x').model_dump())",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_pydantic {" in out.stdout)==used
+        check("pydantic: runtime included only on actual use",pydantic_runtime_inclusion)
         cat_prefix = "from attrs import define\nfrom cattrs import unstructure as U\n@define\nclass Pair:\n    x: int\n    y: int\n"
         for statement in ("U()", "U(Pair(1,2),Pair)", "U(Pair(1,2),unstructure_as=Pair)",
                           "U(1)", "U([1])", "U('x')", "U(Pair(1,2))['z']", "k='x'; U(Pair(1,2))[k]",

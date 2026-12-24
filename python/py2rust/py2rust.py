@@ -188,7 +188,21 @@ class AttrMapType:
     rs = "py_cattrs::IntDict"
 
 
-Kind = Type | RecordType | NamespaceType | TomlTableType | AttrMapType
+@dataclass(frozen=True)
+class PydanticModelType:
+    py: str
+    fields: tuple[tuple[str, Type], ...]
+    rs = "py_pydantic::Model"
+
+
+@dataclass(frozen=True)
+class PydanticMapType:
+    fields: frozenset[tuple[str, Type]]
+    py = "pydantic model_dump mapping"
+    rs = "py_pydantic::Map"
+
+
+Kind = Type | RecordType | NamespaceType | TomlTableType | AttrMapType | PydanticModelType | PydanticMapType
 
 
 @dataclass(frozen=True)
@@ -349,6 +363,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "dataclasses": ModuleAdapter({}, {}, decorators=("dataclass",)),
     "attrs": ModuleAdapter({}, {"field": 0}, decorators=("define",)),
     "cattrs": ModuleAdapter({}, {"unstructure": 1}),
+    "pydantic": ModuleAdapter({}, {}, class_bases=("BaseModel",)),
     "datetime": ModuleAdapter({}, {"date": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "difflib": ModuleAdapter({}, {"SequenceMatcher": 3}),
@@ -465,7 +480,8 @@ def capabilities() -> dict:
                 **({"required_use": "unstructure(one positional supported attrs.define record with 1..64 required int/i128 fields); fresh ordered read-only dict subset, print/str/plain interpolation, len/truth, literal known str-key projections, equality/inequality independent of order/class; no dataclass, kwargs, dynamic keys, mutation, converters, hooks, iteration, other APIs or general dicts"}
                    if name == "cattrs" else {}),
                 **({"class_bases": list(adapter.class_bases),
-                    "required_use": "top-level IntEnum with signed integer literal members; Class.MEMBER.name or .value"}
+                    "required_use": ("top-level BaseModel subclass with 1..64 required int/str fields; exact named arguments, read-only model and model_dump() mapping of these fields; no coercion, defaults, options, validators, mutation, other APIs or general dicts"
+                                     if name == "pydantic" else "top-level IntEnum with signed integer literal members; Class.MEMBER.name or .value")}
                    if adapter.class_bases else {}),
                 **({"classinfo": list(adapter.classinfo),
                     "required_use": "isinstance(int/bool/float/str value, imported Integral); no ABC registration"}
@@ -602,6 +618,8 @@ class Scope:
         if (self.signature is None and name.id in {"__annotations__", "__builtins__"}
                 and isinstance(kind, TomlTableType)):
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and isinstance(kind, (PydanticModelType, PydanticMapType)):
+            self.compiler.error(name, "cannot use pydantic objects as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and isinstance(kind, AttrMapType):
             self.compiler.error(name, "cannot use a cattrs mapping as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.ZONE_OFFSET:
@@ -681,6 +699,7 @@ class Compiler:
         self.needs_asyncio = False
         self.needs_matplotlib = False
         self.needs_cattrs = False
+        self.needs_pydantic = False
         self.matplotlib_plot = None
         self.matplotlib_save = None
         self.needs_random = False
@@ -746,6 +765,7 @@ class Compiler:
         self.imports: dict[str, tuple[str, str | None]] = {}
         self.enums: dict[str, dict[str, str]] = {}
         self.records: dict[str, RecordType] = {}
+        self.pydantic_models: dict[str, PydanticModelType] = {}
         self.enum_constants: list[str] = []
         self.main_builtin_stores: set[str] = set()
 
@@ -780,7 +800,7 @@ class Compiler:
         return f"py_{tag}_{self.serial}" + (f"_{tail}" if tail else "")
 
     def declared(self, name: str) -> bool:
-        return name in self.functions or name in self.async_functions or name in self.imports or name in self.enums or name in self.records
+        return name in self.functions or name in self.async_functions or name in self.imports or name in self.enums or name in self.records or name in self.pydantic_models
 
     def check_bindable(self, node: ast.AST, name: str) -> None:
         if self.declared(name) or name in INTRINSICS or name == "__debug__":
@@ -898,7 +918,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -974,6 +994,33 @@ class Compiler:
         if not fields:
             self.error(node, "@attrs.define requires at least one annotated int field")
         self.records[node.name] = RecordType(node.name, tuple(fields), self.ident("schema", node.name).upper(), "attrs")
+
+    def register_pydantic(self, node: ast.ClassDef) -> None:
+        if (len(node.bases) != 1 or self.module_member(node.bases[0]) != ("pydantic", "BaseModel")
+                or node.decorator_list or node.keywords or getattr(node, "type_params", [])):
+            self.error(node, "pydantic requires a sole imported BaseModel base without options/decorators")
+        self.check_bindable(node, node.name)
+        if not self.public_record_name(node.name) or node.name in vars(builtins):
+            self.error(node, "BaseModel needs a non-builtin public ASCII class name")
+        fields: dict[str, Type] = {}
+        # Static public members of pinned BaseModel 2.13.4. No runtime import.
+        inherited = ('construct', 'copy', 'dict', 'from_orm', 'json', 'model_computed_fields', 'model_config', 'model_construct', 'model_copy', 'model_dump', 'model_dump_json', 'model_extra', 'model_fields', 'model_fields_set', 'model_json_schema', 'model_parametrized_name', 'model_post_init', 'model_rebuild', 'model_validate', 'model_validate_json', 'model_validate_strings', 'parse_file', 'parse_obj', 'parse_raw', 'schema', 'schema_json', 'update_forward_refs', 'validate')
+        for stmt in self.strip_docstring(node.body):
+            if (not isinstance(stmt, ast.AnnAssign) or not stmt.simple
+                    or not isinstance(stmt.target, ast.Name) or stmt.value is not None
+                    or not isinstance(stmt.annotation, ast.Name) or stmt.annotation.id not in {"int", "str"}):
+                self.error(stmt, "BaseModel requires simple int or str fields, without defaults or options")
+            name = stmt.target.id
+            if (not self.public_record_name(name) or hasattr(type, name)
+                    or name in inherited or name.startswith("model_")
+                    or name in self.imports or name in {"int", "str", "self"} or name in fields):
+                self.error(stmt.target, f"unsupported, inherited or duplicate BaseModel field {name!r}")
+            fields[name] = Type.INT if stmt.annotation.id == "int" else Type.STR
+            if len(fields) > 64:
+                self.error(stmt, "BaseModel supports at most 64 fields")
+        if not fields:
+            self.error(node, "BaseModel requires at least one int or str field")
+        self.pydantic_models[node.name] = PydanticModelType(node.name, tuple(fields.items()))
 
     @staticmethod
     def record_schema(record: RecordType) -> str:
@@ -1225,6 +1272,12 @@ class Compiler:
                 if node.attr not in obj.kind.fields:
                     self.error(node, f"SimpleNamespace has no supported field {node.attr!r}")
                 return Value(Type.INT, f"({obj.text}).int_field({rust_string(node.attr)})")
+            if isinstance(obj.kind, PydanticModelType):
+                field = dict(obj.kind.fields).get(node.attr)
+                if field is None:
+                    self.error(node, f"unknown BaseModel field {node.attr!r}")
+                method = "int_at" if field == Type.INT else "str_at"
+                return Value(field, f"({obj.text}).{method}({rust_string(node.attr)})")
             if isinstance(obj.kind, RecordType) and node.attr in obj.kind.fields:
                 index = obj.kind.fields.index(node.attr)
                 return Value(Type.INT, f"({obj.text}).int_at({index})")
@@ -1284,6 +1337,14 @@ class Compiler:
                         and -2 <= sign * literal.value <= 1):
                     self.error(key, "token coordinate requires a signed literal index from -2 to 1")
                 return Value(Type.INT, f"({obj.text}).field({(sign * literal.value) % 2})")
+            if isinstance(obj.kind, PydanticMapType):
+                if not (isinstance(key, ast.Constant) and type(key.value) is str):
+                    self.error(key, "model_dump mapping requires a known literal str key")
+                field = dict(obj.kind.fields).get(key.value)
+                if field is None:
+                    self.error(key, "unknown model_dump mapping key")
+                method = "int_at" if field == Type.INT else "str_at"
+                return Value(field, f"({obj.text}).{method}({rust_string(key.value)})")
             if isinstance(obj.kind, AttrMapType):
                 if not (isinstance(key, ast.Constant) and type(key.value) is str):
                     self.error(key, "cattrs mapping requires a literal str field key")
@@ -1412,9 +1473,9 @@ class Compiler:
             return f"!({s}).is_empty()"
         if value.kind in (Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
-        if isinstance(value.kind, (TomlTableType, AttrMapType)):
+        if isinstance(value.kind, (TomlTableType, AttrMapType, PydanticMapType)):
             return f"({s}).len() != 0"
-        if isinstance(value.kind, (RecordType, NamespaceType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
+        if isinstance(value.kind, (RecordType, NamespaceType, PydanticModelType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             # These tuples are nonempty; records have default object truth. Evaluate even if always true.
             return f"{{ let _ = {s}; true }}"
         return f"{{ {s}; false }}"
@@ -1472,7 +1533,9 @@ class Compiler:
             return f"({value.text}).text()"
         if value.kind == Type.ZONE_OFFSET:
             return f"({value.text}).to_string()"
-        if isinstance(value.kind, (RecordType, NamespaceType, AttrMapType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.SQL_ROW, Type.HSV):
+        if isinstance(value.kind, PydanticModelType):
+            self.error(node, "print BaseModel.model_dump(), not the model itself")
+        if isinstance(value.kind, (RecordType, NamespaceType, AttrMapType, PydanticMapType)) or value.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.SQL_ROW, Type.HSV):
             return f"({value.text}).to_string()"
         if value.kind == Type.BOOL:
             return f'String::from(if {value.text} {{ "True" }} else {{ "False" }})'
@@ -1580,6 +1643,11 @@ class Compiler:
         token = COMPARE_RUST.get(type(op))
         if token is None:
             self.error(node, f"unsupported comparison {type(op).__name__}")
+        if isinstance(left.kind, (PydanticModelType, PydanticMapType)) or isinstance(right.kind, (PydanticModelType, PydanticMapType)):
+            if not (isinstance(left.kind, PydanticMapType) and isinstance(right.kind, PydanticMapType)
+                    and isinstance(op, (ast.Eq, ast.NotEq))):
+                self.error(node, "only == and != between supported model_dump mappings are supported")
+            return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if isinstance(left.kind, AttrMapType) or isinstance(right.kind, AttrMapType):
             if not (isinstance(left.kind, AttrMapType) and isinstance(right.kind, AttrMapType)
                     and isinstance(op, (ast.Eq, ast.NotEq))):
@@ -2004,7 +2072,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
-            if isinstance(arg.kind, (TomlTableType, AttrMapType)):
+            if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
             if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
@@ -3212,6 +3280,27 @@ class Compiler:
             return self.sequence_ratio(node.func.value, node.func, node, scope)
         if binding == ("types", "SimpleNamespace"):
             return self.namespace_call(node, scope)
+        if name in self.pydantic_models:
+            model = self.pydantic_models[name]
+            schema = dict(model.fields)
+            if node.args or len(node.keywords) != len(schema) or {k.arg for k in node.keywords} != set(schema):
+                self.error(node, "BaseModel requires exactly the named required fields as keyword arguments")
+            pairs = []
+            positions = {key: i for i, (key, _) in enumerate(model.fields)}
+            for kw in node.keywords:
+                kind = schema[kw.arg]
+                arg = self.require(self.expr(kw.value, scope), kind, kw.value)
+                variant = "Int" if kind == Type.INT else "Str"
+                pairs.append(f"({positions[kw.arg]}_usize, ({rust_string(kw.arg)}, py_pydantic::Field::{variant}({arg})))")
+            self.needs_pydantic = True
+            return Value(model, f"py_pydantic::Model::new(vec![{', '.join(pairs)}])")
+        if (binding is None and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "model_dump" and self.pydantic_models):
+            model = self.expr(node.func.value, scope)
+            if not isinstance(model.kind, PydanticModelType) or node.args or node.keywords:
+                self.error(node, "only supported BaseModel.model_dump() with zero arguments")
+            self.needs_pydantic = True
+            return Value(PydanticMapType(frozenset(model.kind.fields)), f"({model.text}).model_dump()")
         if node.keywords or any(isinstance(arg, ast.Starred) for arg in node.args):
             self.error(node, "only positional arguments are supported for this call")
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
@@ -3939,6 +4028,8 @@ class Compiler:
                     if isinstance(decorator, ast.Call) and (decorator.args or decorator.keywords):
                         self.error(node, "attrs.define decorator takes no options in this subset")
                     self.register_attrs(node)
+                elif any(self.module_member(b) == ("pydantic", "BaseModel") for b in node.bases):
+                    self.register_pydantic(node)
                 else:
                     self.register_enum(node)
             else:
@@ -4079,6 +4170,10 @@ pub fn checked_rgb_to_hsv(r: f64, g: f64, b: f64, pos: Pos) -> Hsv {
     rgb_to_hsv(r, g, b).unwrap_or_else(|| fail(pos, "colorsys.rgb_to_hsv requires finite float inputs in [0, 1]"))
 }
 """.strip(), "}"]
+        if self.needs_pydantic:
+            native = Path(__file__).with_name("native")
+            bytes_runtime += ["mod py_pydantic {", (native / "pydantic.rs").read_text(encoding="utf-8").rstrip(),
+                              "mod data {", (native / "shlex_printable.rs").read_text(encoding="utf-8").rstrip(), "}", "}"]
         if self.needs_sys:
             native = Path(__file__).with_name("native")
             bytes_runtime += ["mod py_sys {", (native / "sys_argv.rs").read_text(encoding="utf-8").rstrip(),

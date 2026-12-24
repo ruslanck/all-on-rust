@@ -111,6 +111,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [matplotlib](https://matplotlib.org/3.10.8/api/_as_gen/matplotlib.pyplot.plot.html) | Одна линия pyplot.plot(xs, ys) и savefig("out.svg") в новый SVG-файл; нативная геометрия, не полная Matplotlib. |
 | [attrs](https://www.attrs.org/en/26.1.0/api.html) | `define` и `field()` в статической записи с обязательными полями `int`; нативное создание, чтение, вывод и равенство. |
 | [cattrs](https://pypi.org/project/cattrs/26.2.1/) | `unstructure` поддержанной записи `attrs.define`: упорядоченная отображаемая форма обязательных `int` полей, только чтение. |
+| [pydantic](https://pypi.org/project/pydantic/2.13.4/) | `BaseModel.model_dump()` для обязательных int/str полей, точные именованные аргументы и неизменяемое отображение |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1083,6 +1084,52 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
 
+## pydantic: BaseModel и model_dump для int и str
+
+```python
+from pydantic import BaseModel
+
+class User(BaseModel):
+    id: int
+    name: str
+
+user = User(name="Кузя", id=42)
+result = user.model_dump()
+print(result, result["name"], user.id)
+# {'id': 42, 'name': 'Кузя'} Кузя 42
+```
+
+Разрешён единственный импортированный базовый класс BaseModel без параметров,
+декораторов и иных баз. 1…64 обязательных простых публичных ASCII имени полей,
+без конфликтов с BaseModel, метаклассом, model_*, типами, self, импортами.
+Аннотации только int и str без значений по умолчанию. Конструктор принимает
+ровно эти именованные поля в произвольном порядке; выражения вычисляются один
+раз в порядке аргументов. Проверка типов статическая и точная: signed i128 int
+(не bool) и Unicode-строки без суррогатов. Неверный тип, пропуск, повтор,
+лишнее поле, позиционный аргумент отклоняются при переводе, а не превращаются
+в Pydantic ValidationError; преобразования типов и опции strict не реализованы.
+Ошибки вычисления поддержанных выражений остаются диагностикой Py2Rust.
+
+Поддерживаются чтение полей и истинность неизменяемой модели, алиасы и
+переназначение того же класса. `model_dump()` без аргументов даёт новый
+упорядоченный снимок по порядку объявления, с сохранением int и str.
+Его можно присвоить переменной, читать известным литеральным строковым ключом,
+выводить, использовать str и простую интерполяцию, len/истинность, сравнивать
+==/!= с таким же видом результата независимо от порядка ключей. Повторное
+присваивание отображения требует одинакового набора имён и типов.
+Представление строк в словаре использует уже проверенную таблицу UCD 15.0.0.
+
+Не поддерживаются произвольные dict, неизвестные или динамические ключи,
+мутация, итерация, методы dict, сравнения модели и отображений с другими
+типами, форматирование целой модели, идентичность, рефлексия, валидация
+произвольных входов, вложенные модели, BaseModel.model_validate, defaults,
+Field, model_config, validators, хуки и прочий API. Это ограниченный нативный
+Rust, не Python runtime и не полная реализация Pydantic.
+Проверено по установленным Pydantic 2.13.4 / pydantic-core 2.46.4
+(CPython 3.12.16, Linux x86_64), а не по версии 2.14.4 из очереди;
+Windows не проверялся. `python3 tests/pydantic_conformance.py` требует
+уже установленный точно такой эталон; ничего не устанавливает.
+
 ## cattrs: преобразование обязательных полей attrs в отображение
 
 ```python
@@ -2031,6 +2078,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/pydantic_conformance.py           # эталон pydantic 2.13.4, pydantic-core 2.46.4
 python3 tests/cattrs_conformance.py             # эталон cattrs 26.2.1 через установленный пакет или проверенный wheel
 python3 tests/attrs_conformance.py              # реальный attrs 26.1.0 нужен только для эталона
 python3 tests/matplotlib_conformance.py         # реальная Matplotlib 3.10.8 нужна только для эталона
