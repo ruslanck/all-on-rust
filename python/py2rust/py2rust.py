@@ -111,6 +111,8 @@ class Type(Enum):
     COUNT_PAIR = ("tuple[int, int]", "py_rt::CountPair")
     DECIMAL_TUPLE = ("DecimalTuple", "py_rt::DecimalTuple")
     DIGITS = ("tuple of decimal digits", "py_rt::Digits")
+    ANNOTATED_GT = ("annotated_types.Gt", "py_annotated::Constraint")
+    ANNOTATED_MINLEN = ("annotated_types.MinLen", "py_annotated::Constraint")
 
     @property
     def py(self) -> str:
@@ -364,6 +366,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "attrs": ModuleAdapter({}, {"field": 0}, decorators=("define",)),
     "cattrs": ModuleAdapter({}, {"unstructure": 1}),
     "pydantic": ModuleAdapter({}, {}, class_bases=("BaseModel",)),
+    "annotated_types": ModuleAdapter({}, {"Gt": 1, "MinLen": 1}),
     "datetime": ModuleAdapter({}, {"date": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "difflib": ModuleAdapter({}, {"SequenceMatcher": 3}),
@@ -477,6 +480,8 @@ def capabilities() -> dict:
                 **({"decorators": ["define"],
                     "required_use": "single top-level @define or @define(); 1..64 required public ASCII int fields, optional zero-argument field() marker, positional i128 construction, read-only record fields/display/str/truth/equality; no defaults, options, mutation, hooks, ordering, reflection or legacy attr module"}
                    if name == "attrs" else {}),
+                **({"required_use": "Gt(gt) or MinLen(min_length), one signed i128 int excluding bool as positional or exact keyword; immutable metadata records, field access/display/str/truth/eq-ne; accepts negative MinLen as nonvalidating reference does; no coercion, mutation, ordering, identity, other APIs or Annotated/validation integration"}
+                   if name == "annotated_types" else {}),
                 **({"required_use": "unstructure(one positional supported attrs.define record with 1..64 required int/i128 fields); fresh ordered read-only dict subset, print/str/plain interpolation, len/truth, literal known str-key projections, equality/inequality independent of order/class; no dataclass, kwargs, dynamic keys, mutation, converters, hooks, iteration, other APIs or general dicts"}
                    if name == "cattrs" else {}),
                 **({"class_bases": list(adapter.class_bases),
@@ -618,6 +623,8 @@ class Scope:
         if (self.signature is None and name.id in {"__annotations__", "__builtins__"}
                 and isinstance(kind, TomlTableType)):
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN):
+            self.compiler.error(name, "cannot use annotated_types metadata as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and isinstance(kind, (PydanticModelType, PydanticMapType)):
             self.compiler.error(name, "cannot use pydantic objects as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and isinstance(kind, AttrMapType):
@@ -700,6 +707,7 @@ class Compiler:
         self.needs_matplotlib = False
         self.needs_cattrs = False
         self.needs_pydantic = False
+        self.needs_annotated = False
         self.matplotlib_plot = None
         self.matplotlib_save = None
         self.needs_random = False
@@ -918,7 +926,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1272,6 +1280,11 @@ class Compiler:
                 if node.attr not in obj.kind.fields:
                     self.error(node, f"SimpleNamespace has no supported field {node.attr!r}")
                 return Value(Type.INT, f"({obj.text}).int_field({rust_string(node.attr)})")
+            if obj.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN):
+                name = "gt" if obj.kind == Type.ANNOTATED_GT else "min_length"
+                if node.attr != name:
+                    self.error(node, f"only annotated_types field {name!r} is supported")
+                return Value(Type.INT, f"({obj.text}).value()")
             if isinstance(obj.kind, PydanticModelType):
                 field = dict(obj.kind.fields).get(node.attr)
                 if field is None:
@@ -1449,6 +1462,8 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
+        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN):
+            return f"{{ let _ = {s}; true }}"
         if value.kind in (Type.CONCURRENT_FUTURE, Type.EVENT, Type.SIMPLE_QUEUE, Type.WEAK_ARRAY_REF):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.WEAK_ARRAY_RESULT:
@@ -1481,6 +1496,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN):
+            return f"({value.text}).to_string()"
         if value.kind == Type.CONCURRENT_FUTURE:
             self.error(node, "Future objects cannot be formatted in this subset")
         if value.kind == Type.EVENT:
@@ -1643,6 +1660,11 @@ class Compiler:
         token = COMPARE_RUST.get(type(op))
         if token is None:
             self.error(node, f"unsupported comparison {type(op).__name__}")
+        metadata = (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN)
+        if left.kind in metadata or right.kind in metadata:
+            if not (left.kind in metadata and right.kind in metadata and isinstance(op, (ast.Eq, ast.NotEq))):
+                self.error(node, "annotated_types metadata supports only == and != between supported records")
+            return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if isinstance(left.kind, (PydanticModelType, PydanticMapType)) or isinstance(right.kind, (PydanticModelType, PydanticMapType)):
             if not (isinstance(left.kind, PydanticMapType) and isinstance(right.kind, PydanticMapType)
                     and isinstance(op, (ast.Eq, ast.NotEq))):
@@ -2888,6 +2910,21 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding and binding[0] == "annotated_types":
+            member = binding[1]
+            if member not in ("Gt", "MinLen"):
+                self.error(node, "only annotated_types.Gt and MinLen are supported")
+            field = "gt" if member == "Gt" else "min_length"
+            if len(node.args) == 1 and not node.keywords and not isinstance(node.args[0], ast.Starred):
+                arg = node.args[0]
+            elif not node.args and len(node.keywords) == 1 and node.keywords[0].arg == field:
+                arg = node.keywords[0].value
+            else:
+                self.error(node, f"{member} requires exactly one int or {field}=int argument")
+            value = self.require(self.expr(arg, scope), Type.INT, arg)
+            self.needs_annotated = True
+            kind = Type.ANNOTATED_GT if member == "Gt" else Type.ANNOTATED_MINLEN
+            return Value(kind, f"py_annotated::Constraint::{member}({value})")
         if binding and binding[0] == "cattrs":
             if binding[1] != "unstructure":
                 self.error(node, "only cattrs.unstructure is supported")
@@ -4077,6 +4114,7 @@ class Compiler:
                                          (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
                                          (self.needs_matplotlib, "py_matplotlib", "matplotlib.rs"),
                                          (self.needs_cattrs, "py_cattrs", "cattrs.rs"),
+                                         (self.needs_annotated, "py_annotated", "annotated_types.rs"),
                                          (self.needs_random, "py_random", "random.rs"),
                                          (self.needs_locale, "py_locale", "locale.rs"),
                                          (self.needs_gettext, "py_gettext", "gettext.rs"),

@@ -256,6 +256,7 @@ def main():
                 "attrs": ([], ["field"]),
                 "cattrs": ([], ["unstructure"]),
                 "pydantic": ([], []),
+                "annotated_types": ([], ["Gt", "MinLen"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -295,6 +296,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "annotated_types":
+                    expected["required_use"] = "Gt(gt) or MinLen(min_length), one signed i128 int excluding bool as positional or exact keyword; immutable metadata records, field access/display/str/truth/eq-ne; accepts negative MinLen as nonvalidating reference does; no coercion, mutation, ordering, identity, other APIs or Annotated/validation integration"
                 if name == "pydantic":
                     expected["class_bases"] = ["BaseModel"]
                     expected["required_use"] = "top-level BaseModel subclass with 1..64 required int/str fields; exact named arguments, read-only model and model_dump() mapping of these fields; no coercion, defaults, options, validators, mutation, other APIs or general dicts"
@@ -959,6 +962,47 @@ def main():
             assert actual.returncode==0 and not actual.stderr, desc(actual)
             assert actual.stdout==b"3\n{'x': 3, 'name': 'hello'} {'name': 'hello', 'x': 3} True False 2 True 3 hello\n{'x': 3, 'name': 'hello'} {'name': 'hello', 'x': 3} 3 v={'name': 'hello', 'x': 3}\n", desc(actual)
         check("pydantic: typed model and ordered snapshot", pydantic_native_smoke)
+        def annotated_native_smoke():
+            folder,path = case("""
+                import annotated_types as A
+                from annotated_types import Gt as G, MinLen as M
+                def visit(n: int) -> int:
+                    print(n)
+                    return n
+                g = G(gt=visit(-4))
+                m = M(min_length=visit(-4))
+                print(g, m, g.gt, m.min_length, str(g), bool(m), g==m, g!=m)
+                old = g
+                g = A.Gt(0)
+                print(old, g, bool(g), (old and g).gt, f"m={m}", m==A.MinLen(-4))
+            """)
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0, desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0, desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"] += 1
+            assert actual.returncode==0 and not actual.stderr, desc(actual)
+            assert actual.stdout==b"-4\n-4\nGt(gt=-4) MinLen(min_length=-4) -4 -4 Gt(gt=-4) True False True\nGt(gt=-4) Gt(gt=0) True 0 m=MinLen(min_length=-4) True\n", desc(actual)
+        check("annotated_types: two native immutable metadata records", annotated_native_smoke)
+        an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
+        for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
+                          "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
+                          "G(1).min_length", "M(1).gt", "G(1)<G(2)", "G(1) is G(1)",
+                          "G(1)==1", "g=G(1); g.gt=2", "m=M(1);del m.min_length",
+                          "from annotated_types import Ge", "from annotated_types import Gt as print",
+                          "__annotations__=G(3)"):
+            check("annotated_types: atomic reject "+statement,rejection,an_prefix+statement+"\n",line=2)
+        def annotated_runtime_inclusion():
+            for source,used in (("print(7)",False),("import annotated_types\nprint(7)",False),
+                                (an_prefix+"print(G(1),M(2))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_annotated {" in out.stdout)==used
+        check("annotated_types: runtime included only on actual use", annotated_runtime_inclusion)
         pd_prefix = "from pydantic import BaseModel as B\nclass M(B):\n    x: int\n    s: str\n"
         for statement in ("M(1,'x')", "M(x='1',s='x')", "M(x=True,s='x')", "M(x=1,s=2)",
                           "M(x=1)", "M(x=1,s='x',z=1)", "M(x=1,s='x').model_dump(mode='json')",

@@ -112,6 +112,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [attrs](https://www.attrs.org/en/26.1.0/api.html) | `define` и `field()` в статической записи с обязательными полями `int`; нативное создание, чтение, вывод и равенство. |
 | [cattrs](https://pypi.org/project/cattrs/26.2.1/) | `unstructure` поддержанной записи `attrs.define`: упорядоченная отображаемая форма обязательных `int` полей, только чтение. |
 | [pydantic](https://pypi.org/project/pydantic/2.13.4/) | `BaseModel.model_dump()` для обязательных int/str полей, точные именованные аргументы и неизменяемое отображение |
+| [annotated-types](https://pypi.org/project/annotated-types/0.8.0/) | `Gt(gt)`, `MinLen(min_length)` для int: неизменяемые метаданные, чтение поля, отображение, равенство; без проверки ограничений. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1083,6 +1084,40 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## annotated-types: простые записи Gt и MinLen
+
+```python
+from annotated_types import Gt, MinLen
+
+bound = Gt(gt=-2)
+length = MinLen(3)
+print(bound, length, bound.gt, length.min_length)
+# Gt(gt=-2) MinLen(min_length=3) -2 3
+```
+
+Поддержаны только `Gt(gt)` и `MinLen(min_length)` с одним позиционным
+или соответствующим именованным аргументом. Явный импорт модуля или
+импорт этих двух имён, включая псевдонимы. Аргумент — signed i128 int
+(не bool), вычисляемый один раз. Не выполняется преобразование типов;
+ошибочный тип или набор аргументов отклоняются при переводе.
+Обе записи неизменяемы: чтение только поля `gt` или `min_length`
+соответственно, присваивание/алиасы и смена записи того же вида.
+`print`, `str`, простая интерполяция, логическая истинность (всегда
+истинно даже для значения 0), `==` и `!=` между этими записями
+соответствуют эталону; разные классы неравны независимо от значений.
+
+Важно: `MinLen` по смыслу описывает неотрицательную длину, но конструктор
+эталонной версии 0.8.0 не валидирует её, включая отрицательные int.
+Нативная запись хранит такое значение, а не осуществляет проверку длины.
+Это не валидатор и не реализация `typing.Annotated` или связи с Pydantic.
+Нет Gt для произвольных сравнимых объектов, других типов метаданных,
+мутации, методов, наследования, хеширования, идентичности, рефлексии,
+сложного форматирования, `repr()`, порядка или сравнений с другими
+типами. Проверено по установленным annotated-types 0.8.0 и CPython
+3.12.16 на Linux x86_64 (Windows не проверялся), без Python runtime
+в итоговом Rust. `python3 tests/annotated_types_conformance.py` требует
+уже установленный точно такой эталонный пакет, ничего не устанавливает.
 
 ## pydantic: BaseModel и model_dump для int и str
 
@@ -2078,6 +2113,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/annotated_types_conformance.py    # эталон annotated-types 0.8.0
 python3 tests/pydantic_conformance.py           # эталон pydantic 2.13.4, pydantic-core 2.46.4
 python3 tests/cattrs_conformance.py             # эталон cattrs 26.2.1 через установленный пакет или проверенный wheel
 python3 tests/attrs_conformance.py              # реальный attrs 26.1.0 нужен только для эталона
