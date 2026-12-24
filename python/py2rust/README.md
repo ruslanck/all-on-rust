@@ -126,6 +126,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [frozendict](https://pypi.org/project/frozendict/2.5.1/) | `frozendict({str: int}).get(str, int)`: неизменяемый словарь, обязательное целое значение по умолчанию. |
 | [multidict](https://pypi.org/project/multidict/7.3.0/) | `MultiDict([(str, int), ...]).getall(str)`: все значения в порядке вставки, новый список целых. |
 | [yarl](https://pypi.org/project/yarl/1.25.1/) | `URL(str).path` и `.query`: ограниченный локальный разбор ASCII HTTP(S), упорядоченные повторные параметры. |
+| [idna](https://pypi.org/project/idna/3.22/) | encode/decode ограниченных IDNA2008 имён, Punycode для Latin-1/Russian lowercase, без сети. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1097,6 +1098,38 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## idna: ограниченное кодирование доменных имён IDNA2008
+
+```python
+import idna
+print(idna.encode("bücher.de"))  # b'xn--bcher-kva.de'
+print(idna.decode(b"XN--BCHER-KVA.DE"))  # bücher.de
+print(idna.encode("москва.рф", uts46=False))
+```
+
+Явный import idna или from idna import encode/decode (алиасы допустимы).
+encode принимает str и возвращает bytes; decode принимает str или ASCII
+bytes и возвращает str. Ровно один позиционный аргумент, необязательный
+литеральный keyword uts46=False, без других параметров. Вход не более
+4096 UTF-8 байт; разделитель только ASCII точка, одна конечная точка
+допустима. Метка 1…63 кодированных байт, имя до 253 кодированных байт
+(254 при конечной точке). ASCII LDH сохраняет регистр при encode,
+decode приводит ASCII метки к нижнему регистру. Для Unicode меток
+допустимы ASCII lowercase/цифры/дефис и заранее ограниченные PVALID
+буквы U+00DF…00F6, U+00F8…00FF, U+0430…044F, U+0451; не все IDNA2008.
+Без начального/конечного дефиса и пары дефисов на позициях 3–4,
+кроме корректных A-label xn--. Нативный RFC3492 Punycode, A-label
+проверяется декодированием и каноническим повторным кодированием;
+encode сохраняет регистр уже готового допустимого A-label, decode
+возвращает Unicode. Нет Unicode uppercase, иных письменностей,
+combining/context/bidi, нормализации, UTS46, альтернативных точек,
+других API или сети. Неподдерживаемые и ошибочные входы явно дают
+IDNAError с координатой исходника (без точного класса/текста CPython).
+Без Python runtime. Linux x86_64 CPython 3.12.16 и Rust 1.96 проверены;
+Windows не проверялся. Эталон официальный pure wheel idna 3.22,
+SHA256 31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4,
+без установки; тесту нужен проверенный wheel через --reference.
 
 ## yarl: ограниченный локальный разбор ASCII HTTP(S) URL
 
@@ -2598,6 +2631,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/idna_conformance.py --reference /path/to/idna-3.22-py3-none-any.whl
 python3 tests/yarl_conformance.py
 python3 tests/multidict_conformance.py --reference-wheel /path/to/multidict-7.3.0-py3-none-any.whl
 python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl

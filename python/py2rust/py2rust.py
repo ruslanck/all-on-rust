@@ -285,6 +285,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+IDNA_REQUIRED_USE = "encode(str) -> bytes, decode(str or ASCII bytes) -> str; one positional argument plus optional literal uts46=False only; ASCII LDH and bounded lowercase Latin-1/Russian Cyrillic IDNA2008 labels, canonical Punycode, ASCII dot only, up to 63 encoded bytes per label and 253 per domain (254 with trailing dot), no network/mapping/normalization"
 YARL_REQUIRED_USE = "URL(one positional str), 1..4096 ASCII bytes, lowercase http(s):// plus simple DNS host, no port/credentials/fragment/dot segments, printable ASCII percent decoding only; .path, .query first-str indexing/len/truth/getall(str) ordered fresh read-only list[str] display/len/truth/index, no default/mutation/other APIs"
 MULTIDICT_REQUIRED_USE = "MultiDict() or one positional inline list/tuple of 0..4096 inline list/tuple str/int pairs; keys <=4096 UTF-8 bytes; exact nonbool int/i128 values; positional getall(str) gives fresh list[int] in insertion order, duplicate keys preserved; missing KeyError; len counts all pairs, truth/aliases; no default, mutation, subscript, display, ordering, comparison or other APIs"
 FROZENDICT_REQUIRED_USE = "frozendict() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional get(str,int) with required explicit int default, str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
@@ -398,6 +399,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "idna": ModuleAdapter({}, {"encode": 1, "decode": 1}),
     "yarl": ModuleAdapter({}, {"URL": 1}),
     "multidict": ModuleAdapter({}, {"MultiDict": 1}),
     "frozendict": ModuleAdapter({}, {"frozendict": 1}),
@@ -557,6 +559,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": IDNA_REQUIRED_USE} if name == "idna" else {}),
                 **({"required_use": YARL_REQUIRED_USE} if name == "yarl" else {}),
                 **({"required_use": MULTIDICT_REQUIRED_USE} if name == "multidict" else {}),
                 **({"required_use": FROZENDICT_REQUIRED_USE} if name == "frozendict" else {}),
@@ -829,6 +832,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_idna = False
         self.needs_yarl = False
         self.needs_multidict = False
         self.needs_frozendict = False
@@ -1041,7 +1045,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -3206,6 +3210,20 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding in (("idna", "encode"), ("idna", "decode")):
+            if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
+                self.error(node, "idna requires exactly one positional domain")
+            if node.keywords and (len(node.keywords) != 1 or node.keywords[0].arg != "uts46"
+                or not isinstance(node.keywords[0].value, ast.Constant)
+                or node.keywords[0].value.value is not False):
+                self.error(node, "idna supports only optional literal uts46=False")
+            src = self.expr(node.args[0], scope)
+            encode = binding[1] == "encode"
+            if src.kind != Type.STR and (encode or src.kind != Type.BYTES):
+                self.error(node, "idna encode requires str; decode requires str or ASCII bytes")
+            self.needs_idna = self.needs_bytes = True
+            method = "encode" if encode else ("decode_bytes" if src.kind == Type.BYTES else "decode")
+            return Value(Type.BYTES if encode else Type.STR, f"py_idna::{method}({src.text}, {self.location(node)})")
         if binding == ("yarl", "URL"):
             if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
                 self.error(node, "yarl URL requires exactly one positional str; no options")
@@ -4750,6 +4768,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_idna, "py_idna", "idna.rs"),
                                          (self.needs_yarl, "py_yarl", "yarl.rs"),
                                          (self.needs_multidict, "py_multidict", "multidict.rs"),
                                          (self.needs_frozendict, "py_frozendict", "frozendict.rs"),

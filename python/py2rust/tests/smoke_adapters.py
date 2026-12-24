@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "idna": ([], ["encode", "decode"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -309,6 +310,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "idna":
+                    expected["required_use"] = "encode(str) -> bytes, decode(str or ASCII bytes) -> str; one positional argument plus optional literal uts46=False only; ASCII LDH and bounded lowercase Latin-1/Russian Cyrillic IDNA2008 labels, canonical Punycode, ASCII dot only, up to 63 encoded bytes per label and 253 per domain (254 with trailing dot), no network/mapping/normalization"
                 if name == "yarl":
                     expected["required_use"] = "URL(one positional str), 1..4096 ASCII bytes, lowercase http(s):// plus simple DNS host, no port/credentials/fragment/dot segments, printable ASCII percent decoding only; .path, .query first-str indexing/len/truth/getall(str) ordered fresh read-only list[str] display/len/truth/index, no default/mutation/other APIs"
                 if name == "multidict":
@@ -1736,6 +1739,56 @@ print(U("http://x.test/%25%3F").path)
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_yarl {" in out.stdout)==used
         check("yarl: runtime included only on actual use",yarl_runtime_inclusion)
+        idna_prefix="import idna as I\nfrom idna import decode as D\n"
+        def idna_native_smoke():
+            folder,path=case(idna_prefix+"""
+def seen(s: str)->str:
+    print("seen",s)
+    return s
+a=I.encode(seen("bücher.de"),uts46=False)
+print(a,D(a),len(a),bool(a))
+print(I.encode("ABC.DE"), D(b"ABC.DE"),I.encode("москва.рф"))
+print(D("XN--BCHER-KVA.DE."),I.encode("XN--BCHER-KVA.DE."))
+print(D("москва.рф"),I.encode("ß"),D("xn--zca"))
+""")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            expected="seen bücher.de\nb'xn--bcher-kva.de' bücher.de 16 True\nb'ABC.DE' abc.de b'xn--80adxhks.xn--p1ai'\nbücher.de. b'XN--BCHER-KVA.DE.'\nмосква.рф b'xn--zca' ß\n".encode()
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==expected,desc(actual)
+        check("idna: case and Unicode IDNA2008 Punycode directions",idna_native_smoke)
+        def idna_capacity_smoke():
+            domain=".".join(["a"*63,"b"*63,"c"*63,"d"*61])
+            folder,path=case(idna_prefix+"print(len(I.encode("+repr(domain)+")),len(I.encode("+repr(domain+'.')+")))\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"253 254\n",desc(actual)
+        check("idna: exact host length with/without trailing dot",idna_capacity_smoke)
+        for statement in ('I.encode()', 'I.encode(1)', 'I.encode(True)', 'I.encode(b"a")', 'I.encode("a",True)', 'I.encode("a",uts46=True)', 'I.encode("a",uts46=0)', 'I.encode("a",strict=False)', 'I.encode("a",std3_rules=False)', 'I.encode("a",transitional=False)', 'I.encode(domain="a")', 'I.encode(*["a"])', 'I.encode("a",**{})', 'D()', 'D(True)', 'D("x",uts46=True)', 'from idna import *', 'from idna import alabel', 'from idna import encode as print','from idna import decode as __builtins__','import idna as __annotations__'):
+            check("idna: atomic reject "+statement,rejection,idna_prefix+statement+"\n",line=3)
+        check("idna: invalid hyphen positions",runtime_reject,idna_prefix+'print(I.encode("aa--b"))\n',3,b"IDNAError: outside")
+        check("idna: malformed A-label",runtime_reject,idna_prefix+'print(D("xn--abc-"))\n',3,b"IDNAError: outside")
+        check("idna: non-ASCII bytes",runtime_reject,idna_prefix+'print(D(b"\\xff"))\n',3,b"IDNAError: decode bytes")
+        check("idna: out-of-scope Unicode",runtime_reject,idna_prefix+'print(I.encode("a。b"))\n',3,b"IDNAError: outside")
+        def idna_runtime_inclusion():
+            for source,used in (("print(7)",False),("import idna\nprint(7)",False),
+                                (idna_prefix+"print(I.encode('example.test'))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_idna {" in out.stdout)==used
+        check("idna: runtime included only on actual use",idna_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
