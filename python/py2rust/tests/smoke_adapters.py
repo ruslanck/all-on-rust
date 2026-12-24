@@ -259,6 +259,7 @@ def main():
                 "annotated_types": ([], ["Gt", "MinLen"]),
                 "typing_extensions": ([], ["get_origin", "get_args"]),
                 "packaging": ([], ["Version"]),
+                "platformdirs": ([], ["user_cache_dir"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -298,6 +299,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "platformdirs":
+                    expected["required_use"] = 'user_cache_dir(one str positional or appname=); Linux only; 1..255 UTF-8 bytes single component, no slash/backslash/dot components/ASCII controls; explicit absolute Unicode HOME and optional empty/absolute XDG_CACHE_HOME, each <=4096 UTF-8 bytes without ASCII controls; lexical read-only paths, no directory creation or passwd fallback, no other API'
                 if name == "packaging":
                     expected["required_use"] = 'Version(one str positional or version=), ASCII PEP440 within 1024 bytes and u64 numeric components; immutable normalization/display/str/plain interpolation/truth, six comparisons between Versions, epoch/major/minor/micro, public/base_version and is_prerelease/is_postrelease/is_devrelease; no other API'
                 if name == "typing_extensions":
@@ -1073,6 +1076,52 @@ def main():
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_packaging {" in out.stdout)==used
         check("packaging: runtime included only on actual use",packaging_runtime_inclusion)
+        def platformdirs_native_smoke():
+            folder,path = case("""
+                import platformdirs as P
+                from platformdirs import user_cache_dir as U
+                def name(s: str) -> str:
+                    print("name",s)
+                    return s
+                print(P.user_cache_dir(name("Кэш")))
+                b=U(appname="Project")
+                print(b)
+            """)
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0, desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0, desc(built)
+            path.unlink()
+            if sys.platform != "linux":
+                got=run([binary],folder,run_env=native_env)
+                assert got.returncode and b"unsupported Rust target OS" in got.stderr,desc(got)
+                return
+            isolated=native_env|{"HOME":"/synthetic/home///"}
+            isolated.pop("XDG_CACHE_HOME",None)
+            for xdg,base in ((None,"/synthetic/home/.cache"),("","/synthetic/home/.cache"),("//cache///","//cache//")):
+                current=isolated.copy()
+                if xdg is not None:current["XDG_CACHE_HOME"]=xdg
+                actual=run([binary],folder,run_env=current)
+                elapsed["native"]+=1
+                assert actual.returncode==0 and not actual.stderr,desc(actual)
+                assert actual.stdout==f"name Кэш\n{base}/Кэш\n{base}/Project\n".encode(),desc(actual)
+        check("platformdirs: explicit Linux XDG lexical cache path",platformdirs_native_smoke)
+        pd_prefix="from platformdirs import user_cache_dir as U\n"
+        for statement in ('U()', 'U(None)', 'U(1)', 'U(True)', 'U("a","b")', 'U(name="a")',
+                          'U(*["a"])', 'U(**{"appname":"a"})', 'U("a",appname="b")',
+                          'U("a",ensure_exists=True)', 'U("a",version="1")',
+                          'from platformdirs import user_data_dir', 'from platformdirs import user_cache_dir as print',
+                          'from platformdirs import *'):
+            check("platformdirs: atomic reject "+statement,rejection,pd_prefix+statement+"\n",line=2)
+        def platformdirs_runtime_inclusion():
+            for source,used in (("print(7)",False),("import platformdirs\nprint(7)",False),
+                                (pd_prefix+'print(U("a"))',True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_platformdirs {" in out.stdout)==used
+        check("platformdirs: runtime included only on actual use",platformdirs_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",

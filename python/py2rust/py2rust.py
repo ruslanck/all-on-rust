@@ -373,6 +373,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pydantic": ModuleAdapter({}, {}, class_bases=("BaseModel",)),
     "annotated_types": ModuleAdapter({}, {"Gt": 1, "MinLen": 1}),
     "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
+    "platformdirs": ModuleAdapter({}, {"user_cache_dir": 1}),
     "packaging": ModuleAdapter({}, {"Version": 1}),
     "datetime": ModuleAdapter({}, {"date": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
@@ -487,6 +488,8 @@ def capabilities() -> dict:
                 **({"decorators": ["define"],
                     "required_use": "single top-level @define or @define(); 1..64 required public ASCII int fields, optional zero-argument field() marker, positional i128 construction, read-only record fields/display/str/truth/equality; no defaults, options, mutation, hooks, ordering, reflection or legacy attr module"}
                    if name == "attrs" else {}),
+                **({"required_use": 'user_cache_dir(one str positional or appname=); Linux only; 1..255 UTF-8 bytes single component, no slash/backslash/dot components/ASCII controls; explicit absolute Unicode HOME and optional empty/absolute XDG_CACHE_HOME, each <=4096 UTF-8 bytes without ASCII controls; lexical read-only paths, no directory creation or passwd fallback, no other API'}
+                   if name == "platformdirs" else {}),
                 **({"required_use": "Version(one str positional or version=), ASCII PEP440 within 1024 bytes and u64 numeric components; immutable normalization/display/str/plain interpolation/truth, six comparisons between Versions, epoch/major/minor/micro, public/base_version and is_prerelease/is_postrelease/is_devrelease; no other API"}
                    if name == "packaging" else {}),
                 **({"required_use": "get_origin/get_args of literal unshadowed list[int] positional or tp=; native list/int type descriptors and immutable singleton tuple; print/str/plain interpolation/truth, eq-ne, descriptor identity, tuple len and int index; no other generic or reflective typing APIs, validation, mutation or general tuple"}
@@ -724,6 +727,7 @@ class Compiler:
         self.needs_pydantic = False
         self.needs_annotated = False
         self.needs_typingext = False
+        self.needs_platformdirs = False
         self.needs_packaging = False
         self.matplotlib_plot = None
         self.matplotlib_save = None
@@ -962,7 +966,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "packaging"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -3083,6 +3087,16 @@ class Compiler:
                     for arg, kind in zip(node.args, types)]
             self.needs_gettext = True
             return Value(Type.STR, f"py_gettext::{method}({', '.join(args)})")
+        if binding == ("platformdirs", "user_cache_dir"):
+            if len(node.args) == 1 and not node.keywords and not isinstance(node.args[0], ast.Starred):
+                arg = node.args[0]
+            elif not node.args and len(node.keywords) == 1 and node.keywords[0].arg == "appname":
+                arg = node.keywords[0].value
+            else:
+                self.error(node, "platformdirs.user_cache_dir requires one str positional or appname= argument")
+            value = self.require(self.expr(arg, scope), Type.STR, arg)
+            self.needs_platformdirs = True
+            return Value(Type.STR, f"py_platformdirs::user_cache_dir(&({value}), {self.location(node)})")
         if binding == ("platform", "system"):
             if node.args or node.keywords:
                 self.error(node, "platform.system takes no arguments in this subset")
@@ -4224,6 +4238,7 @@ class Compiler:
                                          (self.needs_cattrs, "py_cattrs", "cattrs.rs"),
                                          (self.needs_annotated, "py_annotated", "annotated_types.rs"),
                                          (self.needs_typingext, "py_typingext", "typing_extensions.rs"),
+                                         (self.needs_platformdirs, "py_platformdirs", "platformdirs.rs"),
                                          (self.needs_packaging, "py_packaging", "packaging.rs"),
                                          (self.needs_random, "py_random", "random.rs"),
                                          (self.needs_locale, "py_locale", "locale.rs"),

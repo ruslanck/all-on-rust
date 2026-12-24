@@ -115,6 +115,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [annotated-types](https://pypi.org/project/annotated-types/0.8.0/) | `Gt(gt)`, `MinLen(min_length)` для int: неизменяемые метаданные, чтение поля, отображение, равенство; без проверки ограничений. |
 | [typing-extensions](https://pypi.org/project/typing-extensions/4.16.0/) | `get_origin(list[int])`, `get_args(list[int])`: статические дескрипторы встроенных типов и одноэлементный tuple-поднабор. |
 | [packaging](https://pypi.org/project/packaging/26.4/) | `version.Version(str)`: ограниченный нативный парсер и порядок PEP 440, нормализация и некоторые поля. |
+| [platformdirs](https://pypi.org/project/platformdirs/4.16.0/) | `user_cache_dir(appname)`: ограниченная политика Linux/XDG, строка без создания каталога. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1086,6 +1087,48 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## platformdirs: каталог кэша Linux/XDG
+
+```python
+from platformdirs import user_cache_dir
+print(user_cache_dir(appname="Project"))
+# При HOME=/tmp/user и unset/пустом XDG_CACHE_HOME: /tmp/user/.cache/Project
+# При XDG_CACHE_HOME=/tmp/cache: /tmp/cache/Project
+```
+
+Явный импорт `platformdirs` или `from platformdirs import user_cache_dir`,
+в том числе разрешённые публичные ASCII псевдонимы. Единственный
+позиционный аргумент `str` или `appname=str`; разрешено вычисляемое
+строковое выражение. Имя — непустой одиночный компонент 1…255 байт
+UTF-8, не `.` или `..`, без `/`, `\` и управляющих ASCII (0…31, 127).
+Результат — обычная строка.
+
+Поддержан исключительно Linux target. Бинарник читает `HOME` и
+`XDG_CACHE_HOME` при вызове, не во время трансляции. Для воспроизводимости
+обязателен явно заданный абсолютный Unicode `HOME`, даже если задан
+`XDG_CACHE_HOME`; последний может отсутствовать, быть пустым или быть
+абсолютным. Каждый путь не длиннее 4096 байт UTF-8, без управляющих
+ASCII. Не-UTF-8 окружение, относительные пути и отсутствующий/пустой
+`HOME` отклоняются с координатой вызова. Это намеренное подмножество:
+platformdirs 4.16.0 может игнорировать относительный XDG и использовать
+passwd fallback при отсутствующем/относительном HOME, но адаптер не
+запрашивает учётные записи и не угадывает расположение.
+
+При пустом/отсутствующем XDG берётся `HOME` с удалёнными конечными `/`
+и добавляется `/.cache`; абсолютный XDG используется без изменения.
+Лексическое POSIX соединение сохраняет внутренние и конечные разделители,
+включая несколько `/` в XDG, и не разрешает `.`/`..` в базовом пути.
+Файловая система не проверяется и не изменяется. Нет `appauthor`,
+`version`, `opinion`, `ensure_exists`, `use_site_for_root`, других
+API, иных ОС или Android. Никакого Python runtime в бинарнике.
+
+Эталон: официальный wheel platformdirs 4.16.0, CPython 3.12.16; Linux
+x86_64 и Rust 1.96 проверены. Windows не проверялся и не поддержан здесь.
+`python3 tests/platformdirs_conformance.py --reference-wheel /path/to/platformdirs-4.16.0-py3-none-any.whl`
+проверяет SHA-256 этого wheel, использует его только для доверенных
+синтетических примеров CPython (не устанавливает и не требует его для
+трансляции). Можно опустить параметр при уже установленном эталоне 4.16.0.
 
 ## packaging: ограниченные версии PEP 440
 
@@ -2203,6 +2246,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/platformdirs_conformance.py     # эталон platformdirs 4.16.0 (см. --reference-wheel)
 python3 tests/packaging_conformance.py         # эталон packaging 26.4
 python3 tests/typing_extensions_conformance.py # эталон typing-extensions 4.16.0
 python3 tests/annotated_types_conformance.py    # эталон annotated-types 0.8.0
