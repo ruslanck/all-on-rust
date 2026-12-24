@@ -263,6 +263,7 @@ def main():
                 "dateutil": ([], ["relativedelta"]),
                 "more_itertools": ([], ["chunked"]),
                 "toolz": ([], ["partition_all"]),
+                "cachetools": ([], ["LRUCache"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -302,6 +303,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "cachetools":
+                    expected["required_use"] = "LRUCache(int maxsize positional or maxsize=; 0..4096), str key <=4096 UTF-8 bytes, exact int/i128 values; single subscript assignment/read/del, membership without touch, len/truth/maxsize/currsize, named clear(), shared aliases; no general map or other APIs"
                 if name == "toolz":
                     expected["required_use"] = 'partition_all(int n, inline list/tuple of 0..4096 int/i128 expressions) in direct for; n within signed index-size range, n<=0 empty, n>4096 subset error; immutable int tuple groups, len/truth/index/eq-ne/display/iteration; no named source, saved iterator, kwargs or other APIs'
                 if name == "more_itertools":
@@ -1275,6 +1278,67 @@ print(group)
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_toolz {" in out.stdout)==used
         check("toolz: runtime included only on actual use",toolz_runtime_inclusion)
+        cache_prefix="from cachetools import LRUCache as C\n"
+        def cache_native_smoke():
+            folder,path=case(cache_prefix+"""
+import cachetools as M
+from threading import Event
+def value(n: int) -> int:
+    print("value",n)
+    return n
+def key(s: str) -> str:
+    print("key",s)
+    return s
+c=C(maxsize=2)
+print(c.maxsize,c.currsize,len(c),bool(c))
+c[key("a")]=value(1)
+c[key("b")]=value(2)
+b=c
+print("a" in b, "x" not in b)
+print(b["a"])
+c["c"]=3
+print("b" in c,b["c"],len(c))
+b["a"]=7
+c["d"]=8
+print("c" in c,c["a"],c["d"],c.currsize)
+del b["a"]
+print(len(c),bool(b))
+b.clear()
+print(len(c),bool(c))
+c=M.LRUCache(0)
+print(c.maxsize,c.currsize,len(c),bool(c),"" in c)
+e=Event()
+e.clear()
+print(e.is_set())
+""")
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr,desc(actual)
+            assert actual.stdout==b"2 0 0 False\nvalue 1\nkey a\nvalue 2\nkey b\nTrue True\n1\nFalse 3 2\nFalse 7 8 2\n1 True\n0 False\n0 0 0 False False\nFalse\n",desc(actual)
+        check("cachetools: LRU aliases, membership, update, eviction and evaluation order",cache_native_smoke)
+        for statement in ('C()', 'C(1,2)', 'C(1,getsizeof=None)', 'C(True)', 'C(1.0)',
+                          'c=C(1);c[1]=7', 'c=C(1);c["a"]=True', 'c=C(1);c["a"]="a"',
+                          'c=C(1);print(c==c)', 'c=C(1);print(c.get("x"))',
+                          'c=C(1);print(c)', 'c=C(1);c["a"]+=1', 'c=C(1);c["a"]=c["b"]=1',
+                          'from cachetools import *', 'from cachetools import LRUCache as print'):
+            check("cachetools: atomic reject "+statement,rejection,cache_prefix+statement+"\n",line=2)
+        check("cachetools: size subset limit",runtime_reject,cache_prefix+"c=C(-1)\n",2,b"maxsize outside subset range 0..4096")
+        check("cachetools: zero insertion",runtime_reject,cache_prefix+'c=C(0)\nc["a"]=1\n',3,b"ValueError: value too large")
+        check("cachetools: missing read",runtime_reject,cache_prefix+'c=C(1)\nprint(c["a"])\n',3,b"KeyError: missing LRUCache key")
+        def cache_runtime_inclusion():
+            for source,used in (("print(7)",False),("import cachetools\nprint(7)",False),
+                                (cache_prefix+'c=C(1)\nprint(len(c))',True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_cachetools {" in out.stdout)==used
+        check("cachetools: runtime included only on actual use",cache_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",

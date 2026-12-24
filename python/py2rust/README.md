@@ -119,6 +119,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [python-dateutil](https://pypi.org/project/python-dateutil/4.0.0/) | `relativedelta(months=1)` в непосредственном прибавлении к литеральной ISO-дате и `.isoformat()`: календарный месяц с ограничением конечного дня. |
 | [more-itertools](https://pypi.org/project/more-itertools/11.2.1/) | `chunked(items, n)` непосредственно в `for`: ограниченный ленивый итератор свежих списков `int`, последняя неполная группа. |
 | [toolz](https://pypi.org/project/toolz/1.2.0/) | `partition_all(n, seq)` непосредственно в `for`: ограниченный ленивый итератор неизменяемых кортежей `int`, последняя неполная группа. |
+| [cachetools](https://pypi.org/project/cachetools/8.0.5/) | `LRUCache(maxsize)` для str → int: чтение с обновлением LRU, membership без обновления, замена/вытеснение/удаление. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1090,6 +1091,45 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## cachetools: ограниченный LRUCache[str, int]
+
+```python
+from cachetools import LRUCache
+c = LRUCache(maxsize=2)
+c["a"] = 1
+c["b"] = 2
+print(c["a"])
+c["c"] = 3
+print("b" in c, len(c), c.currsize)  # False 2 2
+```
+
+Явный import cachetools или from cachetools import LRUCache, с допустимыми
+псевдонимами. Конструктор принимает ровно один вычисляемый int/i128 (не
+bool) позиционно или maxsize=. Допустимая ёмкость 0…4096 элементов;
+прочие размеры диагностируются при выполнении (граница подмножества).
+Ключ — вычисляемая Unicode str до 4096 байт UTF-8 (включая пустую строку
+и NUL), значение — signed i128 int, не bool. Хранение в общей для алиасов
+мутабельной Rust-структуре с HashMap и отдельным порядком недавности.
+Поддержаны отдельное присваивание c[key] = value, чтение c[key], одиночное
+del c[key], str in/not in c (без цепочек сравнений), len, bool/truth,
+maxsize/currsize и clear() на именованном кэше. При присваивании сначала
+вычисляется значение, потом получатель и ключ. Чтение существующего
+ключа и запись обновляют его недавность; проверка membership, длины и
+свойств — нет. Новый ключ при полной ёмкости вытесняет наименее недавно
+использованный. Ноль допускает создание, но вставка даёт ValueError:
+value too large. Отсутствующий ключ при чтении или удалении — KeyError
+с координатой исходника (без точного Python repr ключа). Ссылки-алиасы
+видят одни изменения; повторный конструктор создаёт независимый кэш.
+Нет общего словаря, итерации над кэшем, repr/str, сравнения/identity,
+срезов, дополнительных методов (get, pop, update и т. п.), getsizeof,
+изменения свойств, чужих типов, цепочечных/расширенных присваиваний
+элементам или иных API cachetools. Нет Python runtime.
+Эталон: официальный wheel cachetools 8.0.5 SHA256
+`bfde872a3964b249d4d8ff61a426010e44b2fa95c1984685831f84ceb678dca6`,
+CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
+`python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl`
+использует проверенный wheel в PYTHONPATH только эталона (без установки).
 
 ## toolz: разбиение на кортежи целых чисел
 
@@ -2345,6 +2385,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl
 python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl
 python3 tests/more_itertools_conformance.py  # эталон more-itertools 11.2.1
 python3 tests/dateutil_conformance.py         # эталон python-dateutil 4.0.0

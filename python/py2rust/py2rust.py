@@ -71,6 +71,7 @@ class Type(Enum):
     STR = ("str", "String")
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
+    LRU_CACHE = ("cachetools.LRUCache[str, int]", "py_cachetools::Cache")
     TOOLZ_GROUP = ("toolz integer tuple", "py_toolz::Group")
     BYTES = ("bytes", "py_bytes::Bytes")
     BYTE_ARRAY = ("array('B')", "py_array::UnsignedBytes")
@@ -276,6 +277,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+CACHE_REQUIRED_USE = "LRUCache(int maxsize positional or maxsize=; 0..4096), str key <=4096 UTF-8 bytes, exact int/i128 values; single subscript assignment/read/del, membership without touch, len/truth/maxsize/currsize, named clear(), shared aliases; no general map or other APIs"
 TOOLZ_REQUIRED_USE = 'partition_all(int n, inline list/tuple of 0..4096 int/i128 expressions) in direct for; n within signed index-size range, n<=0 empty, n>4096 subset error; immutable int tuple groups, len/truth/index/eq-ne/display/iteration; no named source, saved iterator, kwargs or other APIs'
 MORE_ITERTOOLS_REQUIRED_USE = 'chunked(inline list/tuple of 0..4096 int/i128 expressions, int n) in direct for; 0<=n<=4096, fresh mutable list[int] per lazy group, last partial; no named source, saved iterator, strict/other keywords or other APIs'
 DATEUTIL_IMPORT = "dateutil.relativedelta"
@@ -381,6 +383,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
+    "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
     "dateutil": ModuleAdapter({}, {"relativedelta": 1}),
     "platformdirs": ModuleAdapter({}, {"user_cache_dir": 1}),
     "packaging": ModuleAdapter({}, {"Version": 1}),
@@ -533,6 +536,7 @@ def capabilities() -> dict:
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
+                **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
                 **({"required_use": TOOLZ_REQUIRED_USE} if name == "toolz" else {}),
                 **({"required_use": DATEUTIL_REQUIRED_USE} if name == "dateutil" else {}),
                 **({"required_use": CALENDAR_REQUIRED_USE} if name == "calendar" else {}),
@@ -649,6 +653,8 @@ class Scope:
         if (self.signature is None and name.id in {"__annotations__", "__builtins__"}
                 and isinstance(kind, TomlTableType)):
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.LRU_CACHE:
+            self.compiler.error(name, "cannot use LRUCache as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.TOOLZ_GROUP:
             self.compiler.error(name, "cannot use a toolz tuple as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.PACKAGING_VERSION:
@@ -784,6 +790,7 @@ class Compiler:
         self.needs_date = False
         self.needs_more_itertools = False
         self.needs_toolz = False
+        self.needs_cachetools = False
         self.needs_dateutil = False
         self.needs_calendar = False
         self.needs_time = False
@@ -993,7 +1000,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1346,6 +1353,10 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if obj.kind == Type.LRU_CACHE:
+                if node.attr not in ("maxsize", "currsize"):
+                    self.error(node, "only LRUCache maxsize and currsize attributes are supported")
+                return Value(Type.INT, f"({obj.text}).{node.attr}()")
             if obj.kind == Type.PACKAGING_VERSION:
                 fields = dict.fromkeys(("epoch", "major", "minor", "micro"), Type.INT)
                 fields.update(dict.fromkeys(("public", "base_version"), Type.STR))
@@ -1487,6 +1498,9 @@ class Compiler:
                 index = "i128::MIN" if signed == INT_MIN else f"{signed}_i128"
                 kind = Type.CALENDAR_DAY if signed in (0, -2) else Type.INT
                 return Value(kind, f"({obj.text}).at({index}, {self.location(node)})")
+            if obj.kind == Type.LRU_CACHE:
+                idx = self.require(self.expr(key, scope), Type.STR, key)
+                return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.TOOLZ_GROUP:
                 if isinstance(key, ast.Slice):
                     self.error(node, "toolz group slices are not supported")
@@ -1590,7 +1604,7 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
-        if value.kind in (Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.LRU_CACHE, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (TomlTableType, AttrMapType, PydanticMapType)):
             return f"({s}).len() != 0"
@@ -1600,6 +1614,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.LRU_CACHE:
+            self.error(node, "LRUCache object formatting is unsupported")
         if value.kind in (Type.TOOLZ_GROUP, Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS, Type.PACKAGING_VERSION):
             return f"({value.text}).to_string()"
         if value.kind == Type.CONCURRENT_FUTURE:
@@ -1761,6 +1777,11 @@ class Compiler:
                 return v.text
             test = f"py_array::weakref::same(&{option(left)}, &{option(right)})"
             return Value(Type.BOOL, f"!({test})" if isinstance(op, ast.IsNot) else test)
+        if Type.LRU_CACHE in (left.kind, right.kind):
+            if left.kind != Type.STR or right.kind != Type.LRU_CACHE or not isinstance(op, (ast.In, ast.NotIn)):
+                self.error(node, "LRUCache supports only str membership comparisons")
+            test = f"({right.text}).contains({left.text}, {self.location(node)})"
+            return Value(Type.BOOL, f"!({test})" if isinstance(op, ast.NotIn) else test)
         if Type.TOOLZ_GROUP in (left.kind, right.kind):
             if left.kind != right.kind or not isinstance(op, (ast.Eq, ast.NotEq)):
                 self.error(node, "toolz group supports only == and != between groups")
@@ -1884,6 +1905,8 @@ class Compiler:
                     test = self.re_test(result, scope)
                     return Value(Type.BOOL, test if isinstance(node.ops[0], ast.IsNot) else f"!({test})")
         values = [self.expr(item, scope) for item in [node.left, *node.comparators]]
+        if len(node.ops) != 1 and any(v.kind == Type.LRU_CACHE for v in values):
+            self.error(node, "chained LRUCache membership is unsupported")
         if len(node.ops) != 1 and any(v.kind == Type.WEAK_ARRAY_RESULT for v in values):
             self.error(node, "chained weakref result comparisons are unsupported")
         if len(node.ops) == 1 and isinstance(node.ops[0], (ast.Is, ast.IsNot)):
@@ -2219,7 +2242,7 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.LRU_CACHE, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -3054,6 +3077,22 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("cachetools", "LRUCache"):
+            if len(node.args) == 1 and not node.keywords and not isinstance(node.args[0], ast.Starred):
+                arg = node.args[0]
+            elif not node.args and len(node.keywords) == 1 and node.keywords[0].arg == "maxsize":
+                arg = node.keywords[0].value
+            else:
+                self.error(node, "LRUCache requires one int positional or maxsize= argument")
+            value = self.require(self.expr(arg, scope), Type.INT, arg)
+            self.needs_cachetools = True
+            return Value(Type.LRU_CACHE, f"py_cachetools::Cache::new({value}, {self.location(node)})")
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
+                and node.func.value.id in scope.variables and scope.variables[node.func.value.id].kind == Type.LRU_CACHE):
+            if node.func.attr != "clear" or node.args or node.keywords:
+                self.error(node, "only named LRUCache.clear() without arguments is supported")
+            receiver = self.read_variable(node.func.value, scope)
+            return Value(Type.NONE, f"({receiver.text}).clear()")
         if binding and binding[0] == "packaging":
             if binding[1] != "Version":
                 self.error(node, "only packaging.version.Version is supported")
@@ -3672,6 +3711,13 @@ class Compiler:
         raise AssertionError("unreachable")
 
     def assignment(self, node: ast.Assign, scope: Scope) -> list[str]:
+        if (len(node.targets) == 1 and isinstance(target := node.targets[0], ast.Subscript)
+                and any(mod == "cachetools" for mod, _ in self.imports.values())):
+            rhs = self.require(self.expr(node.value, scope), Type.INT, node.value)
+            receiver = self.require(self.expr(target.value, scope), Type.LRU_CACHE, target.value)
+            key = self.require(self.expr(target.slice, scope), Type.STR, target.slice)
+            temp = self.ident("cache_value")
+            return [f"let {temp} = {rhs};", f"({receiver}).put({key}, {temp}, {self.location(target)});"]
         if (len(node.targets) == 1 and isinstance(node.targets[0], (ast.Tuple, ast.List))
                 and len(node.targets[0].elts) == 1 and isinstance(node.targets[0].elts[0], ast.Name)):
             # An unpack result has exactly one field. Do not silently flatten
@@ -4081,6 +4127,12 @@ class Compiler:
             return ["{", *self.indent([
                 f"let {resource} = py_tempfile::Guard::new({self.location(call)});",
                 f"{variable.rust_name} = Some({resource}.path());", *body]), "}"]
+        if (isinstance(node, ast.Delete) and len(node.targets) == 1
+                and isinstance(target := node.targets[0], ast.Subscript)
+                and any(mod == "cachetools" for mod, _ in self.imports.values())):
+            receiver = self.require(self.expr(target.value, scope), Type.LRU_CACHE, target.value)
+            key = self.require(self.expr(target.slice, scope), Type.STR, target.slice)
+            return [f"({receiver}).delete({key}, {self.location(target)});"]
         if isinstance(node, ast.Delete) and any(mod == "weakref" for mod, _ in self.imports.values()):
             if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
                 self.error(node, "weakref del requires exactly one existing simple name")
@@ -4362,6 +4414,7 @@ class Compiler:
                                          (self.needs_date, "py_date", "date.rs"),
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
+                                         (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
                                          (self.needs_dateutil, "py_dateutil", "dateutil.rs"),
                                          (self.needs_calendar, "py_calendar", "calendar.rs"),
                                          (self.needs_time, "py_time", "time_gmtime.rs"),
