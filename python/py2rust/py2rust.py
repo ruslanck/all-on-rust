@@ -285,6 +285,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+CHARSET_NORMALIZER_REQUIRED_USE = "immediate from_bytes(bytes).best().encoding -> str, exactly one positional bytes argument; up to 2560 bytes, strict UTF-8, optional UTF-8 BOM, empty or restricted ASCII or Russian lowercase single-script text; bounded punctuation/word lengths; no options or general encoding detection"
 IDNA_REQUIRED_USE = "encode(str) -> bytes, decode(str or ASCII bytes) -> str; one positional argument plus optional literal uts46=False only; ASCII LDH and bounded lowercase Latin-1/Russian Cyrillic IDNA2008 labels, canonical Punycode, ASCII dot only, up to 63 encoded bytes per label and 253 per domain (254 with trailing dot), no network/mapping/normalization"
 YARL_REQUIRED_USE = "URL(one positional str), 1..4096 ASCII bytes, lowercase http(s):// plus simple DNS host, no port/credentials/fragment/dot segments, printable ASCII percent decoding only; .path, .query first-str indexing/len/truth/getall(str) ordered fresh read-only list[str] display/len/truth/index, no default/mutation/other APIs"
 MULTIDICT_REQUIRED_USE = "MultiDict() or one positional inline list/tuple of 0..4096 inline list/tuple str/int pairs; keys <=4096 UTF-8 bytes; exact nonbool int/i128 values; positional getall(str) gives fresh list[int] in insertion order, duplicate keys preserved; missing KeyError; len counts all pairs, truth/aliases; no default, mutation, subscript, display, ordering, comparison or other APIs"
@@ -399,6 +400,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "charset_normalizer": ModuleAdapter({}, {"from_bytes": 1}),
     "idna": ModuleAdapter({}, {"encode": 1, "decode": 1}),
     "yarl": ModuleAdapter({}, {"URL": 1}),
     "multidict": ModuleAdapter({}, {"MultiDict": 1}),
@@ -559,6 +561,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": CHARSET_NORMALIZER_REQUIRED_USE} if name == "charset_normalizer" else {}),
                 **({"required_use": IDNA_REQUIRED_USE} if name == "idna" else {}),
                 **({"required_use": YARL_REQUIRED_USE} if name == "yarl" else {}),
                 **({"required_use": MULTIDICT_REQUIRED_USE} if name == "multidict" else {}),
@@ -832,6 +835,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_charset_normalizer = False
         self.needs_idna = False
         self.needs_yarl = False
         self.needs_multidict = False
@@ -1045,7 +1049,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -1337,6 +1341,17 @@ class Compiler:
             items = [self.require(self.expr(e, scope), Type.INT, e) for e in node.elts]
             return Value(Type.INT_LIST, f"py_rt::IntList::new(vec![{', '.join(items)}])")
         if isinstance(node, ast.Attribute):
+            if (node.attr == "encoding" and isinstance(node.value, ast.Call)
+                    and isinstance(node.value.func, ast.Attribute)
+                    and node.value.func.attr == "best"
+                    and isinstance(node.value.func.value, ast.Call)
+                    and self.module_member(node.value.func.value.func) == ("charset_normalizer", "from_bytes")):
+                best, constructor = node.value, node.value.func.value
+                if best.args or best.keywords or len(constructor.args) != 1 or constructor.keywords or isinstance(constructor.args[0], ast.Starred):
+                    self.error(node, "charset_normalizer requires immediate from_bytes(one positional bytes).best().encoding without options")
+                src = self.require(self.expr(constructor.args[0], scope), Type.BYTES, constructor.args[0])
+                self.needs_charset_normalizer = self.needs_bytes = True
+                return Value(Type.STR, f"py_charset_normalizer::encoding({src}, {self.location(node)})")
             member = node.value
             if (isinstance(member, ast.Attribute) and isinstance(member.value, ast.Name)
                     and member.value.id in self.enums):
@@ -3210,6 +3225,8 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("charset_normalizer", "from_bytes"):
+            self.error(node, "charset_normalizer supports only immediate from_bytes(bytes).best().encoding")
         if binding in (("idna", "encode"), ("idna", "decode")):
             if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
                 self.error(node, "idna requires exactly one positional domain")
@@ -4768,6 +4785,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_charset_normalizer, "py_charset_normalizer", "charset_normalizer.rs"),
                                          (self.needs_idna, "py_idna", "idna.rs"),
                                          (self.needs_yarl, "py_yarl", "yarl.rs"),
                                          (self.needs_multidict, "py_multidict", "multidict.rs"),

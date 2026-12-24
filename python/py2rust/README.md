@@ -127,6 +127,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [multidict](https://pypi.org/project/multidict/7.3.0/) | `MultiDict([(str, int), ...]).getall(str)`: все значения в порядке вставки, новый список целых. |
 | [yarl](https://pypi.org/project/yarl/1.25.1/) | `URL(str).path` и `.query`: ограниченный локальный разбор ASCII HTTP(S), упорядоченные повторные параметры. |
 | [idna](https://pypi.org/project/idna/3.22/) | encode/decode ограниченных IDNA2008 имён, Punycode для Latin-1/Russian lowercase, без сети. |
+| [charset-normalizer](https://pypi.org/project/charset-normalizer/3.5.3/) | Немедленное from_bytes(bytes).best().encoding для строго ограниченного ASCII/UTF-8; не общий детектор. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1098,6 +1099,37 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## charset-normalizer: ограниченное распознавание ASCII и UTF-8
+
+```python
+from charset_normalizer import from_bytes
+print(from_bytes(b"Hello, world!").best().encoding)  # ascii
+print(from_bytes(b"\xef\xbb\xbfhello").best().encoding)  # utf_8
+print(from_bytes(b"\xd0\xbc\xd0\xb8\xd1\x80").best().encoding)  # utf_8
+```
+
+Явный import charset_normalizer или from charset_normalizer import from_bytes
+(алиасы допустимы). Только непосредственное выражение
+`from_bytes(bytes).best().encoding`, один позиционный аргумент bytes,
+без параметров и других API. Результат str, не объект CharsetMatches.
+Максимум 2560 входных байт, строго UTF-8, разрешён ровно один начальный
+UTF-8 BOM EF BB BF. Пустой ввод или один BOM даёт `utf_8`.
+Далее содержимое либо ASCII буквы/цифры, либо русские строчные буквы
+U+0430…044F и U+0451 (без смешивания письменностей и цифр в кириллическом
+варианте). В обоих вариантах разрешены пробел, TAB, CR, LF и ASCII
+знаки `,:;-.!?`. Русские токены между пробельными символами не длиннее
+23 Unicode символов; ASCII регистронезависимые подстроки `coding` и
+`charset` отклоняются. Количество `. ! ?` строго меньше 30% числа
+печатных символов (TAB/CR/LF не учитываются; если печатных нет, этот
+порог не применяется). Непустой ASCII без BOM → `ascii`; остальные
+допустимые входы → `utf_8`. Это ограниченная ветвь приоритетного
+распознавания текста без хаоса в charset-normalizer 3.5.3, а не
+реализация детектора произвольных кодировок; корректный UTF-8 вне
+грамматики также отклоняется. Неподдерживаемые входы явно дают
+ValueError с координатой исходника (не точная диагностика CPython).
+Без Python runtime. Проверены CPython 3.12.16 и Rust 1.96 на Linux x86_64,
+установленный charset-normalizer 3.5.3; Windows не проверялся.
 
 ## idna: ограниченное кодирование доменных имён IDNA2008
 
@@ -2631,6 +2663,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/charset_normalizer_conformance.py
 python3 tests/idna_conformance.py --reference /path/to/idna-3.22-py3-none-any.whl
 python3 tests/yarl_conformance.py
 python3 tests/multidict_conformance.py --reference-wheel /path/to/multidict-7.3.0-py3-none-any.whl

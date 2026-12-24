@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "charset_normalizer": ([], ["from_bytes"]),
                 "idna": ([], ["encode", "decode"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
@@ -310,6 +311,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "charset_normalizer":
+                    expected["required_use"] = "immediate from_bytes(bytes).best().encoding -> str, exactly one positional bytes argument; up to 2560 bytes, strict UTF-8, optional UTF-8 BOM, empty or restricted ASCII or Russian lowercase single-script text; bounded punctuation/word lengths; no options or general encoding detection"
                 if name == "idna":
                     expected["required_use"] = "encode(str) -> bytes, decode(str or ASCII bytes) -> str; one positional argument plus optional literal uts46=False only; ASCII LDH and bounded lowercase Latin-1/Russian Cyrillic IDNA2008 labels, canonical Punycode, ASCII dot only, up to 63 encoded bytes per label and 253 per domain (254 with trailing dot), no network/mapping/normalization"
                 if name == "yarl":
@@ -1789,6 +1792,49 @@ print(D("москва.рф"),I.encode("ß"),D("xn--zca"))
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_idna {" in out.stdout)==used
         check("idna: runtime included only on actual use",idna_runtime_inclusion)
+        cn_prefix='import charset_normalizer as C\nfrom charset_normalizer import from_bytes as F\n'
+        def charset_native_smoke():
+            folder,path=case(cn_prefix+'''def seen(b: bytes)->bytes:
+    print(len(b))
+    return b
+print(C.from_bytes(seen(b"Hello, world!")).best().encoding)
+print(F(b"").best().encoding,F(b"\\xef\\xbb\\xbf").best().encoding)
+print(F(b"\\xd0\\xbc\\xd0\\xb8\\xd1\\x80").best().encoding)
+print(F(b"\\r\\t\\n").best().encoding)
+''')
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"13\nascii\nutf_8 utf_8\nutf_8\nascii\n",desc(actual)
+        check("charset_normalizer: native ASCII and UTF-8 bounded recognizer",charset_native_smoke)
+        def charset_capacity_smoke():
+            folder,path=case(cn_prefix+"print(F("+repr(b'a'*2560)+").best().encoding)\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"ascii\n",desc(actual)
+        check("charset_normalizer: full bounded byte length",charset_capacity_smoke)
+        for statement in ('F()', 'F(b"abc")', 'F(b"abc").best()', 'F(b"abc").best().language', 'F(1).best().encoding', 'F("abc").best().encoding', 'F(True).best().encoding', 'F(b"abc",steps=1).best().encoding','F(b"abc",1).best().encoding','F(sequences=b"abc").best().encoding','F(*[1]).best().encoding','F(b"abc").best(1).encoding','F(b"abc").best(x=1).encoding','from charset_normalizer import *','from charset_normalizer import detect','from charset_normalizer import from_bytes as print','import charset_normalizer as __annotations__'):
+            check("charset_normalizer: atomic reject "+statement,rejection,cn_prefix+statement+"\n",line=3)
+        for data in (b'abc\x00', b'coding: latin-1',b'\xff',b'a!\n\n\n\n',b'a'*2561):
+            check("charset_normalizer: reject out-of-scope input",runtime_reject,cn_prefix+'print(F('+repr(data)+').best().encoding)\n',3,b"ValueError: outside supported charset_normalizer")
+        def charset_runtime_inclusion():
+            for source,used in (("print(7)",False),("import charset_normalizer\nprint(7)",False),(cn_prefix+"print(F(b'hello').best().encoding)",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_charset_normalizer {" in out.stdout)==used
+        check("charset_normalizer: runtime included only on actual use",charset_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
