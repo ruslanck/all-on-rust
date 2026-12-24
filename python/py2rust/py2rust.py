@@ -269,6 +269,7 @@ NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=);
 IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
                    "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
 ASYNCIO_REQUIRED_USE = 'Top-level typed async def (existing scalar/bytes positional arguments and return or None); direct run(name(args)) in module-level expressions only; await sleep(literal int 0) in coroutine returns None, no binding None; actual Rust single-task Future/yield, sequential runs; no stored coroutine, arbitrary await, nested run, tasks, timers, event-loop access, concurrency or other API'
+RANDOM_REQUIRED_USE = 'Random(one positional nonnegative int expression in signed i128 range, not bool).random() -> float; immediate first 53-bit MT19937 result matching CPython 3.12.16 integer seeding, fresh generator every call; no stored generator/method, other seed types, default/system entropy, global state, cryptographic use or other APIs'
 LOCALE_REQUIRED_USE = 'localeconv() zero-argument immediate subscript by one of the 18 known literal str field keys; fixed C locale only (CPython 3.12.16 Linux CHAR_MAX=127), str/int/fresh list[int] results; no whole dictionary, stored call, host locale/environment, files, setlocale or other APIs'
 GETTEXT_REQUIRED_USE = 'NullTranslations() inline zero-argument constructor only; gettext(one positional str) -> str, ngettext(two positional str expressions and signed i128 int, not bool) -> str, singular if n == 1 else plural; all arguments evaluated left to right; no stored instance/method, fallback, catalog, locale, files, installation or other APIs'
 PLATFORM_REQUIRED_USE = 'system() no arguments -> str; Rust target OS linux -> Linux, windows -> Windows, macos -> Darwin, other targets fail at call; native target selection, not translator host; no environment access, commands, OS probes or other APIs'
@@ -407,6 +408,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "weakref": ModuleAdapter({}, {"ref": 1}),
     "asyncio": ModuleAdapter({}, {"run": 1, "sleep": 1}),
+    "random": ModuleAdapter({}, {"Random": 1}),
     "locale": ModuleAdapter({}, {"localeconv": 0}),
     "gettext": ModuleAdapter({}, {"NullTranslations": 0}),
     "platform": ModuleAdapter({}, {"system": 0}),
@@ -480,6 +482,7 @@ def capabilities() -> dict:
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
                 **({"required_use": ASYNCIO_REQUIRED_USE} if name == "asyncio" else {}),
+                **({"required_use": RANDOM_REQUIRED_USE} if name == "random" else {}),
                 **({"required_use": LOCALE_REQUIRED_USE} if name == "locale" else {}),
                 **({"required_use": GETTEXT_REQUIRED_USE} if name == "gettext" else {}),
                 **({"required_use": PLATFORM_REQUIRED_USE} if name == "platform" else {}),
@@ -652,6 +655,7 @@ class Compiler:
         self.needs_array = False
         self.needs_weakref = False
         self.needs_asyncio = False
+        self.needs_random = False
         self.needs_locale = False
         self.needs_gettext = False
         self.needs_platform = False
@@ -853,7 +857,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types"}:
@@ -2729,6 +2733,20 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("random", "Random"):
+            self.error(node, "random requires immediate Random(nonnegative int).random()")
+        if (isinstance(node.func, ast.Attribute)
+                and isinstance(constructor := node.func.value, ast.Call)
+                and self.module_member(constructor.func) == ("random", "Random")):
+            if (len(constructor.args) != 1 or constructor.keywords
+                    or isinstance(constructor.args[0], ast.Starred)):
+                self.error(constructor, "random.Random requires one explicit positional integer seed")
+            if node.func.attr != "random" or node.args or node.keywords:
+                self.error(node, "only immediate Random(seed).random() with zero method arguments is supported")
+            seed_node = constructor.args[0]
+            seed = self.require(self.expr(seed_node, scope), Type.INT, seed_node)
+            self.needs_random = True
+            return Value(Type.FLOAT, f"py_random::first({seed}, {self.location(constructor)})")
         if binding == ("locale", "localeconv"):
             self.error(node, "localeconv requires immediate indexing by a known literal C locale field key")
         if binding == ("gettext", "NullTranslations"):
@@ -3821,6 +3839,7 @@ class Compiler:
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
+                                         (self.needs_random, "py_random", "random.rs"),
                                          (self.needs_locale, "py_locale", "locale.rs"),
                                          (self.needs_gettext, "py_gettext", "gettext.rs"),
                                          (self.needs_platform, "py_platform", "platform.rs"),

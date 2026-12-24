@@ -108,6 +108,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
+| [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
 | [platform](https://docs.python.org/3.12/library/platform.html) | Только system() без аргументов: имя целевой ОС Rust (Linux/Windows/Darwin); Linux проверен, остальные отображения не проверены на соответствующих ОС. |
@@ -1038,6 +1039,37 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## random: первый результат детерминированного генератора
+
+```python
+import random as R
+from random import Random as New
+
+seed: int = 42
+print(R.Random(seed).random())
+print(New(4294967296).random())
+```
+
+Только непосредственный вызов `Random(seed).random()` с ровно одним
+позиционным вычисляемым целым `seed` в диапазоне 0…i128::MAX (не bool) и
+нулём аргументов метода. Каждый вызов создаёт новое начальное состояние
+MT19937: 32-битные слова целого в порядке от младшего к старшему, точная
+инициализация и первые два выходных слова, 53-битный результат f64 в
+[0, 1). Аргумент вычисляется ровно один раз; отрицательное значение
+даёт диагностическую ошибку подмножества с координатами (не поведение
+полного CPython, где отрицательный целый seed разрешён). Литералы вне
+i128 и остальные типы, аргументы и API отклоняются при переводе.
+Нет хранения генератора/метода, глобального random.random(), повторных
+выборок из состояния, seed()/getstate(), SystemRandom, чтения энтропии,
+времени или файлов. Не использовать для криптографии и иных задач
+безопасности. Сверено с CPython 3.12.16 и Rust на Linux x86_64; Windows
+не проверен. Алгоритм сопоставлен с исходником [CPython 3.12.16](https://github.com/python/cpython/blob/v3.12.16/Modules/_randommodule.c);
+уведомление авторов MT19937 и условия BSD-3-Clause находятся в
+[native/random.rs](native/random.rs) и включаются в генерируемый Rust;
+при распространении бинарников необходимо приложить это уведомление.
+
+Проверка: `python3 tests/random_conformance.py` (debug/-O).
+
 ## locale: поля фиксированной C-локали
 
 ```python
@@ -1875,6 +1907,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/random_conformance.py             # первый MT19937 random(), debug и -O
 python3 tests/locale_conformance.py             # фиксированные поля C-локали, debug и -O
 python3 tests/gettext_conformance.py            # NullTranslations, debug и -O
 python3 tests/platform_conformance.py           # имя целевой ОС, debug и -O

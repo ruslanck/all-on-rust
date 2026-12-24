@@ -191,6 +191,7 @@ def main():
                 "ast": ([], ["parse", "dump", "walk"]),
                 "doctest": ([], ["DocTestParser"]),
                 "weakref": ([], ["ref"]),
+                "random": ([], ["Random"]),
                 "locale": ([], ["localeconv"]),
                 "gettext": ([], ["NullTranslations"]),
                 "platform": ([], ["system"]),
@@ -333,6 +334,8 @@ def main():
                         "posixpath.join(1..8 positional str expressions or sole a=); "
                         "basename(one str expression, positional or p=); lexical POSIX only, no filesystem"
                     )
+                if name == "random":
+                    expected["required_use"] = 'Random(one positional nonnegative int expression in signed i128 range, not bool).random() -> float; immediate first 53-bit MT19937 result matching CPython 3.12.16 integer seeding, fresh generator every call; no stored generator/method, other seed types, default/system entropy, global state, cryptographic use or other APIs'
                 if name == "locale":
                     expected["required_use"] = 'localeconv() zero-argument immediate subscript by one of the 18 known literal str field keys; fixed C locale only (CPython 3.12.16 Linux CHAR_MAX=127), str/int/fresh list[int] results; no whole dictionary, stored call, host locale/environment, files, setlocale or other APIs'
                 if name == "gettext":
@@ -800,6 +803,42 @@ def main():
                 assert (b"mod py_zipfile {" in out.stdout) == used
                 assert (b"inflate_zip(" in out.stdout) == used
         check("zipfile: runtime included only on actual use", zipfile_runtime_inclusion)
+        check("random: exact first 53-bit result, aliases and dynamic seeds", positive, """
+            import random
+            import random as R
+            from random import Random as New
+            def tap(seed: int) -> int:
+                print(seed)
+                return seed
+            def sample(seed: int) -> float:
+                return New(seed).random()
+            print(int(R.Random(tap(4294967296)).random()*9007199254740992.0))
+            for seed in range(10):
+                r: float = sample(seed)
+                print(int(r*9007199254740992.0), r == random.Random(seed).random())
+            print(int(New(170141183460469231731687303715884105727).random()*9007199254740992.0))
+            print(False and bool(New(-1).random()))
+        """)
+        random_prefix = "import random as R\nfrom random import Random as New\n"
+        for statement in (
+            "x=New(1)", "New(1)", "New().random()", "New(None).random()",
+            "New(True).random()", "New(1.0).random()", "New('1').random()",
+            "New(seed=1).random()", "New(*[1]).random()", "New(1,2).random()",
+            "New(1).random(1)", "New(1).random(**{})", "New(1).seed(2)",
+            "New(1).random", "R.random()", "from random import SystemRandom",
+            "from random import *", "New=1", "R=1",
+        ):
+            check("random: atomic reject "+statement, rejection, random_prefix+statement+"\n", line=3)
+        check("random: negative seed rejected at runtime", runtime_reject,
+              random_prefix+"print(New(-1).random())\n", 3, token=b"seed outside supported nonnegative signed i128 range")
+        def random_runtime_inclusion():
+            for source, used in (("print(7)", False), ("import random\nprint(7)", False),
+                                 ("from random import Random as New\nprint(New(42).random())", True)):
+                folder,path=case(source)
+                out = run([sys.executable, converter, path],folder)
+                assert out.returncode==0, desc(out)
+                assert (b"mod py_random {" in out.stdout)==used
+        check("random: runtime included only on actual use", random_runtime_inclusion)
         check("locale: C projections, types and fresh grouping lists", positive, """
             import locale
             from heapq import heappush
