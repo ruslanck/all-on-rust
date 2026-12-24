@@ -253,6 +253,7 @@ def main():
                 "collections": ([], ["Counter"]),
                 "copy": ([], ["copy"]),
                 "dataclasses": ([], []),
+                "attrs": ([], ["field"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -292,6 +293,9 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "attrs":
+                    expected["decorators"] = ["define"]
+                    expected["required_use"] = "single top-level @define or @define(); 1..64 required public ASCII int fields, optional zero-argument field() marker, positional i128 construction, read-only record fields/display/str/truth/equality; no defaults, options, mutation, hooks, ordering, reflection or legacy attr module"
                 if name == "dataclasses":
                     expected["decorators"] = ["dataclass"]
                     expected["required_use"] = (
@@ -854,6 +858,49 @@ def main():
                 assert out.returncode==0, desc(out)
                 assert (b"mod py_matplotlib {" in out.stdout)==used
         check("matplotlib: runtime included only on actual use",matplotlib_runtime_inclusion)
+        def attrs_native_smoke():
+            folder,path = case("""
+                import attrs as a
+                from attrs import define as D, field as F
+                @a.define
+                class Point:
+                    y: int = F()
+                    x: int
+                @D()
+                class Other:
+                    y: int
+                    x: int = a.field()
+                p = Point(-9, 3)
+                q = p
+                print(p, str(q), p.x, bool(q), p == Point(-9, 3), p != Other(-9, 3))
+                print(Other(7, 5), p == q, f"p={p}")
+            """)
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable, converter, path, "-o", rust], folder)
+            assert translated.returncode==0, desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary], folder)
+            assert built.returncode==0, desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"] += 1
+            # Verified separately against attrs 26.1.0 by attrs_conformance.py;
+            # the standard smoke suite does not require any installed wheels.
+            assert actual.returncode==0 and not actual.stderr, desc(actual)
+            assert actual.stdout==b"Point(y=-9, x=3) Point(y=-9, x=3) 3 True True True\nOther(y=7, x=5) True p=Point(y=-9, x=3)\n", desc(actual)
+        check("attrs: native record construction, representation and equality", attrs_native_smoke)
+        at_import = "from attrs import define as D, field as F\n"
+        at_decl = at_import + "@D\nclass Pair:\n    x: int = F()\n    y: int\n"
+        for statement in ("print(Pair())", "print(Pair(1,2,3))", "print(Pair(1,True))",
+                          "print(Pair(x=1,y=2))", "print(Pair(1,2).other)", "print(Pair(1,2)<Pair(2,3))",
+                          "print(Pair(1,2) is Pair(1,2))", "print(repr(Pair(1,2)))", "F()", "D()"):
+            check("attrs: atomic reject "+statement,rejection,at_decl+statement+"\n",line=6)
+        for statement in ("x: int = 0", "x: int = F(default=0)", "x: int = F(factory=int)", "x: int = F(0)",
+                          "x: str", "_x: int", "self: int", "int: int", "F: int", "mro: int", "x = F()"):
+            check("attrs: invalid field "+statement,rejection,at_import+"@D\nclass Pair:\n    "+statement+"\n",line=4)
+        for source,line in (("@D(frozen=True)\nclass P: x: int",3), ("@D\n@D\nclass P: x: int",4),
+                            ("@D\nclass P(object): x: int",3), ("@D\nclass P: pass",3),
+                            ("print(0)\n@D\nclass P: x: int",4)):
+            check("attrs: invalid declaration "+source,rejection,at_import+source+"\n",line=line)
         check("random: exact first 53-bit result, aliases and dynamic seeds", positive, """
             import random
             import random as R

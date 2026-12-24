@@ -49,7 +49,7 @@ rustc --edition=2021 report.rs -o report.exe
 | Встроенные функции | abs, len, bool, str, преобразования int/float для чисел и bool (не для разбора строк), числовой конструктор complex и проверка isinstance(значение, numbers.Integral) (границы ниже). |
 | Импорты | Частичные адаптеры math, cmath, operator, string, statistics, fractions, decimal, bisect, heapq, itertools, functools, collections, enum, dataclasses, typing, types, numbers, copy, textwrap, unicodedata, difflib, pprint, stringprep, json, csv, base64, binascii, struct, array, codecs, re, fnmatch, shlex, configparser, tomllib, html, xml, email, urllib и http. Полный список по именам приведён ниже. |
 
-Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum` и `@dataclass`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
+Ставь импорты и объявления функций, перечислений и классов данных перед исполняемыми строками. Аргументы и возвращаемые значения должны совпадать с аннотацией. Произвольные контейнеры и классы (кроме описанных ниже `IntEnum`, `@dataclass` и `@attrs.define`), обработка исключений, асинхронный код, динамические импорты, пользовательские модули и произвольные вызовы методов пока не поддерживаются. Для `statistics.median`, `bisect.bisect_left`, `bisect.bisect_right`, `functools.reduce` и `collections.Counter` можно записать список или кортеж прямо в вызове. У `decimal` можно сохранить результат `as_tuple()` и его кортеж цифр. Для `heapq` и `copy.copy` поддержаны изменяемые списки целых по правилам ниже.
 
 ### Адаптеры стандартной библиотеки
 
@@ -109,6 +109,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
 | [matplotlib](https://matplotlib.org/3.10.8/api/_as_gen/matplotlib.pyplot.plot.html) | Одна линия pyplot.plot(xs, ys) и savefig("out.svg") в новый SVG-файл; нативная геометрия, не полная Matplotlib. |
+| [attrs](https://www.attrs.org/en/26.1.0/api.html) | `define` и `field()` в статической записи с обязательными полями `int`; нативное создание, чтение, вывод и равенство. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1040,6 +1041,47 @@ return, break и continue; при контролируемой ошибке вы
 Нет файловой записи, иных аргументов/способов создания или API tempfile.
 Проверено Linux x86_64 с CPython 3.12.16; Windows не поддерживается.
 
+## attrs: обязательные целые поля статической записи
+
+```python
+import attrs as a
+from attrs import field as required
+
+@a.define
+class Point:
+    x: int = required()
+    y: int
+
+p = Point(4, -2)
+print(p, p.x, p == Point(4, -2))
+```
+
+Допустим единственный явно импортированный `@define` или `@define()` без
+аргументов в объявлении класса на верхнем уровне; псевдонимы модуля и
+имён разрешены. От 1 до 64 обязательных полей `name: int`, в том числе
+`name: int = field()` с пустым явно импортированным маркером. Порядок
+объявления сохраняется. Имена публичные ASCII (буква, затем буквы, цифры
+и `_`), без ключевых слов, конфликтов с импортами, метаклассом, полей
+`self` (генерация методов attrs 26.1.0 ошибочна) или `int`; повторов нет.
+Классы и псевдонимы также не перекрывают встроенные имена. Поля `field()`
+означают именно отсутствие значения по умолчанию, а не неявный `None`.
+
+В Rust используется статическая схема и значения signed i128 без bool;
+конструктор принимает только позиционные целые, вычисленные по одному
+слева направо. Поддержаны чтение полей, присваивание экземпляра переменной
+и алиасы, вывод/`str`/обычная интерполяция без спецификаторов, проверка
+истинности и `==`/`!=` с другими поддержанными записями. Равенство
+требует ту же схему класса, печать сохраняет порядок. Отдельный `repr()`
+не реализован. **Это неизменяемое подмножество, не полные Python-объекты:**
+`attrs.define` в Python по умолчанию создаёт изменяемый класс со slots,
+а запись полей, рефлексия slots/типов, метаданные и идентичность не
+поддержаны. Нет наследования, методов, валидаторов, converters, hooks,
+defaults, factories, именованных аргументов, options, сортировки или
+legacy `attr`. Неподдержанный синтаксис явно отклоняется без выполнения.
+Для эталонной проверки используется установленный attrs 26.1.0 и CPython
+3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
+x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
 ## matplotlib: одна линия в новом SVG-файле
 
 ```python
@@ -1947,6 +1989,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/attrs_conformance.py              # реальный attrs 26.1.0 нужен только для эталона
 python3 tests/matplotlib_conformance.py         # реальная Matplotlib 3.10.8 нужна только для эталона
 python3 tests/random_conformance.py             # первый MT19937 random(), debug и -O
 python3 tests/locale_conformance.py             # фиксированные поля C-локали, debug и -O

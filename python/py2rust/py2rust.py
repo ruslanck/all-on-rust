@@ -148,6 +148,7 @@ class RecordType:
     py: str
     fields: tuple[str, ...]
     symbol: str
+    origin: str = "dataclass"
     rs = "py_rt::IntRecord"
 
 
@@ -337,6 +338,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "copy": ModuleAdapter({}, {"copy": 1}),
     "csv": ModuleAdapter({}, {"reader": 1}),
     "dataclasses": ModuleAdapter({}, {}, decorators=("dataclass",)),
+    "attrs": ModuleAdapter({}, {"field": 0}, decorators=("define",)),
     "datetime": ModuleAdapter({}, {"date": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "difflib": ModuleAdapter({}, {"SequenceMatcher": 3}),
@@ -446,7 +448,10 @@ def capabilities() -> dict:
                    if name == "array" else {}),
                 **({"decorators": list(adapter.decorators),
                     "required_use": "bare @dataclass; required int fields, positional int construction, read-only records"}
-                   if adapter.decorators else {}),
+                   if name == "dataclasses" else {}),
+                **({"decorators": ["define"],
+                    "required_use": "single top-level @define or @define(); 1..64 required public ASCII int fields, optional zero-argument field() marker, positional i128 construction, read-only record fields/display/str/truth/equality; no defaults, options, mutation, hooks, ordering, reflection or legacy attr module"}
+                   if name == "attrs" else {}),
                 **({"class_bases": list(adapter.class_bases),
                     "required_use": "top-level IntEnum with signed integer literal members; Class.MEMBER.name or .value"}
                    if adapter.class_bases else {}),
@@ -878,7 +883,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -922,6 +927,38 @@ class Compiler:
         if not fields:
             self.error(node, "@dataclass requires at least one annotated int field")
         self.records[node.name] = RecordType(node.name, tuple(fields), self.ident("schema", node.name).upper())
+
+    def register_attrs(self, node: ast.ClassDef) -> None:
+        if node.bases or node.keywords or getattr(node, "type_params", []):
+            self.error(node, "this @attrs.define accepts no bases, class options or type parameters")
+        self.check_bindable(node, node.name)
+        if not self.public_record_name(node.name) or node.name in vars(builtins):
+            self.error(node, "@attrs.define needs a public ASCII class name that does not shadow a builtin")
+        fields: dict[str, None] = {}
+        for stmt in self.strip_docstring(node.body):
+            if (not isinstance(stmt, ast.AnnAssign) or not stmt.simple
+                    or not isinstance(stmt.target, ast.Name)
+                    or not isinstance(stmt.annotation, ast.Name) or stmt.annotation.id != "int"):
+                self.error(stmt, "@attrs.define requires annotated int fields, optionally '= field()'")
+            name = stmt.target.id
+            # A class namespace assignment could shadow a later field() marker
+            # or annotation. This deliberately narrow subset excludes such names.
+            if (not self.public_record_name(name) or hasattr(type, name)
+                    or name in self.imports or name in {"int", "self"}):
+                self.error(stmt.target, f"unsupported, inherited or shadowing @attrs.define field name {name!r}")
+            if name in fields:
+                self.error(stmt.target, f"duplicate @attrs.define field {name!r}")
+            if stmt.value is not None:
+                call = stmt.value
+                if (not isinstance(call, ast.Call) or self.module_member(call.func) != ("attrs", "field")
+                        or call.args or call.keywords):
+                    self.error(call, "@attrs.define accepts only an imported attrs.field() marker without arguments; no defaults or options")
+            fields[name] = None
+            if len(fields) > 64:
+                self.error(stmt, "@attrs.define supports at most 64 required fields")
+        if not fields:
+            self.error(node, "@attrs.define requires at least one annotated int field")
+        self.records[node.name] = RecordType(node.name, tuple(fields), self.ident("schema", node.name).upper(), "attrs")
 
     @staticmethod
     def record_schema(record: RecordType) -> str:
@@ -1528,6 +1565,8 @@ class Compiler:
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         if isinstance(left.kind, RecordType) and isinstance(right.kind, RecordType):
             if not isinstance(op, (ast.Eq, ast.NotEq)):
+                if left.kind.origin == "attrs" or right.kind.origin == "attrs":
+                    self.error(node, "these @attrs.define records support equality but not ordering")
                 self.error(node, "these @dataclass records support equality but not ordering")
             # No short-cut based on class alone: both expressions must run.
             return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
@@ -2755,6 +2794,8 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding and binding[0] == "attrs":
+            self.error(node, "attrs.define is only a static class decorator; attrs.field() only an annotated required field marker")
         if binding and binding[0] == "matplotlib":
             self.error(node, "matplotlib supports only standalone top-level pyplot.plot(xs, ys) and pyplot.savefig('out.svg')")
         if binding == ("random", "Random"):
@@ -3852,6 +3893,14 @@ class Compiler:
                 elif any(self.module_member(d.func if isinstance(d, ast.Call) else d) == is_dataclass
                          for d in decorators):
                     self.error(node, "use @dataclass alone, with no parentheses or decorator options")
+                elif any(self.module_member(d.func if isinstance(d, ast.Call) else d) == ("attrs", "define")
+                         for d in decorators):
+                    if len(decorators) != 1:
+                        self.error(node, "use attrs.define alone, with no other decorators")
+                    decorator = decorators[0]
+                    if isinstance(decorator, ast.Call) and (decorator.args or decorator.keywords):
+                        self.error(node, "attrs.define decorator takes no options in this subset")
+                    self.register_attrs(node)
                 else:
                     self.register_enum(node)
             else:
