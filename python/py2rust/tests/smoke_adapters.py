@@ -257,6 +257,7 @@ def main():
                 "cattrs": ([], ["unstructure"]),
                 "pydantic": ([], []),
                 "annotated_types": ([], ["Gt", "MinLen"]),
+                "typing_extensions": ([], ["get_origin", "get_args"]),
                 "datetime": ([], ["date"]),
                 "decimal": ([], ["Decimal"]),
                 "enum": ([], []),
@@ -296,6 +297,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "typing_extensions":
+                    expected["required_use"] = "get_origin/get_args of literal unshadowed list[int] positional or tp=; native list/int type descriptors and immutable singleton tuple; print/str/plain interpolation/truth, eq-ne, descriptor identity, tuple len and int index; no other generic or reflective typing APIs, validation, mutation or general tuple"
                 if name == "annotated_types":
                     expected["required_use"] = "Gt(gt) or MinLen(min_length), one signed i128 int excluding bool as positional or exact keyword; immutable metadata records, field access/display/str/truth/eq-ne; accepts negative MinLen as nonvalidating reference does; no coercion, mutation, ordering, identity, other APIs or Annotated/validation integration"
                 if name == "pydantic":
@@ -987,6 +990,48 @@ def main():
             assert actual.returncode==0 and not actual.stderr, desc(actual)
             assert actual.stdout==b"-4\n-4\nGt(gt=-4) MinLen(min_length=-4) -4 -4 Gt(gt=-4) True False True\nGt(gt=-4) Gt(gt=0) True 0 m=MinLen(min_length=-4) True\n", desc(actual)
         check("annotated_types: two native immutable metadata records", annotated_native_smoke)
+        def typingext_native_smoke():
+            folder,path = case("""
+                import typing_extensions as T
+                from typing_extensions import get_origin as O, get_args as A
+                o = O(tp=list[int])
+                a = T.get_args(list[int])
+                print(o, a, a[0], a[-1], len(a), bool(a), bool(o))
+                print(o is list, o is not int, a[0]==int, a==(int,), a!=A(list[int]), str(o), f"a={a}")
+                x=a[0]
+                x=o
+                print(x,list,int)
+            """)
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0, desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0, desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr, desc(actual)
+            assert actual.stdout==b"<class 'list'> (<class 'int'>,) <class 'int'> <class 'int'> 1 True True\nTrue True True True False <class 'list'> a=(<class 'int'>,)\n<class 'list'> <class 'list'> <class 'int'>\n", desc(actual)
+        check("typing_extensions: native list/int descriptors and tuple projection",typingext_native_smoke)
+        te_prefix = "from typing_extensions import get_origin as O, get_args as A\n"
+        for statement in ("O()", "O(list[str])", "A(int)", "A(list)", "A(list[list[int]])",
+                          "O(list[int],list[int])", "O(x=list[int])", "A(*[list[int]])",
+                          "A(list[int])[True]", "A(list[int])[:]", "len(O(list[int]))",
+                          "A(list[int]) is A(list[int])", "O(list[int]) < int",
+                          "O(list[int]).__name__", "a=A(list[int]);a[0]=int",
+                          "from typing_extensions import Annotated",
+                          "from typing_extensions import get_origin as print",
+                          "__annotations__=A(list[int])","list=7; O(list[int])",
+                          "O(list[int]); list=7", "__builtins__=7; A(list[int])"):
+            check("typing_extensions: atomic reject "+statement,rejection,te_prefix+statement+"\n",line=2)
+        def typingext_runtime_inclusion():
+            for source,used in (("print(7)",False),("import typing_extensions\nprint(7)",False),
+                                (te_prefix+"print(O(list[int]),A(list[int]))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_typingext {" in out.stdout)==used
+        check("typing_extensions: runtime included only on actual use",typingext_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",

@@ -113,6 +113,8 @@ class Type(Enum):
     DIGITS = ("tuple of decimal digits", "py_rt::Digits")
     ANNOTATED_GT = ("annotated_types.Gt", "py_annotated::Constraint")
     ANNOTATED_MINLEN = ("annotated_types.MinLen", "py_annotated::Constraint")
+    TYPE_DESCRIPTOR = ("builtin type descriptor", "py_typingext::Descriptor")
+    TYPE_ARGS = ("singleton tuple of int type descriptor", "py_typingext::Args")
 
     @property
     def py(self) -> str:
@@ -367,6 +369,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cattrs": ModuleAdapter({}, {"unstructure": 1}),
     "pydantic": ModuleAdapter({}, {}, class_bases=("BaseModel",)),
     "annotated_types": ModuleAdapter({}, {"Gt": 1, "MinLen": 1}),
+    "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
     "datetime": ModuleAdapter({}, {"date": 1}),
     "decimal": ModuleAdapter({}, {"Decimal": 1}),
     "difflib": ModuleAdapter({}, {"SequenceMatcher": 3}),
@@ -480,6 +483,8 @@ def capabilities() -> dict:
                 **({"decorators": ["define"],
                     "required_use": "single top-level @define or @define(); 1..64 required public ASCII int fields, optional zero-argument field() marker, positional i128 construction, read-only record fields/display/str/truth/equality; no defaults, options, mutation, hooks, ordering, reflection or legacy attr module"}
                    if name == "attrs" else {}),
+                **({"required_use": "get_origin/get_args of literal unshadowed list[int] positional or tp=; native list/int type descriptors and immutable singleton tuple; print/str/plain interpolation/truth, eq-ne, descriptor identity, tuple len and int index; no other generic or reflective typing APIs, validation, mutation or general tuple"}
+                   if name == "typing_extensions" else {}),
                 **({"required_use": "Gt(gt) or MinLen(min_length), one signed i128 int excluding bool as positional or exact keyword; immutable metadata records, field access/display/str/truth/eq-ne; accepts negative MinLen as nonvalidating reference does; no coercion, mutation, ordering, identity, other APIs or Annotated/validation integration"}
                    if name == "annotated_types" else {}),
                 **({"required_use": "unstructure(one positional supported attrs.define record with 1..64 required int/i128 fields); fresh ordered read-only dict subset, print/str/plain interpolation, len/truth, literal known str-key projections, equality/inequality independent of order/class; no dataclass, kwargs, dynamic keys, mutation, converters, hooks, iteration, other APIs or general dicts"}
@@ -623,6 +628,8 @@ class Scope:
         if (self.signature is None and name.id in {"__annotations__", "__builtins__"}
                 and isinstance(kind, TomlTableType)):
             self.compiler.error(name, "cannot use a TOML table as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS):
+            self.compiler.error(name, "cannot use typing_extensions descriptors as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN):
             self.compiler.error(name, "cannot use annotated_types metadata as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and isinstance(kind, (PydanticModelType, PydanticMapType)):
@@ -708,6 +715,7 @@ class Compiler:
         self.needs_cattrs = False
         self.needs_pydantic = False
         self.needs_annotated = False
+        self.needs_typingext = False
         self.matplotlib_plot = None
         self.matplotlib_save = None
         self.needs_random = False
@@ -782,11 +790,20 @@ class Compiler:
         # complex and isinstance could be ordinary variables in older versions;
         # a replacement module __builtins__ also makes builtin lookup ambiguous.
         return {n.id for stmt in body for n in ast.walk(stmt) if isinstance(n, ast.Name)
-                and n.id in {"complex", "bytes", "isinstance", "tuple", "ValueError", "UserWarning", "__builtins__", "__annotations__"} and isinstance(n.ctx, ast.Store)}
+                and n.id in {"complex", "bytes", "isinstance", "tuple", "ValueError", "UserWarning", "__builtins__", "__annotations__", "list", "int"} and isinstance(n.ctx, ast.Store)}
 
     def shadowed_builtin(self, name: str, scope: Scope) -> bool:
         return (name in self.imports or name in scope.variables or name in scope.builtin_stores
                 or bool(scope.signature and name in self.main_builtin_stores))
+
+    def typingext_guard(self, node: ast.AST, scope: Scope, names: tuple[str, ...]) -> None:
+        # Only the new adapter uses this conservative lexical guard. Later
+        # local/global assignments and replacement builtins are rejected; the
+        # compiler must not erase a potentially dynamic generic expression.
+        for name in (*names, "__builtins__"):
+            if (self.declared(name) or name in scope.variables or name in scope.builtin_stores
+                    or name in self.main_builtin_stores):
+                self.error(node, f"typing_extensions requires unshadowed builtin {name!r}")
 
     def position(self, node: ast.AST) -> tuple[int, int]:
         line = getattr(node, "lineno", 1)
@@ -926,7 +943,7 @@ class Compiler:
             if binding[0] in {"matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types"}:
+            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1197,6 +1214,12 @@ class Compiler:
             return Value(Type.NONE, "py_asyncio::sleep_zero().await")
         if isinstance(node, ast.Constant):
             return self.constant(node)
+        if (isinstance(node, ast.Tuple) and len(node.elts) == 1
+                and isinstance(node.elts[0], ast.Name) and node.elts[0].id == "int"
+                and any(mod == "typing_extensions" for mod, _ in self.imports.values())):
+            self.typingext_guard(node, scope, ("int",))
+            self.needs_typingext = True
+            return Value(Type.TYPE_ARGS, "py_typingext::Args")
         if isinstance(node, ast.List):
             items = [self.require(self.expr(e, scope), Type.INT, e) for e in node.elts]
             return Value(Type.INT_LIST, f"py_rt::IntList::new(vec![{', '.join(items)}])")
@@ -1256,6 +1279,12 @@ class Compiler:
                 self.error(node, f"{module}.{member} is only supported as the second argument of isinstance")
             self.error(node, f"unsupported {module} member {member!r}")
         if isinstance(node, ast.Name):
+            if (node.id in {"list", "int"} and node.id not in scope.variables
+                    and any(mod == "typing_extensions" for mod, _ in self.imports.values())):
+                self.typingext_guard(node, scope, (node.id,))
+                self.needs_typingext = True
+                variant = "List" if node.id == "list" else "Int"
+                return Value(Type.TYPE_DESCRIPTOR, f"py_typingext::Descriptor::{variant}")
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
@@ -1340,6 +1369,11 @@ class Compiler:
                 method = "kind" if key.attr == "type" else "exact_type"
                 return Value(Type.STR, f"py_tokenize::tok_name(({token}).{method}())")
             obj = self.expr(node.value, scope)
+            if obj.kind == Type.TYPE_ARGS:
+                if isinstance(key, ast.Slice):
+                    self.error(node, "get_args singleton tuple slicing is unsupported")
+                idx = self.require(self.expr(key, scope), Type.INT, key)
+                return Value(Type.TYPE_DESCRIPTOR, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.TOKEN_COORD:
                 literal = key
                 sign = 1
@@ -1462,7 +1496,7 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
-        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN):
+        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS):
             return f"{{ let _ = {s}; true }}"
         if value.kind in (Type.CONCURRENT_FUTURE, Type.EVENT, Type.SIMPLE_QUEUE, Type.WEAK_ARRAY_REF):
             return f"{{ let _ = {s}; true }}"
@@ -1496,7 +1530,7 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
-        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN):
+        if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS):
             return f"({value.text}).to_string()"
         if value.kind == Type.CONCURRENT_FUTURE:
             self.error(node, "Future objects cannot be formatted in this subset")
@@ -1657,6 +1691,14 @@ class Compiler:
                 return v.text
             test = f"py_array::weakref::same(&{option(left)}, &{option(right)})"
             return Value(Type.BOOL, f"!({test})" if isinstance(op, ast.IsNot) else test)
+        if left.kind in (Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS) or right.kind in (Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS):
+            if left.kind == right.kind == Type.TYPE_DESCRIPTOR and isinstance(op, (ast.Eq, ast.NotEq, ast.Is, ast.IsNot)):
+                token = "==" if isinstance(op, (ast.Eq, ast.Is)) else "!="
+            elif left.kind == right.kind == Type.TYPE_ARGS and isinstance(op, (ast.Eq, ast.NotEq)):
+                token = "==" if isinstance(op, ast.Eq) else "!="
+            else:
+                self.error(node, "typing_extensions supports descriptor equality/identity and tuple equality only")
+            return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
         token = COMPARE_RUST.get(type(op))
         if token is None:
             self.error(node, f"unsupported comparison {type(op).__name__}")
@@ -2094,6 +2136,8 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if arg.kind == Type.TYPE_ARGS:
+                return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
             if arg.kind in (Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
@@ -2910,6 +2954,23 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding and binding[0] == "typing_extensions":
+            if binding[1] not in ("get_origin", "get_args"):
+                self.error(node, "only typing_extensions.get_origin and get_args are supported")
+            if len(node.args) == 1 and not node.keywords:
+                arg = node.args[0]
+            elif not node.args and len(node.keywords) == 1 and node.keywords[0].arg == "tp":
+                arg = node.keywords[0].value
+            else:
+                self.error(node, "typing_extensions needs one list[int] positional or tp= argument")
+            if not (isinstance(arg, ast.Subscript) and isinstance(arg.value, ast.Name)
+                    and arg.value.id == "list" and isinstance(arg.slice, ast.Name) and arg.slice.id == "int"):
+                self.error(arg, "typing_extensions supports only the literal builtin list[int] generic")
+            self.typingext_guard(arg, scope, ("list", "int"))
+            self.needs_typingext = True
+            if binding[1] == "get_origin":
+                return Value(Type.TYPE_DESCRIPTOR, "py_typingext::Descriptor::List")
+            return Value(Type.TYPE_ARGS, "py_typingext::Args")
         if binding and binding[0] == "annotated_types":
             member = binding[1]
             if member not in ("Gt", "MinLen"):
@@ -4115,6 +4176,7 @@ class Compiler:
                                          (self.needs_matplotlib, "py_matplotlib", "matplotlib.rs"),
                                          (self.needs_cattrs, "py_cattrs", "cattrs.rs"),
                                          (self.needs_annotated, "py_annotated", "annotated_types.rs"),
+                                         (self.needs_typingext, "py_typingext", "typing_extensions.rs"),
                                          (self.needs_random, "py_random", "random.rs"),
                                          (self.needs_locale, "py_locale", "locale.rs"),
                                          (self.needs_gettext, "py_gettext", "gettext.rs"),

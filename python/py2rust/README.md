@@ -113,6 +113,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [cattrs](https://pypi.org/project/cattrs/26.2.1/) | `unstructure` поддержанной записи `attrs.define`: упорядоченная отображаемая форма обязательных `int` полей, только чтение. |
 | [pydantic](https://pypi.org/project/pydantic/2.13.4/) | `BaseModel.model_dump()` для обязательных int/str полей, точные именованные аргументы и неизменяемое отображение |
 | [annotated-types](https://pypi.org/project/annotated-types/0.8.0/) | `Gt(gt)`, `MinLen(min_length)` для int: неизменяемые метаданные, чтение поля, отображение, равенство; без проверки ограничений. |
+| [typing-extensions](https://pypi.org/project/typing-extensions/4.16.0/) | `get_origin(list[int])`, `get_args(list[int])`: статические дескрипторы встроенных типов и одноэлементный tuple-поднабор. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1084,6 +1085,48 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## typing-extensions: статические get_origin и get_args
+
+```python
+from typing_extensions import get_origin, get_args
+
+origin = get_origin(list[int])
+args = get_args(tp=list[int])
+print(origin, args, args[0], origin is list, args == (int,))
+# <class 'list'> (<class 'int'>,) <class 'int'> True True
+```
+
+Только один аргумент: точное синтаксическое выражение `list[int]` из
+непереопределённых встроенных имён, позиционно или `tp=list[int]`.
+Явные импорты модуля и этих функций, включая псевдонимы.
+Не допускается подмена list/int параметрами, локальными/глобальными
+переменными, объявленными функциями, классами или импортами; консервативная
+проверка отклоняет подмену даже в более позднем присваивании. Подмена
+`__builtins__` также исключена. Никакого выполнения выражения Python
+при переводе: создаются только два конечных дескриптора List/Int Rust.
+
+`get_origin` даёт дескриптор класса list; `get_args` — неизменяемое
+представление одноэлементного кортежа с дескриптором int. Разрешены
+присваивания/алиасы и повторное присваивание того же вида значения,
+`print`, `str`, простая интерполяция, логическая истинность (true).
+У кортежа — `len` (1) и индекс signed i128 int без bool: 0 и -1 дают
+дескриптор int, прочие индексы явно завершаются ошибкой с координатой
+исходника; учитывается диапазон index-sized integer целевой платформы.
+Дескрипторы сравниваются друг с другом посредством ==/!= и is/is not,
+кортежи — только ==/!=. При явном импорте typing_extensions
+непереопределённые bare `list` и `int` также доступны как эти же
+дескрипторы, а точный литерал `(int,)` — как одноэлементный кортеж
+для таких сравнений. Это не готовые объекты Python type и не общие tuple.
+
+Иные generics и типы, псевдонимы выражений list[int], вложенные параметры,
+typing.Annotated, динамическое создание типов, вызовы дескрипторов,
+рефлексивные атрибуты, хеширование, repr(), изменение/итерация/срезы
+кортежей, проверка типов во время выполнения, прочий API исключены.
+Нативный Rust без Python runtime; проверено с установленными
+typing-extensions 4.16.0, CPython 3.12.16 и Rust 1.96 на Linux x86_64.
+Windows не проверялся. `python3 tests/typing_extensions_conformance.py`
+требует уже доступный точно такой эталон, ничего не устанавливает.
 
 ## annotated-types: простые записи Gt и MinLen
 
@@ -2113,6 +2156,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/typing_extensions_conformance.py # эталон typing-extensions 4.16.0
 python3 tests/annotated_types_conformance.py    # эталон annotated-types 0.8.0
 python3 tests/pydantic_conformance.py           # эталон pydantic 2.13.4, pydantic-core 2.46.4
 python3 tests/cattrs_conformance.py             # эталон cattrs 26.2.1 через установленный пакет или проверенный wheel
