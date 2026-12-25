@@ -133,6 +133,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [wcwidth](https://pypi.org/project/wcwidth/0.9.6/) | wcwidth(str), wcswidth(str), Unicode 18.0.0, стандартная узкая ширина неоднозначных символов. |
 | [Unidecode](https://pypi.org/project/Unidecode/1.4.0/) | unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
 | [text-unidecode](https://pypi.org/project/text-unidecode/1.3/) | text_unidecode.unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
+| [rich](https://pypi.org/project/rich/15.0.0/) | Непосредственное Text(str).plain: строка с удалением пяти управляющих символов. |
 | [termcolor](https://pypi.org/project/termcolor/3.4.0/) | colored(str, 'red', force_color=True): точные ANSI SGR строки, только красный цвет. |
 | [colorama](https://pypi.org/project/colorama/0.4.6/) | 38 явных строковых ANSI SGR-констант Fore/Back/Style; без настройки терминала. |
 | [tabulate](https://pypi.org/project/tabulate/0.10.0/) | `tabulate(литеральная таблица, tablefmt='plain')` для ограниченных печатных ASCII-текстовых ячеек. |
@@ -1111,6 +1112,39 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## rich: непосредственная строка Text.plain
+
+~~~python
+import rich.text
+import rich.text as R
+from rich.text import Text
+from rich import text as T
+print(Text("Привет").plain)
+print(rich.text.Text("hello\r\nworld").plain)
+print(R.Text("a\x07b").plain)
+print(T.Text("[bold]literal[/bold]").plain)
+~~~
+
+Поддерживается только непосредственное свойство `Text(выражение str).plain`:
+один позиционный аргумент, без именованных аргументов. Длина исходной
+строки 0–4096 байт UTF-8; при превышении — диагностика ValueError
+подмножества с координатой вызова. Аргумент вычисляется один раз.
+На Rust удаляются ровно U+0007 (BEL), U+0008 (BS), U+000B (VT),
+U+000C (FF) и U+000D (CR); остальные скалярные значения Unicode
+сохраняются, включая NUL, ESC, LF, TAB, DEL и C1. Маркеры markup
+и ANSI остаются обычным текстом, не интерпретируются. Импорты
+`from rich.text import Text`, `import rich.text`, `import rich.text as R`,
+`from rich import text` допускают псевдонимы. Bare `import rich`,
+хранение Text или конструктора, изменение .plain, стили, spans, markup,
+рендеринг, другие опции, свойства и API не поддержаны и отвергаются.
+Нативный Rust возвращает новый обычный str, не объект Text.
+
+Независимая реализация без Python runtime и кода/данных Rich в Rust.
+Эталонные синтетические проверки используют официальные чистые колёса
+Rich 15.0.0, markdown-it-py 4.0.0, Pygments 2.19.2, mdurl 0.1.2
+(хеши SHA-256 в conformance-тесте) только в CPython 3.12.16.
+Проверено Linux x86_64; Windows не проверялся.
 
 ## termcolor: принудительная красная ANSI SGR-обёртка
 
@@ -3031,6 +3065,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/rich_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/termcolor_conformance.py --reference /path/to/termcolor-3.4.0-py3-none-any.whl
 python3 tests/colorama_conformance.py --reference /path/to/colorama-0.4.6-py2.py3-none-any.whl
 python3 tests/tabulate_conformance.py --reference /path/to/tabulate-0.10.0-py3-none-any.whl

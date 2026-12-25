@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "rich": ([], ["Text"]),
                 "termcolor": ([], ["colored"]),
                 "colorama": (['Back.BLACK', 'Back.BLUE', 'Back.CYAN', 'Back.GREEN', 'Back.LIGHTBLACK_EX', 'Back.LIGHTBLUE_EX', 'Back.LIGHTCYAN_EX', 'Back.LIGHTGREEN_EX', 'Back.LIGHTMAGENTA_EX', 'Back.LIGHTRED_EX', 'Back.LIGHTWHITE_EX', 'Back.LIGHTYELLOW_EX', 'Back.MAGENTA', 'Back.RED', 'Back.RESET', 'Back.WHITE', 'Back.YELLOW', 'Fore.BLACK', 'Fore.BLUE', 'Fore.CYAN', 'Fore.GREEN', 'Fore.LIGHTBLACK_EX', 'Fore.LIGHTBLUE_EX', 'Fore.LIGHTCYAN_EX', 'Fore.LIGHTGREEN_EX', 'Fore.LIGHTMAGENTA_EX', 'Fore.LIGHTRED_EX', 'Fore.LIGHTWHITE_EX', 'Fore.LIGHTYELLOW_EX', 'Fore.MAGENTA', 'Fore.RED', 'Fore.RESET', 'Fore.WHITE', 'Fore.YELLOW', 'Style.BRIGHT', 'Style.DIM', 'Style.NORMAL', 'Style.RESET_ALL'], []),
                 "tabulate": ([], ["tabulate"]),
@@ -323,6 +324,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "rich":
+                    expected["required_use"] = 'immediate rich.text.Text(one positional str expression).plain -> str; 0..4096 UTF-8 bytes before filtering; remove exactly U+0007 U+0008 U+000B U+000C U+000D, preserve all other Unicode scalar values; evaluate once; no stored Text, styles, markup, spans, rendering, options or other APIs'
                 if name == "termcolor":
                     expected["required_use"] = "colored(one positional str expression, literal 'red' positional or color='red', force_color=True) -> str; 0..4096 UTF-8 bytes, ANSI SGR red prefix ESC[31m and reset ESC[0m, preserve text exactly, evaluate once, ignore terminal and environment; no other types, colors, options, terminal configuration or other APIs"
                 if name == "colorama":
@@ -2094,6 +2097,54 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        rich_prefix="import rich.text\nimport rich.text as R\nfrom rich.text import Text as T\nfrom rich import text as Q\n"
+        def rich_native_smoke():
+            folder,path=case(rich_prefix+"""def seen(text: str)->str:
+    print('once')
+    return text
+text=TEXT
+print(T(seen(text)).plain)
+print(rich.text.Text('[bold]x[/bold]').plain)
+print(R.Text('😀').plain)
+print(Q.Text('').plain)
+print(len(T(BOUND).plain))
+print(T(Q.Text('a\\x07b').plain).plain == 'ab')
+print(False and bool(T(OVER).plain))
+""".replace("TEXT",repr("Привет\x00\x1b[0m\x07\x08\x0b\x0c\r\n\t\x7f")).replace("BOUND",repr("x"*4096)).replace("OVER",repr("\r"*4097)))
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            expected="once\nПривет\x00\x1b[0m\n\t\x7f\n[bold]x[/bold]\n😀\n\n4096\nTrue\nFalse\n".encode()
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==expected,desc(actual)
+        check("rich: immediate plain exact control filtering, aliases and composition",rich_native_smoke)
+        for statement in (
+            "T().plain", "T(text='x').plain", "T('x','red').plain", "T('x',style='red').plain",
+            "T('x',spans=[]).plain", "T('x',**{}).plain", "T(*['x']).plain",
+            "T(1).plain", "T(True).plain", "T(None).plain", "T(b'x').plain",
+            "stored=T('x')", "stored=T", "stored=R", "T('x').markup", "T('x').spans",
+            "T('x').plain='q'", "T('x').plain()", "T.from_markup('x').plain",
+            "T.from_ansi('x').plain", "Q.Console()", "from rich.text import *", "from rich.text import Span",
+            "from rich import Console", "from rich.text import Text as print", "import rich.text as __annotations__",
+            "T(open('MUST_NOT_EXIST','w')).plain",
+        ):
+            check("rich: atomic reject "+statement,rejection,rich_prefix+statement+"\n",line=5,marker="MUST_NOT_EXIST")
+        check("rich: bare package import",rejection,"import rich\nprint(1)\n",line=1)
+        check("rich: annotation shadowing",rejection,rich_prefix+"__annotations__=1\nx: str=T('x').plain\n",line=6)
+        check("rich: prefilter byte bound",runtime_reject,rich_prefix+"print(T("+repr("\r"*4097)+").plain)\n",5,b"ValueError: outside supported rich 4096-byte text subset")
+        def rich_lazy_module():
+            folder,path=case("print(1)\n")
+            a=run([sys.executable,converter,path],folder)
+            assert a.returncode==0,desc(a)
+            path.write_text("import rich.text\nprint(1)\n",encoding="utf-8")
+            b=run([sys.executable,converter,path],folder)
+            assert b.returncode==0,desc(b)
+            assert a.stdout==b.stdout and b"mod py_rich {" not in b.stdout
+        check("rich: unused import changes no generated code",rich_lazy_module)
         termcolor_prefix="import termcolor as T\nfrom termcolor import colored as C\n"
         def termcolor_native_smoke():
             folder,path=case(termcolor_prefix+"""def seen(text: str)->str:

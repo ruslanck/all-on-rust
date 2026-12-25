@@ -300,6 +300,9 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+RICH_IMPORT = "rich.text"
+RICH_PACKAGE = ("rich", "<package>")
+RICH_REQUIRED_USE = 'immediate rich.text.Text(one positional str expression).plain -> str; 0..4096 UTF-8 bytes before filtering; remove exactly U+0007 U+0008 U+000B U+000C U+000D, preserve all other Unicode scalar values; evaluate once; no stored Text, styles, markup, spans, rendering, options or other APIs'
 TERMCOLOR_REQUIRED_USE = "colored(one positional str expression, literal 'red' positional or color='red', force_color=True) -> str; 0..4096 UTF-8 bytes, ANSI SGR red prefix ESC[31m and reset ESC[0m, preserve text exactly, evaluate once, ignore terminal and environment; no other types, colors, options, terminal configuration or other APIs"
 COLORAMA_REQUIRED_USE = 'direct Fore/Back/Style.NAME string constants, from colorama import namespace or module aliases; 38 explicit ASCII ANSI SGR sequences (8 standard and 8 bright Fore/Back colors plus RESET, Style.BRIGHT/DIM/NORMAL/RESET_ALL); ordinary str values; no namespace values, mutation, reflection, init/deinit, terminal translation, options or other APIs'
 TABULATE_REQUIRED_USE = "tabulate(one positional literal list/tuple table, tablefmt='plain') -> str; rows literal list/tuple, rectangular 1..64 rows x 1..16 columns, cells literal str 1..128 bytes printable ASCII 0x20..0x7e first ASCII letter and no trailing space, exclude case-insensitive nan/inf/infinity; text columns left-aligned, max width plus 2 spaces, no last-column padding or final newline; no dynamic cells, numeric parsing, empty/multiline/ANSI/Unicode cells, headers, other options or APIs"
@@ -427,6 +430,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "rich": ModuleAdapter({}, {"Text": 1}),
     "termcolor": ModuleAdapter({}, {"colored": 2}),
     "colorama": ModuleAdapter(COLORAMA_CONSTANTS, {}),
     "tabulate": ModuleAdapter({}, {"tabulate": 1}),
@@ -600,6 +604,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": RICH_REQUIRED_USE} if name == "rich" else {}),
                 **({"required_use": TERMCOLOR_REQUIRED_USE} if name == "termcolor" else {}),
                 **({"required_use": COLORAMA_REQUIRED_USE} if name == "colorama" else {}),
                 **({"required_use": TABULATE_REQUIRED_USE} if name == "tabulate" else {}),
@@ -886,6 +891,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_rich = False
         self.needs_termcolor = False
         self.needs_tabulate = False
         self.needs_humanize = False
@@ -1012,6 +1018,11 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name == RICH_IMPORT:
+                    bindings.append((alias, ("rich", None) if alias.asname else RICH_PACKAGE))
+                    continue
+                if alias.name == "rich":
+                    self.error(alias, "import the supported rich.text module explicitly")
                 if alias.name == MATPLOTLIB_IMPORT:
                     bindings.append((alias, ("matplotlib", None) if alias.asname else MATPLOTLIB_PACKAGE))
                     continue
@@ -1051,7 +1062,12 @@ class Compiler:
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            if module == "matplotlib":
+            if module == "rich":
+                for alias in node.names:
+                    if alias.name != "text":
+                        self.error(alias, "rich exposes only the text module in this subset")
+                    bindings.append((alias, ("rich", None)))
+            elif module == "matplotlib":
                 for alias in node.names:
                     if alias.name != "pyplot":
                         self.error(alias, "matplotlib exposes only the pyplot module in this subset")
@@ -1099,7 +1115,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1110,13 +1126,13 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding[0] == "typing" and (
                     name in vars(builtins) or (name.startswith("__") and name.endswith("__"))):
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -1345,7 +1361,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1358,6 +1374,10 @@ class Compiler:
                     and isinstance(receiver.value.value, ast.Name)
                     and self.imports.get(receiver.value.value.id) == XML_PACKAGE):
                 return "xml", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "text"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == RICH_PACKAGE):
+                return "rich", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "pyplot"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == MATPLOTLIB_PACKAGE):
@@ -1414,6 +1434,15 @@ class Compiler:
                 if name not in COLORAMA_CONSTANTS:
                     self.error(node, f"unsupported colorama constant {name!r}")
                 return COLORAMA_CONSTANTS[name]
+            if (node.attr == "plain" and isinstance(node.value, ast.Call)
+                    and self.module_member(node.value.func) == ("rich", "Text")):
+                constructor = node.value
+                if (len(constructor.args) != 1 or constructor.keywords
+                        or isinstance(constructor.args[0], ast.Starred)):
+                    self.error(node, "rich requires immediate Text(one positional str).plain without options")
+                src = self.require(self.expr(constructor.args[0], scope), Type.STR, constructor.args[0])
+                self.needs_rich = True
+                return Value(Type.STR, f"py_rich::plain({src}, {self.location(node)})")
             if (node.attr == "encoding" and isinstance(node.value, ast.Call)
                     and isinstance(node.value.func, ast.Attribute)
                     and node.value.func.attr == "best"
@@ -3312,6 +3341,8 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("rich", "Text"):
+            self.error(node, "rich.Text is supported only in immediate Text(str).plain")
         if binding == ("termcolor", "colored"):
             if (len(node.args) not in (1, 2)
                     or any(isinstance(arg, ast.Starred) for arg in node.args)):
@@ -4337,6 +4368,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "rich" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with rich require an unshadowed __annotations__")
             if any(mod == "termcolor" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with termcolor require an unshadowed __annotations__")
             if any(mod == "colorama" for mod, _ in self.imports.values()):
@@ -4995,6 +5028,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_rich, "py_rich", "rich.rs"),
                                          (self.needs_termcolor, "py_termcolor", "termcolor.rs"),
                                          (self.needs_tabulate, "py_tabulate", "tabulate.rs"),
                                          (self.needs_humanize, "py_humanize", "humanize.rs"),
