@@ -1114,6 +1114,41 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
 
+## tqdm: отключённая непосредственная итерация
+
+~~~python
+from tqdm import tqdm
+
+for i in tqdm(range(5), disable=True):
+    print(i)
+
+for value in tqdm((10, 20, -3), disable=True):
+    print(value)
+~~~
+
+Только непосредственный `for` с простым именем цели и `tqdm` из
+верхнеуровневого `import tqdm` / `from tqdm import tqdm` (псевдонимы
+допустимы). Ровно один позиционный источник: inline список/кортеж
+из 0–4096 выражений int/i128 без bool либо встроенный непереопределённый
+`range` с 1–3 позиционными int/i128 выражениями и ненулевым шагом,
+длина не более 4096. Включая убывающий и пустой диапазон, крайние
+значения i128. Только литерал `disable=True` как единственный
+именованный аргумент. Вычисление всех аргументов один раз слева
+направо, затем ленивый обход int; break/continue выполняются обычным
+нативным циклом. Вывода прогресса на stdout/stderr нет.
+
+Для `range` длина проверяется до тела цикла; превышение 4096 и нулевой
+шаг отклоняются явной диагностикой. Не поддерживается любая
+переменная окружения с префиксом `TQDM_` (явное отклонение при вызове,
+без чтения значений для настройки). Нет именованных iterable,
+сохранённого объекта tqdm, произвольных итераторов, `for/else`,
+других аргументов/типов, enabled, форматирования прогресса, I/O,
+часов, обновления, методов, `trange` или иных API. Нативный код
+не использует Python runtime и не копирует код библиотеки. Эталон —
+официальное чистое колесо tqdm 4.70.2 (SHA-256 в тесте), только
+синтетические CPython 3.12.16 проверки, без установки; Linux x86_64,
+Windows не проверялся.
+
 ## structlog: ReturnLogger().info одной строки
 
 ~~~python
@@ -3279,6 +3314,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/tqdm_conformance.py --reference /path/to/tqdm-4.70.2-py3-none-any.whl
 python3 tests/structlog_conformance.py --reference /path/to/structlog-26.1.0-py3-none-any.whl
 python3 tests/loguru_conformance.py --reference /path/to/loguru-0.8.0-py3-none-any.whl
 python3 tests/colorlog_conformance.py --reference /path/to/colorlog-6.12.0-py3-none-any.whl

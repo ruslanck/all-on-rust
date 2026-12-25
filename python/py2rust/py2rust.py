@@ -304,6 +304,7 @@ MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
 COLORLOG_REQUIRED_USE = 'immediate ColoredFormatter([literal fixed %-format], [force_color=literal bool]).format(logging.LogRecord(literal ASCII name, INFO or 20, literal ASCII pathname, literal nonnegative lineno, str, (), None)); message <=65536 UTF-8 bytes; four literal formats with optional %(reset)s suffix, default green INFO/reset and FORCE_COLOR/NO_COLOR presence; no stored formatter/record, other levels/options/fields or logging I/O'
 TYPER_REQUIRED_USE = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
 STRUCTLOG_REQUIRED_USE = 'immediate ReturnLogger().info(one positional str expression) -> unchanged str; zero-argument constructor, 0..65536 UTF-8 bytes, evaluate once; top-level structlog imports/aliases only, no stored logger, other levels/types/arguments/options, testing submodule, processors or logging I/O'
+TQDM_REQUIRED_USE = 'immediate for over tqdm(one positional inline list/tuple display of 0..4096 int/i128 expressions, disable=True literal) or tqdm(range(1..3 positional int/i128 expressions), disable=True literal); range length <=4096, nonzero step, unshadowed builtin; evaluate inputs once in order, yield ints lazily with no progress output; no TQDM_ environment overrides, named sources, stored wrappers, options, enabled rendering or other APIs'
 LOGURU_REQUIRED_USE = 'standalone logger.remove(), add(one positional zero-argument io.StringIO buffer, format=one of five fixed literal formats), info(one positional str or literal format with one {} plus one positional str); remove default first, one active in-memory sink; Linux without LOGURU_ overrides; shared aliases/getvalue, preserve raw message and append LF; 0..65536 UTF-8 bytes message/record/stream; no real log I/O, background, other options or APIs'
 CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
 RICH_IMPORT = "rich.text"
@@ -438,6 +439,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "colorlog": ModuleAdapter({}, {"ColoredFormatter": 0}),
     "typer": ModuleAdapter({}, {"Typer": 0}),
     "structlog": ModuleAdapter({}, {"ReturnLogger": 0}),
+    "tqdm": ModuleAdapter({}, {"tqdm": 1}),
     "loguru": ModuleAdapter({}, {}),
     "click": ModuleAdapter({}, {"echo": 1}),
     "rich": ModuleAdapter({}, {"Text": 1}),
@@ -617,6 +619,7 @@ def capabilities() -> dict:
                 **({"required_use": COLORLOG_REQUIRED_USE} if name == "colorlog" else {}),
                 **({"required_use": TYPER_REQUIRED_USE} if name == "typer" else {}),
                 **({"required_use": STRUCTLOG_REQUIRED_USE} if name == "structlog" else {}),
+                **({"required_use": TQDM_REQUIRED_USE} if name == "tqdm" else {}),
                 **({"required_use": LOGURU_REQUIRED_USE, "singleton_members": {"logger": ["remove", "add", "info"]}} if name == "loguru" else {}),
                 **({"required_use": CLICK_REQUIRED_USE} if name == "click" else {}),
                 **({"required_use": RICH_REQUIRED_USE} if name == "rich" else {}),
@@ -914,6 +917,7 @@ class Compiler:
         self.typer_callback: str | None = None
         self.typer_invocation: ast.Call | None = None
         self.needs_structlog = False
+        self.needs_tqdm = False
         self.needs_loguru = False
         self.needs_click = False
         self.needs_rich = False
@@ -1162,7 +1166,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -4055,6 +4059,8 @@ class Compiler:
                 return self.date_isoformat(node, receiver)
             if self.module_member(receiver) == ("datetime", "date"):
                 self.error(node, "use datetime.date.fromisoformat(literal).isoformat() immediately")
+        if binding == ("tqdm", "tqdm"):
+            self.error(node, "use tqdm directly in a for loop with literal disable=True")
         if binding == ("toolz", "partition_all"):
             self.error(node, "use toolz.partition_all directly in a for loop")
         if binding == ("more_itertools", "chunked"):
@@ -4497,6 +4503,8 @@ class Compiler:
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
             if any(mod == "structlog" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with structlog require an unshadowed __annotations__")
+            if any(mod == "tqdm" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with tqdm require an unshadowed __annotations__")
             if any(mod == "loguru" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with loguru require an unshadowed __annotations__")
             if any(mod == "colorlog" for mod, _ in self.imports.values()):
@@ -4768,6 +4776,36 @@ class Compiler:
               (isinstance(call, ast.Name) and call.id in scope.variables
                and scope.variables[call.id].kind == Type.STRUCT_ONE)):
             iterator = f"std::iter::once(({self.expr(call, scope).text}).0)"
+        elif binding == ("tqdm", "tqdm"):
+            if (len(call.args) != 1 or isinstance(call.args[0], ast.Starred)
+                    or len(call.keywords) != 1 or call.keywords[0].arg != "disable"
+                    or not isinstance(call.keywords[0].value, ast.Constant)
+                    or call.keywords[0].value.value is not True):
+                self.error(call, "tqdm requires one positional iterable and literal disable=True only")
+            source = call.args[0]
+            if isinstance(source, (ast.List, ast.Tuple)):
+                if len(source.elts) > 4096 or any(isinstance(e, ast.Starred) for e in source.elts):
+                    self.error(source, "tqdm requires an inline int list/tuple with 0..4096 elements")
+                items = [self.require(self.expr(e, scope), Type.INT, e) for e in source.elts]
+                iterator = f"py_tqdm::display(vec![{', '.join(items)}], {self.location(call)})"
+            elif (isinstance(source, ast.Call) and isinstance(source.func, ast.Name)
+                    and source.func.id == "range"):
+                if (self.shadowed_builtin("range", scope) or self.declared("range")
+                        or self.declared("__builtins__") or "__builtins__" in scope.builtin_stores
+                        or "__builtins__" in self.main_builtin_stores):
+                    self.error(source, "tqdm requires an unshadowed builtin range")
+                if (not 1 <= len(source.args) <= 3 or source.keywords
+                        or any(isinstance(e, ast.Starred) for e in source.args)):
+                    self.error(source, "tqdm range requires one to three positional int arguments")
+                args = [self.require(self.expr(e, scope), Type.INT, e) for e in source.args]
+                if len(args) == 1:
+                    args.insert(0, "0_i128")
+                if len(args) == 2:
+                    args.append("1_i128")
+                iterator = f"py_tqdm::range({', '.join(args)}, {self.location(source)}, {self.location(call)})"
+            else:
+                self.error(source, "tqdm requires an inline int list/tuple or builtin range, not a stored source")
+            self.needs_tqdm = True
         elif binding == ("toolz", "partition_all"):
             if (len(call.args) != 2 or call.keywords
                     or any(isinstance(arg, ast.Starred) for arg in call.args)):
@@ -5306,6 +5344,7 @@ class Compiler:
                                          (self.needs_typer, "py_typer", "typer.rs"),
                                          (self.needs_click, "py_click", "click.rs"),
                                          (self.needs_structlog, "py_structlog", "structlog.rs"),
+                                         (self.needs_tqdm, "py_tqdm", "tqdm.rs"),
                                          (self.needs_loguru, "py_loguru", "loguru.rs"),
                                          (self.needs_rich, "py_rich", "rich.rs"),
                                          (self.needs_termcolor, "py_termcolor", "termcolor.rs"),

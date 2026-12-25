@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "tqdm": ([], ["tqdm"]),
                 "structlog": ([], ["ReturnLogger"]),
                 "loguru": ([], []),
                 "colorlog": ([], ["ColoredFormatter"]),
@@ -329,6 +330,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "tqdm":
+                    expected["required_use"] = 'immediate for over tqdm(one positional inline list/tuple display of 0..4096 int/i128 expressions, disable=True literal) or tqdm(range(1..3 positional int/i128 expressions), disable=True literal); range length <=4096, nonzero step, unshadowed builtin; evaluate inputs once in order, yield ints lazily with no progress output; no TQDM_ environment overrides, named sources, stored wrappers, options, enabled rendering or other APIs'
                 if name == "structlog":
                     expected["required_use"] = 'immediate ReturnLogger().info(one positional str expression) -> unchanged str; zero-argument constructor, 0..65536 UTF-8 bytes, evaluate once; top-level structlog imports/aliases only, no stored logger, other levels/types/arguments/options, testing submodule, processors or logging I/O'
                 if name == "loguru":
@@ -2112,6 +2115,61 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        tqdm_prefix='import tqdm as Q\nfrom tqdm import tqdm as T\n'
+        def tqdm_native_smoke():
+            folder,path=case(tqdm_prefix+'''def seen(v: int)->int:
+    print('seen',v)
+    return v
+for x in T(range(seen(4),seen(-2),seen(-2)),disable=True):
+    print(x)
+for v in Q.tqdm([seen(5),seen(6),seen(7)],disable=True):
+    print(v)
+    break
+for x in T((8,9,10),disable=True):
+    if x == 9:
+        continue
+    print(x)
+for x in T(range(170141183460469231731687303715884105727,-170141183460469231731687303715884105728,-170141183460469231731687303715884105728),disable=True):
+    print(x)
+for x in T(range(0),disable=True):
+    print(999)
+if False:
+    for x in T(range(4097),disable=True):
+        print(999)
+print(x)
+''')
+            rust=folder/'test.rs';binary=folder/('test.exe' if os.name=='nt' else 'test')
+            translated=run([sys.executable,converter,path,'-o',rust],folder);assert translated.returncode==0,desc(translated)
+            assert b'mod py_tqdm' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            path.unlink();actual=run([binary],folder,run_env=native_env);elapsed['native']+=1
+            expected=b'seen 4\nseen -2\nseen -2\n4\n2\n0\nseen 5\nseen 6\nseen 7\n5\n8\n10\n170141183460469231731687303715884105727\n-1\n-1\n'
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==expected,desc(actual)
+            env={**native_env,'TQDM_DISABLE':'1'};actual=run([binary],folder,run_env=env)
+            assert actual.returncode!=0 and actual.stdout==b'seen 4\nseen -2\nseen -2\n' and b'no TQDM_ environment overrides' in actual.stderr,desc(actual)
+        check('tqdm: exact disabled iteration, eager once-only values and lazy loops, aliases and i128 ranges',tqdm_native_smoke)
+        for statement in (
+            'for x in T([1]):\n    pass','for x in T([1],disable=False):\n    pass','for x in T([1],disable=1):\n    pass',
+            'for x in T([1],disable=True,total=1):\n    pass','for x in T(iterable=[1],disable=True):\n    pass','for x in T(*[[1]],disable=True):\n    pass','for x in T([1],**{}):\n    pass',
+            'for x in T([True],disable=True):\n    pass','for x in T([1.0],disable=True):\n    pass','for x in T(["x"],disable=True):\n    pass','for x in T([*[]],disable=True):\n    pass',
+            'for x in T({1,2},disable=True):\n    pass','for x in T("x",disable=True):\n    pass','for x in T(b"x",disable=True):\n    pass','for x in T([1 for i in range(2)],disable=True):\n    pass',
+            'for x in T(range(),disable=True):\n    pass','for x in T(range(1,2,3,4),disable=True):\n    pass','for x in T(range(stop=2),disable=True):\n    pass','for x in T(range(True),disable=True):\n    pass','for x in T(range(*[2]),disable=True):\n    pass',
+            'for x in T([1],disable=True):\n    pass\nelse:\n    pass','for a,b in T([1],disable=True):\n    pass','obj=T([1],disable=True)','print(T([1],disable=True))','T([1],disable=True)','T([1],disable=True).close()',
+            'from tqdm import trange','from tqdm import *','from tqdm.auto import tqdm','import tqdm as print','from tqdm import tqdm as __annotations__',
+            'for x in T([open("MUST_NOT_EXIST","w")],disable=True):\n    pass','for x in T('+repr([1]*4097)+',disable=True):\n    pass',
+        ):
+            check('tqdm: atomic reject '+statement[:140],rejection,tqdm_prefix+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        check('tqdm: named iterable rejected',rejection,tqdm_prefix+'a=[1,2]\nfor x in T(a,disable=True):\n    pass\n',line=4)
+        check('tqdm: dynamic flag rejected',rejection,tqdm_prefix+'flag=True\nfor x in T([1],disable=flag):\n    pass\n',line=4)
+        check('tqdm: shadowed builtins rejected',rejection,tqdm_prefix+'__builtins__=1\nfor x in T(range(2),disable=True):\n    pass\n',line=4)
+        check('tqdm: range cap',runtime_reject,tqdm_prefix+'for x in T(range(4097),disable=True):\n    print(x)\n',3,b'limits iterable length to 4096')
+        check('tqdm: descending range cap',runtime_reject,tqdm_prefix+'for x in T(range(4097,0,-1),disable=True):\n    print(x)\n',3,b'limits iterable length to 4096')
+        check('tqdm: zero step',runtime_reject,tqdm_prefix+'for x in T(range(1,2,0),disable=True):\n    print(x)\n',3,b'ValueError: range() arg 3 must not be zero')
+        def tqdm_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(tqdm_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_tqdm' not in b.stdout
+        check('tqdm: unused import changes no generated code',tqdm_lazy)
         structlog_prefix='from structlog import ReturnLogger as R\nimport structlog as S\n'
         def structlog_native_smoke():
             folder,path=case(structlog_prefix+'''def seen(msg: str) -> str:
