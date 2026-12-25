@@ -313,6 +313,7 @@ LOGURU_REQUIRED_USE = 'standalone logger.remove(), add(one positional zero-argum
 CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
 BOLTONS_IMPORT = "boltons.iterutils"
 BOLTONS_PACKAGE = ("boltons", "<package>")
+MUNCH_REQUIRED_USE = 'immediate Munch(one positional inline dict display).field; 0..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Munch method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins, missing field raises AttributeError; no dynamic keys, stored Munch, mutation, other options or APIs'
 ADDICT_REQUIRED_USE = 'immediate Dict(one positional inline dict display).existing_field; 1..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Dict method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins; no dynamic keys, missing/autovivification, stored Dict, mutation, other options or APIs'
 SIX_REQUIRED_USE = 'iteritems(inline str->int dict display) in direct for with two distinct simple name targets; 0..4096 pairs, keys <=4096 UTF-8 bytes, i128 nonbool values, first insertion order/last duplicate value, all inputs evaluated once left-to-right before loop; isinstance(supported str/int/bool/float/complex/bytes/None expression, imported string_types) with unshadowed builtin, evaluate once; no saved dict/iterator/type tuple, kwargs, unpacking dict, mutation, other types or APIs'
 BOLTONS_REQUIRED_USE = 'chunked(inline int list/tuple or named list[int], int size) in direct for; 0..4096 signed i128 integer items, size 1..4096, source then size evaluated once, eager snapshot after size, fresh mutable list[int] per group, final partial; no stored outer list, count/fill/other options or APIs'
@@ -444,6 +445,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pydantic": ModuleAdapter({}, {}, class_bases=("BaseModel",)),
     "annotated_types": ModuleAdapter({}, {"Gt": 1, "MinLen": 1}),
     "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
+    "munch": ModuleAdapter({}, {"Munch": 1}),
     "addict": ModuleAdapter({}, {"Dict": 1}),
     "six": ModuleAdapter({}, {"iteritems": 1}, classinfo=("string_types",)),
     "boltons": ModuleAdapter({}, {"chunked": 2}),
@@ -632,6 +634,7 @@ def capabilities() -> dict:
                 **({"required_use": URLLIB_REQUIRED_USE} if name == "urllib" else {}),
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
+                **({"required_use": MUNCH_REQUIRED_USE} if name == "munch" else {}),
                 **({"required_use": ADDICT_REQUIRED_USE} if name == "addict" else {}),
                 **({"required_use": SIX_REQUIRED_USE} if name == "six" else {}),
                 **({"required_use": BOLTONS_REQUIRED_USE} if name == "boltons" else {}),
@@ -937,6 +940,7 @@ class Compiler:
         self.needs_urllib = False
         self.needs_http = False
         self.needs_date = False
+        self.needs_munch = False
         self.needs_addict = False
         self.needs_six = False
         self.needs_boltons = False
@@ -1216,7 +1220,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"pyrsistent", "six", "wrapt", "boltons", "addict", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
+            if binding[0] in {"pyrsistent", "six", "wrapt", "boltons", "addict", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1533,6 +1537,51 @@ class Compiler:
         # exactly once in source order before projecting the last matching key.
         return Value(Type.INT, f"py_addict::field(&[{', '.join(values)}], {index}usize, {self.location(node)})")
 
+    def munch_field(self, node: ast.Attribute, scope: Scope) -> Value:
+        constructor = node.value
+        if len(constructor.args) != 1 or constructor.keywords or isinstance(constructor.args[0], ast.Starred):
+            self.error(node, "munch requires immediate Munch(one positional inline dict).field")
+        source = constructor.args[0]
+        if (not isinstance(source, ast.Dict) or not 0 <= len(source.keys) <= 4096
+                or any(k is None for k in source.keys)):
+            self.error(source, "munch requires an inline dict of 0..4096 explicit pairs")
+        # Public attributes of dict and pinned munch.Munch 4.0.0 take
+        # precedence over key access. No private or dynamic keys.
+        reserved = {"clear", "copy", "fromDict", "fromJSON", "fromkeys", "get",
+                    "items", "keys", "pop", "popitem", "setdefault", "toDict",
+                    "toJSON", "update", "values", "fromYAML", "toYAML"}
+        def safe(name: str) -> bool:
+            return (re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name) is not None
+                    and not keyword.iskeyword(name) and name not in reserved)
+        if not safe(node.attr):
+            self.error(node, "munch supports only public non-method ASCII field names")
+        index = None
+        values = []
+        all_literal = all(
+            (isinstance(v, ast.Constant) and type(v.value) is int)
+            or (isinstance(v, ast.UnaryOp) and isinstance(v.op, (ast.UAdd, ast.USub))
+                and isinstance(v.operand, ast.Constant) and type(v.operand.value) is int)
+            for v in source.values)
+        for i, (key, value) in enumerate(zip(source.keys, source.values)):
+            if not isinstance(key, ast.Constant) or type(key.value) is not str or not safe(key.value):
+                self.error(key, "munch keys must be literal public non-method ASCII names (1..64 bytes)")
+            if key.value == node.attr:
+                index = i
+            v = self.require(self.expr(value, scope), Type.INT, value)
+            if all_literal:
+                num = value.value if isinstance(value, ast.Constant) else (
+                    -value.operand.value if isinstance(value.op, ast.USub) else value.operand.value)
+                values.append(f"{num}_i128")
+            else:
+                values.append(v)
+
+        self.needs_munch = True
+        # All values, even overwritten or unselected entries, are evaluated
+        # exactly once in source order before projecting the last matching key.
+        # A missing public field fails at runtime after all values have been evaluated.
+        chosen = "None" if index is None else f"Some({index}usize)"
+        return Value(Type.INT, f"py_munch::field(&[{', '.join(values)}], {chosen}, {rust_string(node.attr)}, {self.location(node)})")
+
     def expr(self, node: ast.expr, scope: Scope) -> Value:
         if isinstance(node, ast.Await):
             if scope.signature is None or not isinstance(scope.signature.node, ast.AsyncFunctionDef):
@@ -1563,6 +1612,9 @@ class Compiler:
                 if name not in COLORAMA_CONSTANTS:
                     self.error(node, f"unsupported colorama constant {name!r}")
                 return COLORAMA_CONSTANTS[name]
+            if (isinstance(node.value, ast.Call)
+                    and self.module_member(node.value.func) == ("munch", "Munch")):
+                return self.munch_field(node, scope)
             if (isinstance(node.value, ast.Call)
                     and self.module_member(node.value.func) == ("addict", "Dict")):
                 return self.addict_field(node, scope)
@@ -3616,6 +3668,8 @@ class Compiler:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
         if binding in (("colorlog", "ColoredFormatter"), ("logging", "LogRecord")):
             self.error(node, "colorlog formatter and INFO LogRecord are supported only in immediate format call")
+        if binding == ("munch", "Munch"):
+            self.error(node, "munch Munch is supported only in immediate public field reads")
         if binding == ("addict", "Dict"):
             self.error(node, "addict Dict is supported only in immediate existing-field reads")
         if binding == ("wrapt", "ObjectProxy"):
@@ -5749,6 +5803,7 @@ class Compiler:
                                          (self.needs_urllib, "py_urllib", "urllib_quote.rs"),
                                          (self.needs_http, "py_http", "http_status.rs"),
                                          (self.needs_date, "py_date", "date.rs"),
+                                         (self.needs_munch, "py_munch", "munch.rs"),
                                          (self.needs_addict, "py_addict", "addict.rs"),
                                          (self.needs_six, "py_six", "six.rs"),
                                          (self.needs_boltons, "py_boltons", "boltons.rs"),

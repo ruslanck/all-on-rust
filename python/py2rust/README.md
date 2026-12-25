@@ -2249,6 +2249,39 @@ membership, итерация, мутация, прочие методы/типы
 не проверялось. Нативный Rust реализован независимо, Python при запуске
 бинарника не требуется. Linux x86_64 проверен; Windows нет.
 
+## munch: непосредственный доступ к полю Munch
+
+~~~python
+from munch import Munch
+print(Munch({"first": 1, "second": 2, "first": 3}).first)  # 3
+~~~
+
+Разрешён только непосредственный `Munch({...}).field`: один
+позиционный inline словарь из 0–4096 явно перечисленных пар.
+Все ключи — строковые литералы, публичные ASCII-имена длиной
+1–64 байта (`[A-Za-z][A-Za-z0-9_]{0,63}`), не ключевые слова и не
+имена методов dict или Munch (clear, copy, fromDict, fromJSON,
+fromkeys, get, items, keys, pop, popitem, setdefault, toDict,
+toJSON, update, values; также исключены необязательные fromYAML
+и toYAML). Значения — выражения non-bool int в пределах signed i128.
+Все значения вычисляются один раз слева направо, включая невыбранные
+и перезаписанные; последняя пара с выбранным ключом определяет
+результат. При отсутствующем допустимом поле Rust после вычисления
+всех значений завершает программу с диагностикой AttributeError:
+имя поля. Компилятор статически разрешает поле, Rust выполняет
+нативную проекцию вычисленных значений без объекта Python.
+Поддерживаются обычные импорты и публичные ASCII-псевдонимы.
+Динамические ключи, коллизии с методами, приватные/недопустимые
+имена, распаковка **, kwargs, хранение/изменение Munch, вложенные
+словари и другие API отклоняются явно; это не реализация общего
+класса munch.Munch. Не поддерживается перехват исключений.
+
+Официальное чистое колесо munch 4.0.0, SHA-256
+`71033c45db9fb677a0b7eb517a4ce70ae09258490e419b0e7f00d1e386ecb1b4`,
+использовано только в синтетических эталонных проверках CPython
+3.12.16; независимый Rust, без кода/данных пакета и Python runtime.
+Linux x86_64 проверен; Windows нет.
+
 ## addict: непосредственный доступ к существующему полю Dict
 
 ~~~python
@@ -3608,6 +3641,7 @@ python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedc
 python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl
 python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl
 python3 tests/pyrsistent_conformance.py --reference /path/to/pyrsistent-0.20.0-py3-none-any.whl
+python3 tests/munch_conformance.py --reference /path/to/munch-4.0.0-py2.py3-none-any.whl
 python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-any.whl
 python3 tests/six_conformance.py --reference /path/to/six-1.17.0-py2.py3-none-any.whl
 python3 tests/boltons_conformance.py --reference /path/to/boltons-26.2.0-py3-none-any.whl
