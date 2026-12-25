@@ -132,6 +132,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [emoji](https://pypi.org/project/emoji/2.16.0/) | demojize(str, language="en") для 86 явно перечисленных последовательностей и ограниченного текста. |
 | [wcwidth](https://pypi.org/project/wcwidth/0.9.6/) | wcwidth(str), wcswidth(str), Unicode 18.0.0, стандартная узкая ширина неоднозначных символов. |
 | [Unidecode](https://pypi.org/project/Unidecode/1.4.0/) | unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
+| [text-unidecode](https://pypi.org/project/text-unidecode/1.3/) | text_unidecode.unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1103,6 +1104,29 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## text-unidecode: ограниченная транслитерация русских букв
+
+```python
+from text_unidecode import unidecode
+print(unidecode("Привет, мир!"), unidecode("Щука"))
+# Privet, mir! Shchuka
+```
+
+Явный import text_unidecode или from text_unidecode import unidecode (алиасы допустимы).
+Один позиционный str без опций, результат str; аргумент вычисляется один раз.
+Вход 0…4096 байт UTF-8. Все ASCII U+0000…007F передаются без изменений;
+поддерживаются ровно 54 выбранные кириллические буквы (нижний и верхний регистр):
+абвгдежзиклмнопрстуфхцчшщыэ. Остальные символы, включая ё, й, ъ, ь, ю, я,
+комбинируемые знаки и прочие письменности, вне подмножества; для них и
+превышения лимита диагностируется ValueError с координатой исходника.
+Опции и другие API не поддерживаются.
+Независимо написанные общеупотребительные правила ранга 111 отдельно сверены
+с text-unidecode 1.3 на всём выбранном наборе. Эталонный пакет используется
+только для проверки поведения, его код и данные не включены. Совпадение на
+этом подмножестве не означает эквивалентности text-unidecode и Unidecode в целом.
+Без Python runtime. Проверены CPython 3.12.16 и Rust 1.96 на Linux x86_64;
+Windows не проверялся.
 
 ## Unidecode: ограниченная транслитерация русских букв
 
@@ -2769,6 +2793,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/text_unidecode_conformance.py --reference /path/to/text_unidecode-1.3-py2.py3-none-any.whl
 python3 tests/unidecode_conformance.py --reference /path/to/Unidecode-1.4.0-py3-none-any.whl
 python3 tests/wcwidth_conformance.py --reference /path/to/wcwidth-0.9.6-py3-none-any.whl
 python3 tests/emoji_conformance.py --reference /path/to/emoji-2.16.0-py3-none-any.whl
