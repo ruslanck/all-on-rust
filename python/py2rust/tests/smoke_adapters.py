@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "slugify": ([], ["slugify"]),
                 "text_unidecode": ([], ["unidecode"]),
                 "unidecode": ([], ["unidecode"]),
                 "wcwidth": ([], ["wcwidth", "wcswidth"]),
@@ -316,6 +317,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "slugify":
+                    expected["required_use"] = "slugify(str) -> str for <=4096 bytes; ASCII alnum, SP TAB CR LF and -_./!?:; only; lowercase and collapse separators to default hyphen; exactly one positional str, no options/entities/Unicode"
                 if name == "text_unidecode":
                     expected["required_use"] = "unidecode(str) -> str for <=4096 UTF-8 bytes; ASCII passthrough and selected conventional Russian Cyrillic letters; exactly one positional str; no options or general transliteration"
                 if name == "unidecode":
@@ -2073,6 +2076,48 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        slugify_prefix='import slugify as U\nfrom slugify import slugify as S\n'
+        def slugify_native_smoke():
+            folder,path=case(slugify_prefix+'''def seen(s: str)->str:
+    print(len(s))
+    return s
+print(S(seen('  Hello WORLD  ')),U.slugify('A-B__C'),S(''))
+print(S('! Test / File: 123; . Name?'))
+print(S(' -_.!? / ;: '),S('x\\t\\r\\ny'))
+''')
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"15\nhello-world a-b-c \ntest-file-123-name\n x-y\n",desc(actual)
+        check("slugify: bounded ASCII defaults",slugify_native_smoke)
+        def slugify_capacity_smoke():
+            folder,path=case(slugify_prefix+"print(len(S("+repr('A'*4096)+")),len(S("+repr('- '*2048)+")))\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"4096 0\n",desc(actual)
+        check("slugify: full bounded byte length",slugify_capacity_smoke)
+        for statement in ('S()', 'S(1)', 'S(True)','S(b"abc")','S(None)', 'S("a",True)','S(text="a")','S(*["a"])','S("a",separator="-")','S("a",allow_unicode=True)','S("a",**{})','from slugify import *','from slugify import smart_truncate','from slugify import slugify as print','import slugify as __annotations__'):
+            check("slugify: atomic reject "+statement,rejection,slugify_prefix+statement+"\n",line=3)
+        for data in ('a&b','&amp;','&#33;','<a>','a,b','1,000','a\'b','a"b','a#b','a+b','a\\b','a\x00b','a\v','a\f','кириллица','é','😀','a'*4097):
+            check("slugify: reject out-of-scope text",runtime_reject,slugify_prefix+'print(S('+repr(data)+'))\n',3,b"ValueError: outside supported slugify ASCII subset")
+        def slugify_runtime_inclusion():
+            for source,used in (("print(7)",False),("import slugify\nprint(7)",False),(slugify_prefix+"print(S('a'))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_slugify" in out.stdout)==used,desc(out)
+        check("slugify: runtime included only on actual use",slugify_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
