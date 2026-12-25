@@ -133,6 +133,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [wcwidth](https://pypi.org/project/wcwidth/0.9.6/) | wcwidth(str), wcswidth(str), Unicode 18.0.0, стандартная узкая ширина неоднозначных символов. |
 | [Unidecode](https://pypi.org/project/Unidecode/1.4.0/) | unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
 | [text-unidecode](https://pypi.org/project/text-unidecode/1.3/) | text_unidecode.unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
+| [inflect](https://pypi.org/project/inflect/7.6.0/) | Только `engine().plural(str)` для списка из 139 английских существительных в нижнем регистре. |
 | [python-slugify](https://pypi.org/project/python-slugify/9.2.1/) | slugify(str) для ограниченных ASCII-имён, стандартный разделитель `-`. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
@@ -1105,6 +1106,48 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## inflect: ограниченное множественное число
+
+~~~python
+import inflect
+from inflect import engine as E
+print(inflect.engine().plural("cat"))
+print(E().plural("child"))
+print(E().plural("sheep"))
+~~~
+
+Только непосредственный вызов `engine().plural(одна позиционная строка)`
+с пустым конструктором и без параметров. Явные import/from и псевдонимы
+допустимы; обычное строковое выражение вычисляется один раз.
+Явно разрешены следующие 139 входных слов (ASCII, нижний регистр,
+не более 16 байт):
+
+cat dog book pen pencil apple banana orange car train plane boat chair table
+door window house room wall floor cup bottle spoon fork plate bowl tree
+flower bird horse cow goat pig duck rabbit elephant lion tiger bear panda
+turtle snake frog bee ant shoe sock hat coat shirt jacket bag computer phone
+keyboard screen picture photo piano radio video robot student teacher doctor
+nurse farmer worker friend parent sister brother river mountain lake road
+park garden school shop letter card clock ball toy key day boy monkey box
+fox bus church bench watch brush dish glass class wish match dress potato
+tomato hero baby city country story party family lady puppy cherry library
+butterfly child person man woman mouse tooth foot goose ox leaf knife wife
+wolf life loaf quiz deer fish sheep moose series species aircraft
+
+Русский/иной Unicode, прописные/смешанные буквы, слова вне списка,
+фразы, пробелы, числа, формы множественного числа вне списка и пустая
+строка отвергаются в Rust с ValueError. Это независимые правила
+для списка: +s, +es, y→ies, знакомые исключения и совпадающие формы,
+а не полный алгоритм английского склонения. Не поддерживаются count,
+другие методы, сохранение или настройка engine, изменения правил,
+произвольная грамматика или Python runtime.
+
+Сверка с inflect 7.6.0 на CPython 3.12.16; отдельно зафиксированы
+эталонные pure-Python колёса jaraco.functools 4.1.0, more-itertools
+10.6.0, typeguard 4.4.2 и typing-extensions 4.12.2. Они не входят
+в Rust, не устанавливаются и используются только для локальных
+синтетических проверок с проверкой SHA-256. Windows не проверена.
 
 ## python-slugify: ограниченное преобразование ASCII-имён
 
@@ -2817,6 +2860,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/inflect_conformance.py --reference-dir /path/to/verified-wheels
 python3 tests/slugify_conformance.py --reference /path/to/python_slugify-9.2.1-py3-none-any.whl --dependency /path/to/text_unidecode-1.3-py2.py3-none-any.whl
 python3 tests/text_unidecode_conformance.py --reference /path/to/text_unidecode-1.3-py2.py3-none-any.whl
 python3 tests/unidecode_conformance.py --reference /path/to/Unidecode-1.4.0-py3-none-any.whl

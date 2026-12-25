@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "inflect": ([], ["engine"]),
                 "slugify": ([], ["slugify"]),
                 "text_unidecode": ([], ["unidecode"]),
                 "unidecode": ([], ["unidecode"]),
@@ -317,6 +318,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "inflect":
+                    expected["required_use"] = 'immediate engine().plural(one positional str) -> str; zero-argument default engine; explicit 139 lowercase ASCII ordinary English nouns, <=16 bytes, regular s/es/y and listed irregular/same forms only; no other words, case variants, Unicode, whitespace, counts, engine state, mutation or other API'
                 if name == "slugify":
                     expected["required_use"] = "slugify(str) -> str for <=4096 bytes; ASCII alnum, SP TAB CR LF and -_./!?:; only; lowercase and collapse separators to default hyphen; exactly one positional str, no options/entities/Unicode"
                 if name == "text_unidecode":
@@ -2076,6 +2079,45 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        inflect_prefix="import inflect as I\nfrom inflect import engine as E\n"
+        def inflect_native_smoke():
+            folder,path=case(inflect_prefix+"""def seen(w: str)->str:
+    print(w)
+    return w
+word='child'
+print(E().plural(seen(word)), I.engine().plural('box'), E().plural('fish'))
+print(E().plural('c'+'ity'), E().plural('person'))
+print(E().plural('leaf'), E().plural('hero'), E().plural('boy'), E().plural('quiz'))
+""")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"child\nchildren boxes fish\ncities people\nleaves heroes boys quizzes\n",desc(actual)
+        check("inflect: bounded noun vocabulary and aliases",inflect_native_smoke)
+        for statement in (
+            "E()", "E('x').plural('cat')", "E(**{}).plural('cat')", "E(*[]).plural('cat')",
+            "E().plural()", "E().plural('cat',2)", "E().plural('cat',count=2)", "E().plural(word='cat')",
+            "E().plural(*['cat'])", "E().plural(**{})", "E().plural(1)", "E().plural(True)",
+            "E().plural(b'cat')", "E().plural(None)", "E().plural", "E().plural_noun('cat')",
+            "E().singular_noun('cats')", "stored=E(); stored.plural('cat')", "from inflect import *",
+            "from inflect import plural", "from inflect import engine as print", "import inflect as __annotations__",
+        ):
+            check("inflect: atomic reject "+statement,rejection,inflect_prefix+statement+"\n",line=3)
+        check("inflect: annotation shadowing",rejection,inflect_prefix+"__annotations__=1\nx: str=E().plural('cat')\n",line=4)
+        for data in ('','Cat','CAT','chILd','cats','thief','unknown','cat ',' cat','two cats','cat\x00','кириллица','é','😀','a'*16,'a'*17):
+            check("inflect: reject out-of-scope word",runtime_reject,inflect_prefix+'print(E().plural('+repr(data)+'))\n',3,b"ValueError: outside supported inflect lowercase English noun vocabulary")
+        def inflect_runtime_inclusion():
+            for source,used in (("print(7)",False),("import inflect\nprint(7)",False),(inflect_prefix+"print(E().plural('cat'))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_inflect" in out.stdout)==used,desc(out)
+        check("inflect: runtime included only on actual use",inflect_runtime_inclusion)
         slugify_prefix='import slugify as U\nfrom slugify import slugify as S\n'
         def slugify_native_smoke():
             folder,path=case(slugify_prefix+'''def seen(s: str)->str:

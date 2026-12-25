@@ -285,6 +285,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+INFLECT_REQUIRED_USE = 'immediate engine().plural(one positional str) -> str; zero-argument default engine; explicit 139 lowercase ASCII ordinary English nouns, <=16 bytes, regular s/es/y and listed irregular/same forms only; no other words, case variants, Unicode, whitespace, counts, engine state, mutation or other API'
 SLUGIFY_REQUIRED_USE = "slugify(str) -> str for <=4096 bytes; ASCII alnum, SP TAB CR LF and -_./!?:; only; lowercase and collapse separators to default hyphen; exactly one positional str, no options/entities/Unicode"
 TEXT_UNIDECODE_REQUIRED_USE = "unidecode(str) -> str for <=4096 UTF-8 bytes; ASCII passthrough and selected conventional Russian Cyrillic letters; exactly one positional str; no options or general transliteration"
 UNIDECODE_REQUIRED_USE = "unidecode(str) -> str for <=4096 UTF-8 bytes; ASCII passthrough and selected conventional Russian Cyrillic letters; exactly one positional str; no options or general transliteration"
@@ -406,6 +407,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "inflect": ModuleAdapter({}, {"engine": 0}),
     "slugify": ModuleAdapter({}, {"slugify": 1}),
     "text_unidecode": ModuleAdapter({}, {"unidecode": 1}),
     "unidecode": ModuleAdapter({}, {"unidecode": 1}),
@@ -573,6 +575,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": INFLECT_REQUIRED_USE} if name == "inflect" else {}),
                 **({"required_use": SLUGIFY_REQUIRED_USE} if name == "slugify" else {}),
                 **({"required_use": TEXT_UNIDECODE_REQUIRED_USE} if name == "text_unidecode" else {}),
                 **({"required_use": UNIDECODE_REQUIRED_USE} if name == "unidecode" else {}),
@@ -853,6 +856,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_inflect = False
         self.needs_slugify = False
         self.needs_text_unidecode = False
         self.needs_unidecode = False
@@ -1073,7 +1077,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -3263,6 +3267,18 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("inflect", "engine"):
+            self.error(node, "inflect.engine() is supported only in immediate .plural(str)")
+        if (isinstance(node.func, ast.Attribute) and node.func.attr == "plural"
+                and isinstance(constructor := node.func.value, ast.Call)
+                and self.module_member(constructor.func) == ("inflect", "engine")):
+            if constructor.args or constructor.keywords:
+                self.error(constructor, "inflect.engine requires zero arguments")
+            if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+                self.error(node, "inflect.engine().plural requires exactly one positional str without options")
+            value = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+            self.needs_inflect = True
+            return Value(Type.STR, f"py_inflect::plural({value}, {self.location(node)})")
         if binding == ("slugify", "slugify"):
             if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
                 self.error(node, "slugify requires exactly one positional str without options")
@@ -4213,6 +4229,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "inflect" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with inflect require an unshadowed __annotations__")
             if any(mod == "warnings" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with warnings require an unshadowed __annotations__")
             if any(mod == "traceback" for mod, _ in self.imports.values()):
@@ -4859,6 +4877,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_inflect, "py_inflect", "inflect.rs"),
                                          (self.needs_slugify, "py_slugify", "slugify.rs"),
                                          (self.needs_text_unidecode, "py_text_unidecode", "text_unidecode.rs"),
                                          (self.needs_unidecode, "py_unidecode", "unidecode.rs"),
