@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "unidecode": ([], ["unidecode"]),
                 "wcwidth": ([], ["wcwidth", "wcswidth"]),
                 "emoji": ([], ["demojize"]),
                 "chardet": ([], ["detect"]),
@@ -314,6 +315,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "unidecode":
+                    expected["required_use"] = "unidecode(str) -> str for <=4096 UTF-8 bytes; ASCII passthrough and selected conventional Russian Cyrillic letters; exactly one positional str; no options or general transliteration"
                 if name == "wcwidth":
                     expected["required_use"] = "wcwidth(str) -> int for empty or one Unicode scalar; wcswidth(str) -> int for <=4096 UTF-8 bytes; Unicode 18.0.0, default narrow ambiguous width and grapheme state; exactly one positional str; no options or terminal overrides"
                 if name == "emoji":
@@ -1970,6 +1973,48 @@ print(W.wcswidth(''),T('a\\n'),T('漢字'))
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_wcwidth" in out.stdout)==used,desc(out)
         check("wcwidth: runtime included only on actual use",wcwidth_runtime_inclusion)
+        unidecode_prefix='import unidecode as U\nfrom unidecode import unidecode as S\n'
+        def unidecode_native_smoke():
+            folder,path=case(unidecode_prefix+'''def seen(s: str)->str:
+    print(len(s))
+    return s
+print(S(seen('Привет, мир!')),U.unidecode('Щука'),S(''))
+print(S('Жук, хлеб, цвет, час, шум, рыба, эхо'))
+print(S('ABC\\x00\\x7f'))
+''')
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"12\nPrivet, mir! Shchuka \nZhuk, khleb, tsvet, chas, shum, ryba, ekho\nABC\x00\x7f\n",desc(actual)
+        check("unidecode: conventional Russian letters and ASCII",unidecode_native_smoke)
+        def unidecode_capacity_smoke():
+            folder,path=case(unidecode_prefix+"print(len(S("+repr('щ'*2048)+")),len(S("+repr('a'*4096)+")))\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"8192 4096\n",desc(actual)
+        check("unidecode: full bounded byte length",unidecode_capacity_smoke)
+        for statement in ('S()', 'S(1)', 'S(True)','S(b"abc")','S(None)', 'S("a","strict")','S(string="a")','S(*["a"])','S("a",errors="ignore")','S("a",replace_str="?")','S("a",**{})','from unidecode import *','from unidecode import unidecode_expect_ascii','from unidecode import unidecode as print','import unidecode as __annotations__'):
+            check("unidecode: atomic reject "+statement,rejection,unidecode_prefix+statement+"\n",line=3)
+        for data in ('ё','й','я','ь','ъ','ю','漢','é','😀','а\u0301','a'*4097,'щ'*2048+'a'):
+            check("unidecode: reject out-of-scope text",runtime_reject,unidecode_prefix+'print(S('+repr(data)+'))\n',3,b"ValueError: outside supported unidecode text subset")
+        def unidecode_runtime_inclusion():
+            for source,used in (("print(7)",False),("import unidecode\nprint(7)",False),(unidecode_prefix+"print(S('a'))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_unidecode" in out.stdout)==used,desc(out)
+        check("unidecode: runtime included only on actual use",unidecode_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
