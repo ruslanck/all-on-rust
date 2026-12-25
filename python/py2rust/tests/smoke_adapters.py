@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "loguru": ([], []),
                 "colorlog": ([], ["ColoredFormatter"]),
                 "typer": ([], ["Typer"]),
                 "click": ([], ["echo"]),
@@ -327,6 +328,9 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "loguru":
+                    expected["required_use"] = 'standalone logger.remove(), add(one positional zero-argument io.StringIO buffer, format=one of five fixed literal formats), info(one positional str or literal format with one {} plus one positional str); remove default first, one active in-memory sink; Linux without LOGURU_ overrides; shared aliases/getvalue, preserve raw message and append LF; 0..65536 UTF-8 bytes message/record/stream; no real log I/O, background, other options or APIs'
+                    expected["singleton_members"] = {"logger": ["remove", "add", "info"]}
                 if name == "colorlog":
                     expected["required_use"] = 'immediate ColoredFormatter([literal fixed %-format], [force_color=literal bool]).format(logging.LogRecord(literal ASCII name, INFO or 20, literal ASCII pathname, literal nonnegative lineno, str, (), None)); message <=65536 UTF-8 bytes; four literal formats with optional %(reset)s suffix, default green INFO/reset and FORCE_COLOR/NO_COLOR presence; no stored formatter/record, other levels/options/fields or logging I/O'
                 if name == "typer":
@@ -515,7 +519,7 @@ def main():
                     expected["required_use"] = ("getcwd(); getenv(positional str[, str or literal None]); "
                                                 "Unicode scalar values, explicit read-only process queries; no other API")
                 if name == "io":
-                    expected["required_use"] = 'BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO inline tokenize literal reader, or zero-argument append-only buffer/truth/getvalue() with click import for click.echo explicit output'
+                    expected["required_use"] = 'BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO inline tokenize literal reader, or zero-argument append-only buffer/truth/getvalue() with click/loguru import for explicit in-memory output'
                 if name == "colorsys":
                     expected["required_use"] = 'rgb_to_hsv(three positional finite float expressions in [0,1]); immutable tuple of three floats, no int/bool coercion or other API'
                 if name == "graphlib":
@@ -2105,6 +2109,53 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        loguru_prefix='from loguru import logger as L\nimport loguru as G\nfrom io import StringIO as S\n'
+        def loguru_native_smoke():
+            folder,path=case(loguru_prefix+'''def seen(msg: str) -> str:
+    print('once')
+    return msg
+s=S()
+a=s
+L.remove()
+G.logger.add(s, format="{level}: {message}", colorize=False)
+L.info("hi\\x1b[31mred\\x1b[0m\\x00")
+G.logger.info("<b>{}</b>", seen("x{y}"))
+old=a.getvalue()
+L.remove()
+L.info("nothing")
+L.add(a, level="INFO", catch=False, format="{message}")
+L.info("raw {}")
+print(bool(s), old, s.getvalue())
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_loguru' in rust.read_bytes() and b'append_raw_loguru' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            got=run([binary],folder,run_env=native_env);assert got.returncode==0 and not got.stderr,desc(got)
+            old=b'INFO: hi\x1b[31mred\x1b[0m\x00\nINFO: <b>x{y}</b>\n'
+            assert got.stdout==b'once\nTrue '+old+b' '+old+b'raw {}\n\n',desc(got)
+        check('loguru: actual native singleton, aliases, remove/readd and literal interpolation', loguru_native_smoke)
+        for statement in (
+            'print(L)', 'saved=L', 'saved=G.logger', 'L()', 'L.remove(0)', 'L.remove(handler_id=None)',
+            'L.add(S())', 'L.add(S(), format="{time}")', 'L.add("MUST_NOT_EXIST", format="{message}")',
+            'L.add(S(), format="{message}", colorize=True)', 'L.add(S(), format="{message}", level="DEBUG")',
+            'L.add(S(), format="{message}", enqueue=True)', 'saved=L.add(S(), format="{message}")',
+            'L.info(1)', 'L.info("{}",1)', 'L.info("{name}","x")', 'L.info("{{}}","x")',
+            'L.info("{} {}","x")', 'x="{}";L.info(x,"y")', 'L.info("x",key="y")', 'L.info(*("x",))',
+            'L.warning("x")', 'L.bind(name="x")', 'L.add(S("x"),format="{message}")',
+            'from loguru import *','from loguru import other','from loguru import logger as print',
+            'import loguru as __annotations__', 'L=2',
+        ):
+            check('loguru: atomic reject '+statement,rejection,loguru_prefix+statement+'\n',line=4,marker='MUST_NOT_EXIST')
+        check('loguru: default handler rejected before remove',runtime_reject,loguru_prefix+'L.info("x")\n',4,b'logger.remove() before add/info')
+        check('loguru: second active sink rejected',runtime_reject,loguru_prefix+'L.remove()\nL.add(S(), format="{message}")\nL.add(S(), format="{message}")\n',6,b'only one active StringIO sink')
+        check('loguru: runtime message cap',runtime_reject,loguru_prefix+'L.remove()\nL.add(S(), format="{message}")\nL.info('+repr('a'*65537)+')\n',6,b'65536-byte message subset')
+        def loguru_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(loguru_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_loguru' not in b.stdout
+        check('loguru: unused imports change no generated code',loguru_lazy)
         colorlog_prefix='import colorlog as C\nfrom colorlog import ColoredFormatter as F\nfrom logging import INFO as I, LogRecord as R\nimport logging as L\n'
         def colorlog_native_smoke():
             folder,path=case(colorlog_prefix+'''def seen(msg: str) -> str:

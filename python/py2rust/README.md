@@ -1114,6 +1114,60 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
 
+## loguru: один явный StringIO sink и INFO
+
+~~~python
+from io import StringIO
+from loguru import logger
+
+out = StringIO()
+alias = out
+logger.remove()  # обязательно убрать default stderr handler
+logger.add(out, format="{level}: {message}", colorize=False)
+logger.info("Привет {}", "мир")
+print(alias.getvalue())
+logger.remove()
+~~~
+
+Разрешены только отдельные вызовы `logger.remove()` без аргументов,
+`logger.add(поток, format=литерал)` и `logger.info(выражение str)`;
+импорт модуля или его singleton logger допускает псевдонимы. Перед
+первым add/info необходимо явно вызвать remove() (реальный Loguru при
+импорте имеет default stderr handler); после remove() info без sink
+не пишет. Одновременно только один активный sink; remove сбрасывает
+его, после чего можно снова add. Результат add (ID) не сохраняется.
+Поток создан `io.StringIO()` без аргументов; он может содержать ранее записанный текст. Общий буфер при присваивании и
+псевдонимах, getvalue() выдаёт новый снимок обычной строки, truth=True.
+Вызовы add/info и аргумент вычисляются один раз.
+
+Допустимые литеральные форматы sink: `{message}`, `{level}:{message}`,
+`{level}: {message}`, `{level} | {message}`, `{level} - {message}`.
+Дополнительные именованные литералы независимы: `colorize=False`,
+`level="INFO"`, `catch=False`; порядок разрешённых ключевых аргументов
+произвольный. INFO и текст, затем ровно один LF; исходные Unicode,
+NUL, CR, LF, ESC, SGR и markup внутри сообщения сохраняются как есть.
+Один позиционный str без format-аргументов сохраняет фигурные скобки;
+также `logger.info(литеральный формат с ровно одним {} и без других
+скобок, один str)` (префикс+суффикс до 4096 UTF-8 байт). Это ограниченная
+подстановка только одной строки, не полная Python .format().
+
+Сообщение, готовая строка с LF и суммарный буфер — до 65536 UTF-8 байт;
+превышение явно отклоняется без частичного добавления. Состояние
+однопоточное, нет реального log I/O, файлов, сети, stdout/stderr sinks,
+фоновой очереди, дополнительных handlers, других уровней, форматов,
+контекста, исключений, методов StringIO и runtime-значения logger.
+Linux, при фактическом вызове адаптера любое LOGURU_ переопределение
+окружения явно отклоняется, без имитации конфигурации Loguru.
+Неиспользуемый импорт не генерирует native runtime. Существующий
+Click StringIO остаётся тем же shared handle; его echo по-прежнему
+удаляет CSI, а loguru пишет исходный текст без удаления.
+
+Независимая реализация без Python runtime и кода/данных Loguru.
+Официальное чистое колесо loguru 0.8.0, SHA-256
+`e0fba09d6f76ba2d2f4bd1757122942f5a670c702e988b5efaeab99dacba0069`,
+использовано только в эталонных синтетических тестах CPython 3.12.16.
+Linux x86_64 проверен; Windows не проверялся.
+
 ## colorlog: фиксированное форматирование INFO LogRecord
 
 ~~~python
@@ -1218,7 +1272,7 @@ print(output.getvalue())
 Только отдельный вызов `echo(выражение str, file=поток, nl=True)`
 (порядок двух ключевых аргументов произвольный). Поток явно передаётся
 параметром file, не подменяется stdout/stderr и не создаёт файл на диске.
-Для этого при импорте click поддерживается конструктор `io.StringIO()`
+Для этого при импорте click (или loguru для его явного sink) поддерживается конструктор `io.StringIO()`
 без аргументов, общий буфер при присваивании/псевдонимах и `getvalue()`
 без аргументов; `bool(output)` всегда истинно. `getvalue()` создаёт снимок str; следующий вывод изменяет
 только буфер. Буфер допускает только добавление текста через echo.
@@ -3197,6 +3251,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/loguru_conformance.py --reference /path/to/loguru-0.8.0-py3-none-any.whl
 python3 tests/colorlog_conformance.py --reference /path/to/colorlog-6.12.0-py3-none-any.whl
 python3 tests/typer_conformance.py --reference-dir /path/to/pinned/official/wheels
 python3 tests/click_conformance.py --reference /path/to/click-8.5.1-py3-none-any.whl

@@ -303,6 +303,7 @@ MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
 COLORLOG_REQUIRED_USE = 'immediate ColoredFormatter([literal fixed %-format], [force_color=literal bool]).format(logging.LogRecord(literal ASCII name, INFO or 20, literal ASCII pathname, literal nonnegative lineno, str, (), None)); message <=65536 UTF-8 bytes; four literal formats with optional %(reset)s suffix, default green INFO/reset and FORCE_COLOR/NO_COLOR presence; no stored formatter/record, other levels/options/fields or logging I/O'
 TYPER_REQUIRED_USE = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
+LOGURU_REQUIRED_USE = 'standalone logger.remove(), add(one positional zero-argument io.StringIO buffer, format=one of five fixed literal formats), info(one positional str or literal format with one {} plus one positional str); remove default first, one active in-memory sink; Linux without LOGURU_ overrides; shared aliases/getvalue, preserve raw message and append LF; 0..65536 UTF-8 bytes message/record/stream; no real log I/O, background, other options or APIs'
 CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
 RICH_IMPORT = "rich.text"
 RICH_PACKAGE = ("rich", "<package>")
@@ -357,7 +358,7 @@ POSIXPATH_REQUIRED_USE = ("posixpath.join(1..8 positional str expressions or sol
                            "basename(one str expression, positional or p=); lexical POSIX only, no filesystem")
 NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=); "
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
-IO_REQUIRED_USE = 'BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO inline tokenize literal reader, or zero-argument append-only buffer/truth/getvalue() with click import for click.echo explicit output'
+IO_REQUIRED_USE = 'BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO inline tokenize literal reader, or zero-argument append-only buffer/truth/getvalue() with click/loguru import for explicit in-memory output'
 ASYNCIO_REQUIRED_USE = 'Top-level typed async def (existing scalar/bytes positional arguments and return or None); direct run(name(args)) in module-level expressions only; await sleep(literal int 0) in coroutine returns None, no binding None; actual Rust single-task Future/yield, sequential runs; no stored coroutine, arbitrary await, nested run, tasks, timers, event-loop access, concurrency or other API'
 MATPLOTLIB_REQUIRED_USE = 'matplotlib.pyplot only: one direct top-level plot(xs, ys), then one direct top-level savefig(literal "out.svg"); positional lists/tuples of int/float expressions or named list[int], no bool; equal lengths 2..127, finite abs<=1e6, nonconstant span >=1e-6*max(1,maxabs); snapshot at plot, default line geometry and fixed SVG viewBox, simple native ticks; exclusive new output, no overwrite/other paths/figure objects/GUI/config/other APIs; not pixel or full pyplot parity'
 RANDOM_REQUIRED_USE = 'Random(one positional nonnegative int expression in signed i128 range, not bool).random() -> float; immediate first 53-bit MT19937 result matching CPython 3.12.16 integer seeding, fresh generator every call; no stored generator/method, other seed types, default/system entropy, global state, cryptographic use or other APIs'
@@ -435,6 +436,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
     "colorlog": ModuleAdapter({}, {"ColoredFormatter": 0}),
     "typer": ModuleAdapter({}, {"Typer": 0}),
+    "loguru": ModuleAdapter({}, {}),
     "click": ModuleAdapter({}, {"echo": 1}),
     "rich": ModuleAdapter({}, {"Text": 1}),
     "termcolor": ModuleAdapter({}, {"colored": 2}),
@@ -612,6 +614,7 @@ def capabilities() -> dict:
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
                 **({"required_use": COLORLOG_REQUIRED_USE} if name == "colorlog" else {}),
                 **({"required_use": TYPER_REQUIRED_USE} if name == "typer" else {}),
+                **({"required_use": LOGURU_REQUIRED_USE, "singleton_members": {"logger": ["remove", "add", "info"]}} if name == "loguru" else {}),
                 **({"required_use": CLICK_REQUIRED_USE} if name == "click" else {}),
                 **({"required_use": RICH_REQUIRED_USE} if name == "rich" else {}),
                 **({"required_use": TERMCOLOR_REQUIRED_USE} if name == "termcolor" else {}),
@@ -907,6 +910,7 @@ class Compiler:
         self.typer_app: str | None = None
         self.typer_callback: str | None = None
         self.typer_invocation: ast.Call | None = None
+        self.needs_loguru = False
         self.needs_click = False
         self.needs_rich = False
         self.needs_termcolor = False
@@ -1079,7 +1083,12 @@ class Compiler:
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            if module == "rich":
+            if module == "loguru":
+                for alias in node.names:
+                    if alias.name != "logger":
+                        self.error(alias, "loguru exposes only the logger singleton in this subset")
+                    bindings.append((alias, ("loguru", "logger")))
+            elif module == "rich":
                 for alias in node.names:
                     if alias.name != "text":
                         self.error(alias, "rich exposes only the text module in this subset")
@@ -1149,7 +1158,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -3425,6 +3434,11 @@ class Compiler:
             self.error(node, "colorlog formatter and INFO LogRecord are supported only in immediate format call")
         if binding == ("typer", "Typer"):
             self.error(node, "Typer requires one static top-level app declaration and command")
+        if (isinstance(node.func, ast.Attribute)
+                and self.module_member(node.func.value) == ("loguru", "logger")):
+            self.error(node, "loguru.logger methods require standalone remove/add/info statements")
+        if binding == ("loguru", "logger"):
+            self.error(node, "loguru.logger is a singleton used only through standalone remove/add/info")
         if binding == ("click", "echo"):
             self.error(node, "click.echo requires a standalone statement with explicit file=StringIO buffer and nl=True")
         if binding == ("rich", "Text"):
@@ -3966,7 +3980,7 @@ class Compiler:
         if binding == ("tokenize", "generate_tokens"):
             self.error(node, "tokenize.generate_tokens is supported only in a direct simple for loop")
         if binding == ("io", "StringIO"):
-            if not any(mod == "click" for mod, _ in self.imports.values()):
+            if not any(mod in {"click", "loguru"} for mod, _ in self.imports.values()):
                 self.error(node, "io.StringIO is supported only inline inside tokenize.generate_tokens")
             if node.args or node.keywords:
                 self.error(node, "click StringIO output buffer must be constructed with no arguments")
@@ -4284,7 +4298,7 @@ class Compiler:
         if binding is not None:
             return self.adapter_call(*binding, node, scope)
         if (isinstance(node.func, ast.Attribute) and node.func.attr == "getvalue"
-                and any(mod == "click" for mod, _ in self.imports.values())):
+                and any(mod in {"click", "loguru"} for mod, _ in self.imports.values())):
             receiver = self.require(self.expr(node.func.value, scope), Type.CLICK_STREAM, node.func.value)
             if node.args or node.keywords:
                 self.error(node, "click StringIO.getvalue() takes no arguments")
@@ -4465,6 +4479,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "loguru" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with loguru require an unshadowed __annotations__")
             if any(mod == "colorlog" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with colorlog require an unshadowed __annotations__")
             if any(mod == "typer" for mod, _ in self.imports.values()):
@@ -4873,6 +4889,52 @@ class Compiler:
         if isinstance(node, ast.Expr):
             call = node.value
             binding = self.module_member(call.func) if isinstance(call, ast.Call) else None
+            if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and self.module_member(call.func.value) == ("loguru", "logger")):
+                method = call.func.attr
+                if any(isinstance(arg, ast.Starred) for arg in call.args):
+                    self.error(call, "loguru does not support starred arguments")
+                self.needs_loguru = True
+                self.needs_click = True
+                pos = self.location(call)
+                if method == "remove":
+                    if call.args or call.keywords:
+                        self.error(call, "loguru.logger.remove() takes no arguments in this subset")
+                    return [f"py_loguru::remove({pos});"]
+                if method == "add":
+                    kw = {item.arg: item.value for item in call.keywords}
+                    if (len(call.args) != 1 or len(kw) != len(call.keywords) or "format" not in kw
+                            or not set(kw) <= {"format", "colorize", "level", "catch"}):
+                        self.error(call, "loguru.logger.add requires one StringIO, fixed literal format and only supported literal options")
+                    layouts = {"{message}": "Message", "{level}:{message}": "Compact", "{level}: {message}": "Space", "{level} | {message}": "Pipe", "{level} - {message}": "Dash"}
+                    fmt = kw["format"]
+                    if not isinstance(fmt, ast.Constant) or type(fmt.value) is not str or fmt.value not in layouts:
+                        self.error(fmt, "loguru requires one of five fixed literal sink formats")
+                    for key in ("colorize", "catch"):
+                        if key in kw and (not isinstance(kw[key], ast.Constant) or kw[key].value is not False):
+                            self.error(kw[key], f"loguru {key} must be literal False")
+                    if "level" in kw and (not isinstance(kw["level"], ast.Constant) or kw["level"].value != "INFO"):
+                        self.error(kw["level"], "loguru level must be literal 'INFO'")
+                    stream = self.require(self.expr(call.args[0], scope), Type.CLICK_STREAM, call.args[0])
+                    return [f"py_loguru::add({stream}, py_loguru::Layout::{layouts[fmt.value]}, {pos});"]
+                if method == "info":
+                    if call.keywords or len(call.args) not in (1, 2):
+                        self.error(call, "loguru.logger.info requires one str or one literal {} placeholder and a str")
+                    if len(call.args) == 1:
+                        message = self.require(self.expr(call.args[0], scope), Type.STR, call.args[0])
+                        return [f"py_loguru::info({message}, {pos});"]
+                    pattern = call.args[0]
+                    if (not isinstance(pattern, ast.Constant) or type(pattern.value) is not str
+                            or pattern.value.count("{}") != 1 or "{" in pattern.value.replace("{}", "")
+                            or "}" in pattern.value.replace("{}", "")
+                            or any(0xD800 <= ord(c) <= 0xDFFF for c in pattern.value)):
+                        self.error(pattern, "loguru interpolation requires a literal format with exactly one {} and no other braces")
+                    prefix, suffix = pattern.value.split("{}")
+                    if len(prefix.encode("utf-8")) + len(suffix.encode("utf-8")) > 4096:
+                        self.error(pattern, "loguru interpolation literal prefix/suffix exceeds 4096 UTF-8 bytes")
+                    message = self.require(self.expr(call.args[1], scope), Type.STR, call.args[1])
+                    return [f"py_loguru::info_interpolated({rust_string(prefix)}, {message}, {rust_string(suffix)}, {pos});"]
+                self.error(call, "loguru.logger supports only standalone remove, add and info")
             if binding == ("click", "echo"):
                 if len(call.args) != 1 or isinstance(call.args[0], ast.Starred) or len(call.keywords) != 2:
                     self.error(call, "click.echo requires one positional str, file=StringIO buffer and literal nl=True")
@@ -5150,7 +5212,7 @@ class Compiler:
                     self.register_enum(node)
             else:
                 main_nodes.append(node)
-        if not any(mod in {"tokenize", "click"} for mod, _ in self.imports.values()):
+        if not any(mod in {"tokenize", "click", "loguru"} for mod, _ in self.imports.values()):
             for node in tree.body:
                 if isinstance(node, ast.ImportFrom) and node.module == "io":
                     for alias in node.names:
@@ -5225,6 +5287,7 @@ class Compiler:
                                          (self.needs_colorlog, "py_colorlog", "colorlog.rs"),
                                          (self.needs_typer, "py_typer", "typer.rs"),
                                          (self.needs_click, "py_click", "click.rs"),
+                                         (self.needs_loguru, "py_loguru", "loguru.rs"),
                                          (self.needs_rich, "py_rich", "rich.rs"),
                                          (self.needs_termcolor, "py_termcolor", "termcolor.rs"),
                                          (self.needs_tabulate, "py_tabulate", "tabulate.rs"),
@@ -5289,6 +5352,8 @@ class Compiler:
                 if module == "py_gzip" and self.needs_zipfile:
                     body += "\npub(super) fn inflate_zip(payload: &[u8]) -> Result<Vec<u8>> { inflate(payload) }"
                     body += "\npub(super) fn crc32_zip(payload: &[u8]) -> u32 { crc32(payload) }"
+                if module == "py_click" and self.needs_loguru:
+                    body += "\n" + src.with_name("loguru_stream.rs").read_text(encoding="utf-8").rstrip()
                 if module == "py_array" and self.needs_weakref:
                     extra = src.with_name("weakref.rs").read_text(encoding="utf-8").rstrip()
                     body += "\npub mod weakref {\n" + extra + "\n}"
