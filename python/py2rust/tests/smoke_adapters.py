@@ -280,6 +280,7 @@ def main():
                 "pendulum": ([], ["date"]),
                 "dateparser": ([], ["parse"]),
                 "yaml": ([], ["safe_dump", "safe_load"]),
+                "ruamel.yaml": ([], ["YAML"]),
                 "parsedatetime": ([], ["Calendar"]),
                 "isodate": ([], ["parse_date"]),
                 "iso8601": ([], ["parse_date"]),
@@ -364,6 +365,8 @@ def main():
                     expected["required_use"] = "immediate parse(one positional str, languages=['en']).isoformat(); exact valid Gregorian ASCII YYYY-MM-DD, years 0001..9999; naive midnight ISO timestamp; no invalid dates, other parser forms, languages, arguments, stored datetime objects or APIs"
                 if name == "yaml":
                     expected["required_use"] = 'safe_load(one positional explicit str literal): canonical ASCII signed i128 decimal or YAML 1.1 true/false/yes/no/on/off in lower/title/upper case, optional LF or LF...LF; safe_dump(one positional int or bool expression): exact canonical scalar with LF...LF; no other types, grammar, documents, tags, aliases, streams, options or API'
+                if name == "ruamel.yaml":
+                    expected["required_use"] = "immediate YAML(typ='safe').load(one positional literal str); 1..4096 ASCII bytes, signed decimal i128 (leading zeros decimal), exact true/True/TRUE false/False/FALSE, null/Null/NULL/~, alphabetic words separated by spaces (YAML 1.2 yes/on are strings); returns native int/bool/None/str; no dynamic input, other scalar forms, collections, tags, anchors, aliases, directives, streams, saved loaders, options or APIs"
                 if name == "parsedatetime":
                     expected["required_use"] = 'immediate Calendar().parse(one str, sourceTime=inline naive datetime(3..6 positional signed i32 literals))[1] or [0][literal 0..8]; strict valid ASCII YYYY-MM-DD target year 1000..9999, source Gregorian years 0001..9999; successful date-only status and numeric struct_time fields, preserving source clock and weekday/year-day; no relative/invalid targets, clocks, options, stored objects or APIs'
                 if name == "isodate":
@@ -3255,6 +3258,51 @@ print(D(False))
             'from yaml import load', 'from yaml import *', 'L=1', 'print(L)', 'Y.load("1")',
         ):
             check('yaml: atomic reject '+statement[:110],rejection,yaml_scalar_prefix+statement+'\n',line=4 if '\n' in statement else 3,marker='MUST_NOT_EXIST')
+        ruamel_prefix='from ruamel.yaml import YAML as C\n'
+        def ruamel_native_smoke():
+            folder,path=case('''import ruamel.yaml
+import ruamel.yaml as R
+from ruamel.yaml import YAML as C
+from ruamel import yaml as Y
+print(ruamel.yaml.YAML(typ='safe').load('0012'))
+print(R.YAML(typ='safe').load('yes'))
+print(C(typ='safe').load('True'))
+print(Y.YAML(typ='safe').load('Null'))
+print(C(typ='safe').load('a   b'))
+print(C(typ='safe').load('on') == 'on')
+print(C(typ='safe').load('-170141183460469231731687303715884105728'))
+print(C(typ='safe').load('170141183460469231731687303715884105727'))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_ruamel' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'12\nyes\nTrue\nNone\na   b\nTrue\n-170141183460469231731687303715884105728\n170141183460469231731687303715884105727\n',desc(got)
+        check('ruamel.yaml: YAML1.2 literal scalar native types',ruamel_native_smoke)
+        for statement in (
+            'stored=C(typ="safe")','print(C)','print(C().load("yes"))',
+            'print(C(typ="unsafe").load("yes"))','print(C(typ="rt").load("yes"))',
+            'print(C(typ="safe",pure=True).load("yes"))','print(C("safe").load("yes"))',
+            'print(C(typ="safe").load())','print(C(typ="safe").load("a","b"))',
+            'print(C(typ="safe").load(stream="yes"))','print(C(typ="safe").load_all("yes"))',
+            'print(C(typ="safe").dump("yes"))','x="yes"\nprint(C(typ="safe").load(x))',
+            'print(C(typ="safe").load(open("MUST_NOT_EXIST","w")))',
+            'print(C(typ="safe").load(123))','print(C(typ="safe").load(b"a"))',
+            'print(C(typ="safe").load(**{}))','print(C(typ="safe").load(*["yes"]))',
+            'from ruamel.yaml import *','from ruamel import other','import ruamel',
+            'import ruamel.yaml as print','from ruamel.yaml import YAML as __annotations__',
+        ):
+            check('ruamel.yaml: atomic reject '+statement[:110],rejection,ruamel_prefix+statement+'\n',line=3 if '\n' in statement else 2,marker='MUST_NOT_EXIST')
+        for token in ('', ' ', ' yes', 'yes ', 'a\nb','a\tb','а', '0x10','0o10','0b10','12_3','1.2','1e2','2024-01-02', '"yes"', "'yes'", 'a # x', '[1, 2]', '{x: 1}', 'x: 1', '&a yes','*a','!!str yes','!thing yes','%YAML 1.1','---','...','170141183460469231731687303715884105728','-170141183460469231731687303715884105729','a'*4097):
+            check('ruamel.yaml: atomic scalar reject '+repr(token)[:80],rejection,ruamel_prefix+f'print(C(typ="safe").load({token!r}))\n',line=2)
+        def ruamel_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(ruamel_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_ruamel' not in b.stdout
+        check('ruamel.yaml: unused import changes no generated code',ruamel_lazy)
         wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
         def wrapt_native_smoke():
             folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:

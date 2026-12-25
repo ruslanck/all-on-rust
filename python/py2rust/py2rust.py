@@ -320,6 +320,9 @@ MUNCH_REQUIRED_USE = 'immediate Munch(one positional inline dict display).field;
 ADDICT_REQUIRED_USE = 'immediate Dict(one positional inline dict display).existing_field; 1..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Dict method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins; no dynamic keys, missing/autovivification, stored Dict, mutation, other options or APIs'
 PENDULUM_REQUIRED_USE = 'immediate date(year, month, day).add(days=n).isoformat(); four nonbool signed i128 int expressions, Gregorian years 0001..9999 and integer day arithmetic, constructor validation before evaluating days; no stored Date objects, other keywords, timezones or APIs'
 DATEPARSER_REQUIRED_USE = "immediate parse(one positional str, languages=['en']).isoformat(); exact valid Gregorian ASCII YYYY-MM-DD, years 0001..9999; naive midnight ISO timestamp; no invalid dates, other parser forms, languages, arguments, stored datetime objects or APIs"
+RUAMEL_IMPORT = "ruamel.yaml"
+RUAMEL_PACKAGE = ("ruamel.yaml", "<package>")
+RUAMEL_REQUIRED_USE = "immediate YAML(typ='safe').load(one positional literal str); 1..4096 ASCII bytes, signed decimal i128 (leading zeros decimal), exact true/True/TRUE false/False/FALSE, null/Null/NULL/~, alphabetic words separated by spaces (YAML 1.2 yes/on are strings); returns native int/bool/None/str; no dynamic input, other scalar forms, collections, tags, anchors, aliases, directives, streams, saved loaders, options or APIs"
 PARSEDATETIME_REQUIRED_USE = 'immediate Calendar().parse(one str, sourceTime=inline naive datetime(3..6 positional signed i32 literals))[1] or [0][literal 0..8]; strict valid ASCII YYYY-MM-DD target year 1000..9999, source Gregorian years 0001..9999; successful date-only status and numeric struct_time fields, preserving source clock and weekday/year-day; no relative/invalid targets, clocks, options, stored objects or APIs'
 YAML_REQUIRED_USE = 'safe_load(one positional explicit str literal): canonical ASCII signed i128 decimal or YAML 1.1 true/false/yes/no/on/off in lower/title/upper case, optional LF or LF...LF; safe_dump(one positional int or bool expression): exact canonical scalar with LF...LF; no other types, grammar, documents, tags, aliases, streams, options or API'
 ISODATE_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
@@ -464,6 +467,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pendulum": ModuleAdapter({}, {"date": 3}),
     "dateparser": ModuleAdapter({}, {"parse": 1}),
     "yaml": ModuleAdapter({}, {"safe_load": 1, "safe_dump": 1}),
+    "ruamel.yaml": ModuleAdapter({}, {"YAML": 0}),
     "parsedatetime": ModuleAdapter({}, {"Calendar": 0}),
     "isodate": ModuleAdapter({}, {"parse_date": 1}),
     "iso8601": ModuleAdapter({}, {"parse_date": 1}),
@@ -665,6 +669,7 @@ def capabilities() -> dict:
                 **({"required_use": PENDULUM_REQUIRED_USE} if name == "pendulum" else {}),
                 **({"required_use": DATEPARSER_REQUIRED_USE} if name == "dateparser" else {}),
                 **({"required_use": YAML_REQUIRED_USE} if name == "yaml" else {}),
+                **({"required_use": RUAMEL_REQUIRED_USE} if name == "ruamel.yaml" else {}),
                 **({"required_use": PARSEDATETIME_REQUIRED_USE} if name == "parsedatetime" else {}),
                 **({"required_use": ISODATE_REQUIRED_USE} if name == "isodate" else {}),
                 **({"required_use": ISO8601_REQUIRED_USE} if name == "iso8601" else {}),
@@ -983,6 +988,7 @@ class Compiler:
         self.needs_pendulum = False
         self.needs_dateparser = False
         self.needs_yaml_scalar = False
+        self.needs_ruamel = False
         self.needs_parsedatetime = False
         self.needs_isodate = False
         self.needs_iso8601 = False
@@ -1139,6 +1145,11 @@ class Compiler:
                     # Context-only bindings; these never expose a general importlib adapter.
                     bindings.append((alias, ("tzdata", "<resources>" if alias.asname else "<importlib>")))
                     continue
+                if alias.name == RUAMEL_IMPORT:
+                    bindings.append((alias, (RUAMEL_IMPORT, None) if alias.asname else RUAMEL_PACKAGE))
+                    continue
+                if alias.name == "ruamel":
+                    self.error(alias, "import the supported ruamel.yaml module explicitly")
                 if alias.name == BABEL_IMPORT:
                     bindings.append((alias, ("babel", None) if alias.asname else BABEL_PACKAGE))
                     continue
@@ -1208,6 +1219,11 @@ class Compiler:
                     if alias.name != "logger":
                         self.error(alias, "loguru exposes only the logger singleton in this subset")
                     bindings.append((alias, ("loguru", "logger")))
+            elif module == "ruamel":
+                for alias in node.names:
+                    if alias.name != "yaml":
+                        self.error(alias, "ruamel exposes only the yaml module in this subset")
+                    bindings.append((alias, (RUAMEL_IMPORT, None)))
             elif module == "babel":
                 for alias in node.names:
                     if alias.name != "numbers":
@@ -1283,6 +1299,8 @@ class Compiler:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
             name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            if binding == RUAMEL_PACKAGE:
+                name = "ruamel"
             if binding == ("tzdata", "<importlib>"):
                 name = "importlib"
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1295,7 +1313,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "holidays", "tzdata", "pytz", "iso8601", "arrow", "isodate", "dateparser", "pendulum", "parsedatetime", "yaml"}:
+            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "holidays", "tzdata", "pytz", "iso8601", "arrow", "isodate", "dateparser", "pendulum", "parsedatetime", "yaml", "ruamel.yaml"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1521,7 +1539,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1534,6 +1552,10 @@ class Compiler:
                     and isinstance(receiver.value.value, ast.Name)
                     and self.imports.get(receiver.value.value.id) == XML_PACKAGE):
                 return "xml", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "yaml"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == RUAMEL_PACKAGE):
+                return RUAMEL_IMPORT, node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "numbers"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == BABEL_PACKAGE):
@@ -3825,6 +3847,37 @@ class Compiler:
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == (RUAMEL_IMPORT, "YAML")):
+            ctor = node.func.value
+            if (node.func.attr != "load" or len(node.args) != 1 or node.keywords or ctor.args
+                    or len(ctor.keywords) != 1 or ctor.keywords[0].arg != "typ"
+                    or not isinstance(ctor.keywords[0].value, ast.Constant)
+                    or type(ctor.keywords[0].value.value) is not str or ctor.keywords[0].value.value != "safe"):
+                self.error(node, "ruamel.yaml requires immediate YAML(typ='safe').load(one positional literal str)")
+            arg = node.args[0]
+            if (not isinstance(arg, ast.Constant) or type(arg.value) is not str
+                    or not arg.value.isascii() or not 1 <= len(arg.value) <= 4096):
+                self.error(arg, "ruamel.yaml load requires literal ASCII str of 1..4096 bytes")
+            token = arg.value
+            if token in ("true", "True", "TRUE", "false", "False", "FALSE"):
+                kind, method = Type.BOOL, "load_boolean"
+            elif token in ("null", "Null", "NULL", "~"):
+                kind, method = Type.NONE, "load_null"
+            elif re.fullmatch(r"[+-]?[0-9]+", token):
+                digits = token.lstrip("+-").lstrip("0") or "0"
+                if len(digits) > 39:
+                    self.error(arg, "ruamel.yaml decimal integer exceeds signed i128 range")
+                n = int(digits) * (-1 if token.startswith("-") else 1)
+                if not -(1 << 127) <= n < (1 << 127):
+                    self.error(arg, "ruamel.yaml decimal integer exceeds signed i128 range")
+                kind, method = Type.INT, "load_integer"
+            elif re.fullmatch(r"[A-Za-z]+(?: +[A-Za-z]+)*", token):
+                kind, method = Type.STR, "load_string"
+            else:
+                self.error(arg, "ruamel.yaml scalar outside safe YAML 1.2 subset")
+            self.needs_ruamel = True
+            return Value(kind, f"py_ruamel::{method}({rust_string(token)}, {self.location(node)})")
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and isinstance(node.func.value.func, ast.Attribute)
                 and self.tzdata_files_call(node.func.value.func.value)):
             join = node.func.value
@@ -3999,6 +4052,8 @@ class Compiler:
             self.error(node, "dateparser.parse is supported only in immediate .isoformat() calls")
         if binding in (("yaml", "safe_load"), ("yaml", "safe_dump")):
             return self.yaml_scalar_call(node, binding[1], scope)
+        if binding == (RUAMEL_IMPORT, "YAML"):
+            self.error(node, "ruamel.yaml YAML requires immediate safe load of a supported literal scalar")
         if binding == ("parsedatetime", "Calendar"):
             self.error(node, "parsedatetime Calendar requires immediate numeric parse projections")
         if binding == ("isodate", "parse_date"):
@@ -6164,6 +6219,7 @@ class Compiler:
                                          (self.needs_pendulum, "py_pendulum", "pendulum.rs"),
                                          (self.needs_dateparser, "py_dateparser", "dateparser.rs"),
                                          (self.needs_yaml_scalar, "py_yaml_scalar", "yaml_scalar.rs"),
+                                         (self.needs_ruamel, "py_ruamel", "ruamel_yaml.rs"),
                                          (self.needs_parsedatetime, "py_parsedatetime", "parsedatetime.rs"),
                                          (self.needs_isodate, "py_isodate", "isodate.rs"),
                                          (self.needs_iso8601, "py_iso8601", "iso8601.rs"),

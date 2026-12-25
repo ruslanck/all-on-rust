@@ -2682,6 +2682,41 @@ signed i128, либо точных булевых слов YAML 1.1 true/false/y
 В готовой программе нет Python, PyYAML или общего YAML-десериализатора.
 Linux x86_64 проверен; Windows не проверен.
 
+## ruamel.yaml: безопасное подмножество скаляров YAML 1.2
+
+~~~python
+from ruamel.yaml import YAML
+print(YAML(typ='safe').load('0012'))  # 12 (десятичное число)
+print(YAML(typ='safe').load('yes'))   # строка yes, не bool
+print(YAML(typ='safe').load('True'))  # True
+print(YAML(typ='safe').load('null'))  # None
+~~~
+
+Только непосредственный `YAML(typ='safe').load(литерал str)` без других
+параметров и сохранённого YAML-объекта. Поддержаны прямой и алиасный импорт
+`ruamel.yaml`, `from ruamel.yaml import YAML` (включая алиас) и
+`from ruamel import yaml` (включая алиас). Литерал 1..4096 ASCII байтов:
+десятичные `[+-]?[0-9]+` в знаковом i128 (ведущие нули остаются десятичными);
+`true`, `True`, `TRUE`, `false`, `False`, `FALSE`; `null`, `Null`, `NULL`, `~`;
+или слова из ASCII букв, разделённые одним или несколькими пробелами,
+без внешних пробелов. Остальные регистры булевых/null слов остаются
+строками; `yes`, `no`, `on`, `off` также строки согласно YAML 1.2.
+Проверка статического типа литерала в трансляторе; фактическое числовое
+преобразование и возвращение скаляра в скомпилированном Rust. Скаляры
+используются в пределах существующего типизированного подмножества
+(int, bool, str, None как выражение, не в переменной).
+Нет динамических строк, кавычек внутри YAML, других числовых форм, float,
+коллекций, комментариев/переводов строк, тегов, якорей/алиасов YAML,
+директив, файлов/потоков, иных режимов загрузки и API. За пределами
+подмножества транслятор явно отвергает исходник, не загружает его никаким
+Python YAML-парсером и не выполняет данные. Нативный Rust без Python runtime,
+внешних зависимостей или I/O. Независимая сверка с официальным
+[ruamel.yaml 0.19.1](https://pypi.org/project/ruamel.yaml/0.19.1/),
+`ruamel_yaml-0.19.1-py3-none-any.whl`, SHA-256
+`27592957fedf6e0b62f281e96effd28043345e0e66001f97683aa9a40c667c93`,
+CPython 3.12.16 Linux x86_64 без опциональных C-расширений.
+Windows и другие версии не проверены.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4020,6 +4055,7 @@ python3 tests/shim_conformance.py --reference-dir /path/to/two-pinned-wheels
 python3 tests/holidays_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/tzdata_conformance.py --reference /path/to/tzdata-2026.6-py2.py3-none-any.whl
 python3 tests/yaml_conformance.py --reference /path/to/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+python3 tests/ruamel_yaml_conformance.py --reference /path/to/ruamel_yaml-0.19.1-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
