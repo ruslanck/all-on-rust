@@ -243,6 +243,7 @@ def main():
                 "http": ([], ["HTTPStatus"]),
                 "toml": ([], ["loads"]),
                 "tomli": ([], ["loads"]),
+                "tomli_w": ([], ["dumps"]),
                 "tomllib": ([], ["loads"]),
                 "configparser": ([], ["ConfigParser"]),
                 "shlex": ([], ["split"]),
@@ -505,6 +506,8 @@ def main():
                     expected["required_use"] = 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'
                 if name == "tomli":
                     expected["required_use"] = 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'
+                if name == "tomli_w":
+                    expected["required_use"] = 'dumps(one positional inline dict display of 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and typed str/i128/bool values); each value evaluated once in order, str <=4096 UTF-8 bytes; default key quoting and escaping, no kwargs, duplicates, floats, unpacking, nested values, files or other API'
                 if name == "tomllib":
                     expected["required_use"] = "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"
                 if name == "xml":
@@ -6340,6 +6343,50 @@ print(parse('x=170141183460469231731687303715884105727')['x'])
             path.write_text(tl_backport+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_toml' not in b.stdout
         check('tomli: unused imports do not embed parser',tomli_native_lazy)
+        tw = "import tomli_w as tw\nfrom tomli_w import dumps as write_toml\n"
+        def tomli_w_native():
+            folder,path=case(tw+"""
+def first() -> str:
+    print("first")
+    return "a\\t\\n\\x7f🦀"
+def second() -> int:
+    print("second")
+    return -5
+print(write_toml({"sp ace":first(),"x":second(),"é":"\\x01\\x80","":True}))
+print(tw.dumps({}))
+print(tw.dumps({"min":-170141183460469231731687303715884105728, "max":170141183460469231731687303715884105727, "flag":False}))
+""")
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_tomli_w' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            expected='first\nsecond\n"sp ace" = "a\t\\n\\u007f🦀"\nx = -5\n"é" = "\\u0001\x80"\n"" = true\n\n\nmin = -170141183460469231731687303715884105728\nmax = 170141183460469231731687303715884105727\nflag = false\n\n'
+            assert got.returncode==0 and not got.stderr and got.stdout==expected.encode(),desc(got)
+        check('tomli_w: native mixed scalars, insertion order, escapes, evaluation order',tomli_w_native)
+        for statement in (
+            "write_toml()", "write_toml({},1)", "write_toml(obj={})", "write_toml({},multiline_strings=True)",
+            "write_toml(*[{}])", "write_toml([])", "write_toml({**{}})", "write_toml({1:2})",
+            "write_toml({'k':1,'k':2})", "write_toml({'k':1.5})", "write_toml({'k':None})",
+            "write_toml({'k':b'hi'})", "write_toml({'k':[]})", "write_toml({'k':{}})",
+            "write_toml({'k':2j})", "write_toml({'k':'\\ud800'})", "write_toml({'\\ud800':1})",
+            "write_toml({('x'+'y'):1})", "write_toml({str(1):2})",
+            "write_toml({'+':'x'*1},indent=2)", "tw.dump({},open('MUST_NOT_EXIST','w'))",
+            "from tomli_w import *","from tomli_w import dump","import tomli_w as print",
+            "from tomli_w import dumps as __builtins__","tw=1","write_toml=2",
+            "write_toml({'k':open('MUST_NOT_EXIST','w')})",
+            "write_toml("+repr({'x'*257:1})+")",
+            "write_toml("+repr({'x':'x'*4097})+")",
+            "write_toml("+repr({str(n):n for n in range(65)})+")",
+        ):
+            check('tomli_w: atomic reject '+statement[:90],rejection,tw+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        def tomli_w_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(tw+'print(1)\n',encoding='utf-8');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_tomli_w' not in b.stdout
+        check('tomli_w: unused imports do not embed serializer',tomli_w_lazy)
         tl = "from tomllib import loads as parse\n"
         check("tomllib: look up typed root and table keys with alias", positive, tl + """
 x = parse('color="blue"\\n[room]\\nChecked=true\\nlevel=+1_000')

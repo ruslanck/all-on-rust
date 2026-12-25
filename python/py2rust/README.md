@@ -2799,6 +2799,39 @@ ASCII до 4096 байт. Пустые строки, пробелы, LF/CRLF и 
 Windows не проверен; нет Python или сторонних библиотек Rust в
 скомпилированной программе.
 
+## tomli-w: подмножество tomli-w 1.2.0
+
+~~~python
+from tomli_w import dumps
+print(dumps({"name": "desk", "count": 12, "enabled": True}))
+# name = "desk"
+# count = 12
+# enabled = true
+~~~
+
+Только `dumps` с одним позиционным inline-словарём, от 0 до 64
+уникальных литеральных Unicode-строковых ключей (каждый до 256
+байт UTF-8, разрешены пустые строки). Значения — выражения типов
+`str`, signed i128 `int` или `bool`. Все вычисляются один раз
+слева направо до сериализации. Строковые значения ограничены 4096
+байтами UTF-8; слишком длинные литералы отвергаются при переводе,
+динамические строки — при выполнении с диагностикой Py2Rust.
+Дубликаты ключей и lone surrogates не поддерживаются.
+Результат — строка; сохраняется исходный порядок, стандартное
+представление bare ASCII ключей, кавычек, экранирований, табуляций
+и Unicode; пустой словарь даёт пустую строку. Числа сериализуются
+десятичными, bool в нижнем регистре. Нативный Rust не использует
+Python или сторонние crates. Нет поддержки произвольных словарей,
+вычисляемых ключей, распаковки, вложений, float/date/bytes/None,
+опций, файлов, dump или других API. Не заявляется общая совместимость
+с ошибками или полным API библиотеки.
+
+Проверено на CPython 3.12.16 Linux x86_64 с официальным
+[tomli-w 1.2.0](https://pypi.org/project/tomli-w/1.2.0/),
+колесо `tomli_w-1.2.0-py3-none-any.whl`, SHA-256
+`188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90`.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4138,6 +4171,7 @@ python3 tests/holidays_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/tzdata_conformance.py --reference /path/to/tzdata-2026.6-py2.py3-none-any.whl
 python3 tests/yaml_conformance.py --reference /path/to/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/ruamel_yaml_conformance.py --reference /path/to/ruamel_yaml-0.19.1-py3-none-any.whl
+python3 tests/tomli_w_conformance.py --reference /path/to/tomli_w-1.2.0-py3-none-any.whl
 python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
 python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl

@@ -572,6 +572,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "sys": ModuleAdapter({"argv": Value(Type.SYS_ARGV, "")}, {}),
     "toml": ModuleAdapter({}, {"loads": 1}),
     "tomli": ModuleAdapter({}, {"loads": 1}),
+    "tomli_w": ModuleAdapter({}, {"dumps": 1}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -766,6 +767,7 @@ def capabilities() -> dict:
                 **({"required_use": GRAPHLIB_REQUIRED_USE} if name == "graphlib" else {}),
                 **({"required_use": 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'} if name == "toml" else {}),
                 **({"required_use": 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'} if name == "tomli" else {}),
+                **({"required_use": 'dumps(one positional inline dict display of 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and typed str/i128/bool values); each value evaluated once in order, str <=4096 UTF-8 bytes; default key quoting and escaping, no kwargs, duplicates, floats, unpacking, nested values, files or other API'} if name == "tomli_w" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1051,6 +1053,7 @@ class Compiler:
         self.needs_graphlib = False
         self.needs_colorsys = False
         self.needs_toml = False
+        self.needs_tomli_w = False
         self.needs_config = False
         self.needs_shlex = False
         self.needs_fnmatch = False
@@ -1311,6 +1314,8 @@ class Compiler:
                 self.error(alias, "toml imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "tomli" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "tomli imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "tomli_w" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "tomli_w imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
@@ -3180,6 +3185,36 @@ class Compiler:
         # diagnostic paths are unreachable for the validated overlapping grammar.
         return self.toml_loads(node)
 
+    def tomli_w_dumps(self, node: ast.Call, scope: Scope) -> Value:
+        if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+            self.error(node, "tomli_w.dumps needs one positional inline dictionary")
+        source = node.args[0]
+        if (not isinstance(source, ast.Dict) or len(source.keys) > 64
+                or any(k is None for k in source.keys)):
+            self.error(source, "tomli_w.dumps requires 0..64 explicit inline dictionary pairs")
+        seen: set[str] = set()
+        pairs = []
+        scalar = {Type.STR: "Str", Type.INT: "Int", Type.BOOL: "Bool"}
+        for k, v in zip(source.keys, source.values):
+            if (not isinstance(k, ast.Constant) or type(k.value) is not str
+                    or any(0xd800 <= ord(c) <= 0xdfff for c in k.value)
+                    or len(k.value.encode("utf-8")) > 256):
+                self.error(k, "tomli_w keys must be literal Unicode scalar strings of at most 256 UTF-8 bytes")
+            if k.value in seen:
+                self.error(k, "tomli_w duplicate keys are outside the supported subset")
+            seen.add(k.value)
+            val = self.expr(v, scope)
+            constructor = scalar.get(val.kind)
+            if constructor is None:
+                self.error(v, "tomli_w values must be typed str, signed i128 int, or bool")
+            if isinstance(v, ast.Constant) and type(v.value) is str and len(v.value.encode("utf-8")) > 4096:
+                self.error(v, "tomli_w string exceeds 4096 UTF-8 bytes")
+            pairs.append(f"({rust_string(k.value)}, py_tomli_w::Scalar::{constructor}({val.text}))")
+        # Vec elements evaluate once in insertion order; serialization only
+        # begins after the entire dictionary's scalar expressions finish.
+        self.needs_tomli_w = True
+        return Value(Type.STR, f"py_tomli_w::dumps(vec![{', '.join(pairs)}], {self.location(node)})")
+
     def toml_loads(self, node: ast.Call) -> Value:
         if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
             self.error(node, "tomllib.loads needs one positional TOML string literal")
@@ -4839,6 +4874,8 @@ class Compiler:
             return self.legacy_toml_loads(node)
         if binding == ("tomli", "loads"):
             return self.legacy_toml_loads(node, "tomli")
+        if binding == ("tomli_w", "dumps"):
+            return self.tomli_w_dumps(node, scope)
         if binding == ("tomllib", "loads"):
             return self.toml_loads(node)
         if binding == ("configparser", "ConfigParser"):
@@ -5316,6 +5353,8 @@ class Compiler:
                 self.error(node, "module annotations with toml require an unshadowed __annotations__")
             if any(mod == "tomli" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomli require an unshadowed __annotations__")
+            if any(mod == "tomli_w" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with tomli_w require an unshadowed __annotations__")
             if any(mod == "tomllib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
             if any(mod == "html" for mod, _ in self.imports.values()):
@@ -6268,6 +6307,7 @@ class Compiler:
                                          (self.needs_tempfile, "py_tempfile", "tempfile.rs"),
                                          (self.needs_glob, "py_glob", "glob.rs"),
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
+                                         (self.needs_tomli_w, "py_tomli_w", "tomli_w.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),
                                          (self.needs_email, "py_email", "email_datetime.rs"),
