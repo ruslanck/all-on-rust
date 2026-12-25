@@ -275,6 +275,7 @@ def main():
                 "yarl": ([], ["URL"]),
                 "decorator": ([], ["decorator"]),
                 "tqdm": ([], ["tqdm"]),
+                "addict": ([], ["Dict"]),
                 "wrapt": ([], ["ObjectProxy"]),
                 "structlog": ([], ["ReturnLogger"]),
                 "loguru": ([], []),
@@ -340,6 +341,8 @@ def main():
                     expected["required_use"] = 'one immediate top-level @decorator(caller) on a plain int-returning function with 0..4 required ordinary positional int parameters; preceding plain caller has unannotated callback plus identical int parameters and int return; direct callback calls only, no recursion, dynamic values, options, variadic or other decorators; static Rust original and wrapper preserve target signature'
                 if name == "tqdm":
                     expected["required_use"] = 'immediate for over tqdm(one positional inline list/tuple display of 0..4096 int/i128 expressions, disable=True literal) or tqdm(range(1..3 positional int/i128 expressions), disable=True literal); range length <=4096, nonzero step, unshadowed builtin; evaluate inputs once in order, yield ints lazily with no progress output; no TQDM_ environment overrides, named sources, stored wrappers, options, enabled rendering or other APIs'
+                if name == "addict":
+                    expected["required_use"] = 'immediate Dict(one positional inline dict display).existing_field; 1..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Dict method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins; no dynamic keys, missing/autovivification, stored Dict, mutation, other options or APIs'
                 if name == "wrapt":
                     expected["required_use"] = 'immediate ObjectProxy(one positional int/i128, bool, str, or list[int] expression).__wrapped__; evaluate once and return original supported value, list aliases retained; 0..65536 UTF-8 bytes for str, 0..4096 list items; no stored proxy, forwarded attributes, proxy mutation, other types/options or APIs'
                 if name == "structlog":
@@ -2453,6 +2456,59 @@ print(x)
             path.write_text(tqdm_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_tqdm' not in b.stdout
         check('tqdm: unused import changes no generated code',tqdm_lazy)
+        addict_prefix='from addict import Dict as D\nimport addict as A\n'
+        def addict_native_smoke():
+            folder,path=case(addict_prefix+'''def value(n: int) -> int:
+    print("value", n)
+    return n
+print(D({"a":value(1), "b":value(2), "a":value(3)}).a)
+print(A.Dict({"x":-170141183460469231731687303715884105728}).x)
+print(D({"x":+170141183460469231731687303715884105727}).x)
+a=D({"a":D({"x":value(4)}).x,"b":value(5)}).a
+alias=a
+a=8
+print(alias,a)
+print(D({BOUND_PAIRS}).a)
+print(D({LONG_KEY:42}).LONG_ATTR)
+print(False and bool(D({"a":1//0}).a))
+print(True or bool(D({"a":1//0}).a))
+'''.replace('BOUND_PAIRS',','.join(f'"a":{i}' for i in range(4096))).replace('LONG_KEY',repr('a'*64)).replace('LONG_ATTR','a'*64))
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_addict' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'value 1\nvalue 2\nvalue 3\n3\n-170141183460469231731687303715884105728\n170141183460469231731687303715884105727\nvalue 4\nvalue 5\n4 8\n4095\n42\nFalse\nTrue\n',desc(got)
+        check('addict: native projection, all value evaluation, last duplicate, scalar and caps',addict_native_smoke)
+        for statement in (
+            'stored=D({"a":1})','print(D)','D({"a":1})','print(D().a)','print(D({}).a)',
+            'print(D({"a":1},{"b":2}).a)','print(D(a=1).a)','print(D(*[{"a":1}]).a)',
+            'print(D({"a":1},**{}).a)','print(D({**{"a":1}}).a)','print(D([("a",1)]).a)',
+            'print(D({1:2}).a)','print(D({"a":True}).a)','print(D({"a":"b"}).a)',
+            'print(D({"a":1.0}).a)','print(D({"a":[1]}).a)','print(D({"a":{"b":2}}).a)',
+            'print(D({"a":1}).b)','print(D({"a":1})["a"])','D({"a":1}).a=2',
+            'del D({"a":1}).a','D({"a":1}).a()','print(D({"a":1}).__class__)',
+            'print(D({"a":1,"__parent":2}).a)','print(D({"a":1,"é":2}).a)',
+            'print(D({"a":1,"class":2}).a)','print(D({"a":1,"keys":2}).a)',
+            'print(D({"get":1}).get)','print(D({"freeze":1}).freeze)',
+            'print(D({"a":1,"_a":2}).a)','print(D({"a":1,"a-b":2}).a)',
+            'print(D({"a":1,"'+'a'*65+'":2}).a)',
+            'from addict import *','from addict import other','from addict.addict import Dict',
+            'import addict as print','from addict import Dict as __annotations__',
+            'D=2','D(open("MUST_NOT_EXIST","w")).a',
+            'print(D({'+','.join('"a":1' for _ in range(4097))+'}).a)',
+        ):
+            check('addict: atomic reject '+statement[:90],rejection,addict_prefix+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        check('addict: dynamic key rejected',rejection,addict_prefix+'k="a"\nprint(D({k:1}).a)\n',line=4)
+        check('addict: unselected value division by zero',runtime_reject,addict_prefix+'print(D({"a":1,"b":1//0}).a)\n',3,b'division by zero')
+        check('addict: overwritten value division by zero',runtime_reject,addict_prefix+'print(D({"a":1//0,"a":2}).a)\n',3,b'division by zero')
+        def addict_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(addict_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_addict' not in b.stdout
+        check('addict: unused imports change no generated code',addict_lazy)
         wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
         def wrapt_native_smoke():
             folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:

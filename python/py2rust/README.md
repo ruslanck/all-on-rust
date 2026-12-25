@@ -2249,6 +2249,37 @@ membership, итерация, мутация, прочие методы/типы
 не проверялось. Нативный Rust реализован независимо, Python при запуске
 бинарника не требуется. Linux x86_64 проверен; Windows нет.
 
+## addict: непосредственный доступ к существующему полю Dict
+
+~~~python
+from addict import Dict
+print(Dict({"first": 1, "second": 2, "first": 3}).first)  # 3
+~~~
+
+Разрешён только непосредственный `Dict({...}).field`: один
+позиционный inline словарь из 1–4096 явно перечисленных пар.
+Все ключи — строковые литералы, публичные ASCII-имена длиной
+1–64 байта (`[A-Za-z][A-Za-z0-9_]{0,63}`), не ключевые слова и не
+имена методов dict или Dict (clear, copy, deepcopy, freeze, fromkeys,
+get, items, keys, pop, popitem, setdefault, to_dict, unfreeze, update,
+values). Значения — выражения non-bool int в пределах signed i128.
+Поле должно присутствовать в буквальном отображении. Все значения
+вычисляются один раз слева направо, включая невыбранные и
+перезаписанные; последняя пара с выбранным ключом определяет
+результат. Компилятор статически разрешает поле, Rust выполняет
+нативную проекцию вычисленных значений без объекта Python.
+Поддерживаются обычные импорты и публичные ASCII-псевдонимы.
+Динамические и отсутствующие ключи, autovivification, коллизии
+с методами, приватные/недопустимые имена, распаковка **,
+kwargs, хранение/изменение Dict, вложенные словари и другие API
+отклоняются явно; это не реализация общего класса addict.Dict.
+
+Официальное чистое колесо addict 2.4.0, SHA-256
+`249bb56bbfd3cdc2a004ea0ff4c2b6ddc84d53bc2194761636eb314d5cfa5dfc`,
+использовано только в синтетических эталонных проверках CPython
+3.12.16; независимый Rust, без кода/данных пакета и Python runtime.
+Linux x86_64 проверен; Windows нет.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -3577,6 +3608,7 @@ python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedc
 python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl
 python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl
 python3 tests/pyrsistent_conformance.py --reference /path/to/pyrsistent-0.20.0-py3-none-any.whl
+python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-any.whl
 python3 tests/six_conformance.py --reference /path/to/six-1.17.0-py2.py3-none-any.whl
 python3 tests/boltons_conformance.py --reference /path/to/boltons-26.2.0-py3-none-any.whl
 python3 tests/more_itertools_conformance.py  # эталон more-itertools 11.2.1
