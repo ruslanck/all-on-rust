@@ -1,0 +1,33 @@
+{
+  "python_version": "3.12.10",
+  "rust_version": "1.96.0",
+  "rust_target": "x86_64-pc-windows-gnu",
+  "rust_release_manifest": "https://static.rust-lang.org/dist/channel-rust-1.96.0.toml",
+  "rust_release_date": "2026-05-28",
+  "artifacts": [
+    {
+      "file": "python-3.12.10-embed-amd64.zip",
+      "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+      "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3",
+      "official_digest_reference": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip.sigstore"
+    },
+    {
+      "file": "rustc-1.96.0-x86_64-pc-windows-gnu.tar.xz",
+      "url": "https://static.rust-lang.org/dist/2026-05-28/rustc-1.96.0-x86_64-pc-windows-gnu.tar.xz",
+      "sha256": "6472d5d19eebeaed5d611a073192bd8e2c378aa0fc4cd3fe514510b0aadeaff2",
+      "component": "rustc"
+    },
+    {
+      "file": "rust-std-1.96.0-x86_64-pc-windows-gnu.tar.xz",
+      "url": "https://static.rust-lang.org/dist/2026-05-28/rust-std-1.96.0-x86_64-pc-windows-gnu.tar.xz",
+      "sha256": "4502f0fdac8151b874723acb771cc5dca9a33df9f12a40081947909058bb46dc",
+      "component": "rust-std-x86_64-pc-windows-gnu"
+    },
+    {
+      "file": "rust-mingw-1.96.0-x86_64-pc-windows-gnu.tar.xz",
+      "url": "https://static.rust-lang.org/dist/2026-05-28/rust-mingw-1.96.0-x86_64-pc-windows-gnu.tar.xz",
+      "sha256": "092d13da42e200ce37b5caa2443fc43e991eac64fb5e2e178fb220cff799a995",
+      "component": "rust-mingw"
+    }
+  ]
+}

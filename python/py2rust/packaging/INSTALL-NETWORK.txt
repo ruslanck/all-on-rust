@@ -1,0 +1,11 @@
+Py2Rust One-click 0.1.0
+
+Internet is needed once during installation. Setup downloads approximately
+145 MB directly from python.org and static.rust-lang.org, verifies the pinned
+SHA-256 hashes, and installs private copies of Python and Rust. Allow at least
+2 GB free during installation (about 820 MB installed). After installation,
+translation, compilation and execution work locally without Internet.
+
+No administrator access, PATH change, Visual Studio, Python install, Rustup,
+Cargo or file association change is required. The converter supports a
+documented subset of Python and libraries, not arbitrary Python code.
