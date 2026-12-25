@@ -129,6 +129,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [idna](https://pypi.org/project/idna/3.22/) | encode/decode ограниченных IDNA2008 имён, Punycode для Latin-1/Russian lowercase, без сети. |
 | [charset-normalizer](https://pypi.org/project/charset-normalizer/3.5.3/) | Немедленное from_bytes(bytes).best().encoding для строго ограниченного ASCII/UTF-8; не общий детектор. |
 | [chardet](https://pypi.org/project/chardet/7.7.0/) | detect(bytes)["encoding" / "confidence" / "mime_type"] для ограниченного непустого ASCII. |
+| [emoji](https://pypi.org/project/emoji/2.16.0/) | demojize(str, language="en") для 86 явно перечисленных последовательностей и ограниченного текста. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1100,6 +1101,32 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## emoji: ограниченное преобразование эмодзи в английские имена
+
+```python
+from emoji import demojize
+print(demojize("Привет 😀❤️👍🏽", language="en"))
+# Привет :grinning_face::red_heart::thumbs_up_medium_skin_tone:
+```
+
+Явный import emoji или from emoji import demojize (алиасы допустимы).
+Один позиционный str, необязательный литерал `language="en"` (также по умолчанию).
+Результат str, аргумент вычисляется один раз. До 4096 байт UTF-8 во входе,
+пустая строка допустима. Разрешены ASCII U+0000…007F, русские буквы
+U+0410…044F и U+0401/U+0451, а также следующие 86 эмодзи-последовательностей:
+
+😀 😃 😄 😁 😆 😅 😂 🤣 😊 🙂 🙃 😉 😍 🥰 😘 😎 🤔 😢 😭 😡 😴 👍 👎 🙏 👋 👏 💪 🔥 🎉 ✅ ❌ ⚠ ⚠️ ❤️ ❤ ♥ ♥️ ⭐ 🚀 🐍 🐶 🐱 🍎 🍕 ☕ 💡 💻 👩 👨 🧑 👩‍💻 👨‍💻 🧑‍💻 👍🏻 👍🏼 👍🏽 👍🏾 👍🏿 🇷🇺 🇺🇸 🇨🇳 🇩🇪 1️⃣ 1⃣ #️⃣ #⃣ *️⃣ *⃣ 0️⃣ 0⃣ 2️⃣ 2⃣ 3️⃣ 3⃣ 4️⃣ 4⃣ 5️⃣ 5⃣ 6️⃣ 6⃣ 7️⃣ 7⃣ 8️⃣ 8⃣ 9️⃣ 9⃣
+
+Точный выбор самого длинного токена при совпадении. Разрешённый обычный текст
+не изменяется. Неперечисленные символы и эмодзи, другие флаги, неполные
+последовательности, отдельные ZWJ/вариационные селекторы/модификаторы тона
+не поддерживаются: ValueError с координатой исходника. Это не полный словарь
+Unicode или универсальный детектор. Без других языков, delimiters, version,
+handle_version, emojize и иных API; без Python runtime. Английские имена
+проверены по emoji 2.16.0, лицензия BSD сохранена в native/emoji.rs, лицензия
+исходных Unicode-данных в native/UNICODE-LICENSE.txt. Проверены CPython
+3.12.16 и Rust 1.96 на Linux x86_64; Windows не проверялся.
 
 ## chardet: ограниченные проекции детектора ASCII
 
@@ -2694,6 +2721,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/emoji_conformance.py --reference /path/to/emoji-2.16.0-py3-none-any.whl
 python3 tests/chardet_conformance.py --reference /path/to/chardet-7.7.0-py3-none-any.whl
 python3 tests/charset_normalizer_conformance.py
 python3 tests/idna_conformance.py --reference /path/to/idna-3.22-py3-none-any.whl

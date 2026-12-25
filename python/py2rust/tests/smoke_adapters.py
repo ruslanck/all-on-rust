@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "emoji": ([], ["demojize"]),
                 "chardet": ([], ["detect"]),
                 "charset_normalizer": ([], ["from_bytes"]),
                 "idna": ([], ["encode", "decode"]),
@@ -312,6 +313,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "emoji":
+                    expected["required_use"] = "demojize(str) -> str, exactly one positional str plus optional literal language='en'; <=4096 UTF-8 bytes, ASCII and Russian letters plus 86 specified emoji sequences with longest matching; no arbitrary Unicode, custom delimiters, options or general emoji vocabulary"
                 if name == "chardet":
                     expected["required_use"] = "immediate detect(bytes)[literal encoding/confidence/mime_type], exactly one positional bytes argument; 1..4096 printable ASCII plus TAB/LF/CR, excluding escape/markup markers and binary magic; language and other keys/options unsupported; no general detector or dict"
                 if name == "charset_normalizer":
@@ -1880,6 +1883,48 @@ print(D(b"\\t\\r\\n")["encoding"])
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_chardet {" in out.stdout)==used
         check("chardet: runtime included only on actual use",chardet_runtime_inclusion)
+        em_prefix='import emoji as E\nfrom emoji import demojize as D\n'
+        def emoji_native_smoke():
+            folder,path=case(em_prefix+'''def seen(s: str)->str:
+    print(len(s))
+    return s
+print(D(seen('Привет 😀❤️👍🏽'),language='en'))
+print(E.demojize('abc1️⃣🇷🇺👩‍💻'))
+print(D(''),D('plain 123 # *'))
+''')
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout=="12\nПривет :grinning_face::red_heart::thumbs_up_medium_skin_tone:\nabc:keycap_1::Russia::woman_technologist:\n plain 123 # *\n".encode(),desc(actual)
+        check("emoji: supported longest-match sequences",emoji_native_smoke)
+        def emoji_capacity_smoke():
+            folder,path=case(em_prefix+"print(len(D("+repr('😀'*1024)+")))\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==str(1024*len(':grinning_face:')).encode()+b"\n",desc(actual)
+        check("emoji: full bounded byte length",emoji_capacity_smoke)
+        for statement in ('D()', 'D(1)', 'D(True)','D(b"abc")','D(None)', 'D("a","b")','D(string="a")','D(*["a"])','D("a",language="ru")','lang="en";D("a",language=lang)','D("a",delimiters=("_","_"))','D("a",version=1)','D("a",handle_version="")','D("a",**{})','from emoji import *','from emoji import emojize','from emoji import demojize as print','import emoji as __annotations__'):
+            check("emoji: atomic reject "+statement,rejection,em_prefix+statement+"\n",line=3)
+        for data in ('🦄','é','\u200d','\ufe0e','\ufe0f','👍\u200d😀','👩\u200d','🇷','🇬🇧','1\ufe0f','\u20e3','👍🏼\ufe0f','😀'*1024+'a'):
+            check("emoji: reject out-of-scope text",runtime_reject,em_prefix+'print(D('+repr(data)+'))\n',3,b"ValueError: outside supported emoji")
+        def emoji_runtime_inclusion():
+            for source,used in (("print(7)",False),("import emoji\nprint(7)",False),(em_prefix+"print(D('hello'))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_emoji" in out.stdout)==used,desc(out)
+        check("emoji: runtime included only on actual use",emoji_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
