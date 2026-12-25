@@ -2178,6 +2178,37 @@ CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
 `python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl`
 загружает проверенный wheel только через PYTHONPATH эталона (без установки).
 
+## pyrsistent: неизменяемые векторы целых
+
+~~~python
+from pyrsistent import pvector
+old = pvector([1, 2])
+new = old.append(3)
+print(old, new)  # pvector([1, 2]) pvector([1, 2, 3])
+print(new[-1], len(new), bool(new))
+~~~
+
+`pvector()` или один позиционный inline-список/кортеж из 0–4096
+выражений точного типа int/i128 (без bool). Только позиционный
+`append(int)`: возвращает новый неизменяемый вектор, исходное значение
+и его алиасы сохраняются. Порядок элементов и вычисление аргументов
+слева направо один раз; поддержаны переменные, повторный append и цепочки.
+Реализация хранит Rc<Vec<i128>>, а append копирует ограниченный вектор;
+это семантика значения, а не утверждение о структуре или асимптотике
+оригинального persistent radix tree. Допустимы len, truth, индексы
+целых (включая отрицательные), вывод/str/простая интерполяция.
+Неверный индекс — IndexError (нормализованный индекс как в pure Python
+эталоне); рост свыше 4096 элементов отклоняется явно. Именованные
+исходные списки, распаковка, другие типы, kwargs, срезы, сравнение,
+membership, итерация, мутация, прочие методы/типы и API не поддержаны.
+
+Эталон: официальное чистое колесо pyrsistent 0.20.0
+`pyrsistent-0.20.0-py3-none-any.whl`, SHA-256
+`c55acc4733aad6560a7f5f818466631f07efc001fd023f34a6c203f8b6df0f0b`,
+только синтетические проверки CPython 3.12.16; C-расширение отдельно
+не проверялось. Нативный Rust реализован независимо, Python при запуске
+бинарника не требуется. Linux x86_64 проверен; Windows нет.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -3504,6 +3535,7 @@ python3 tests/bidict_conformance.py --reference-wheel /path/to/bidict-0.24.1-py3
 python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedcontainers-2.4.0-py2.py3-none-any.whl
 python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl
 python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl
+python3 tests/pyrsistent_conformance.py --reference /path/to/pyrsistent-0.20.0-py3-none-any.whl
 python3 tests/six_conformance.py --reference /path/to/six-1.17.0-py2.py3-none-any.whl
 python3 tests/boltons_conformance.py --reference /path/to/boltons-26.2.0-py3-none-any.whl
 python3 tests/more_itertools_conformance.py  # эталон more-itertools 11.2.1

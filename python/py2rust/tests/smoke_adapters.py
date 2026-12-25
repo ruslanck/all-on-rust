@@ -265,6 +265,7 @@ def main():
                 "more_itertools": ([], ["chunked"]),
                 "toolz": ([], ["partition_all"]),
                 "cachetools": ([], ["LRUCache"]),
+                "pyrsistent": ([], ["pvector"]),
                 "sortedcontainers": ([], ["SortedList"]),
                 "bidict": ([], ["bidict"]),
                 "immutables": ([], ["Map"]),
@@ -391,6 +392,8 @@ def main():
                     expected["required_use"] = "Map() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional set(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
                 if name == "bidict":
                     expected["required_use"] = "bidict() or one positional inline dict of 0..4096 str pairs (each <=4096 UTF-8 bytes); last duplicate key wins before duplicate-value validation; read-only inverse, aliases, str lookup, len/truth; no object formatting, mutations, membership, comparisons or other APIs"
+                if name == "pyrsistent":
+                    expected["required_use"] = "pvector() or one positional inline list/tuple of 0..4096 exact nonbool int/i128 expressions; append(one positional int) returns a new immutable vector preserving old aliases; chaining, len/truth/index/display; max4096 elements, no slices, comparisons, membership, iteration, mutation or other APIs"
                 if name == "sortedcontainers":
                     expected["required_use"] = "SortedList() or one positional/iterable= inline list/tuple of 0..4096 exact int/i128 expressions; named or immediate constructor .add and .bisect_left one positional/value= int; shared aliases, len/truth/index/display; max4096 elements; no keyed sorting, membership/comparisons, iteration or other APIs"
                 if name == "cachetools":
@@ -1488,6 +1491,62 @@ print(e.is_set())
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_cachetools {" in out.stdout)==used
         check("cachetools: runtime included only on actual use",cache_runtime_inclusion)
+        pvector_prefix="from pyrsistent import pvector as P\n"
+        def pvector_native_smoke():
+            folder,path=case(pvector_prefix+"""
+import pyrsistent as M
+def val(n: int) -> int:
+    print("value",n)
+    return n
+x=P([val(1),val(2)])
+y=x
+z=x.append(val(3)).append(4)
+print(x,y,z,len(z),z[-1],str(z))
+x=z.append(5)
+print(x,y,z)
+print(M.pvector(),bool(M.pvector()),bool(P((1,))))
+print(False and bool(P([1//0])))
+""")
+            rust=folder/'test.rs';binary=folder/'test';t=run([sys.executable,converter,path,'-o',rust],folder);assert t.returncode==0,desc(t)
+            assert b'mod py_pyrsistent' in rust.read_bytes()
+            b=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert b.returncode==0,desc(b);path.unlink();elapsed['native']+=1
+            got=run([binary],folder,run_env=native_env)
+            expected=b"value 1\nvalue 2\nvalue 3\npvector([1, 2]) pvector([1, 2]) pvector([1, 2, 3, 4]) 4 4 pvector([1, 2, 3, 4])\npvector([1, 2, 3, 4, 5]) pvector([1, 2]) pvector([1, 2, 3, 4])\npvector([]) False True\nFalse\n"
+            assert got.returncode==0 and got.stdout==expected and not got.stderr,desc(got)
+        check('pyrsistent: persistent vector, aliases, evaluation order and lazy',pvector_native_smoke)
+        def pvector_capacity_smoke():
+            folder,path=case(pvector_prefix+"""
+x=P()
+for i in range(4096):
+    x=x.append(i)
+print(len(x),x[0],x[-1])
+""")
+            rust=folder/'test.rs';binary=folder/'test';t=run([sys.executable,converter,path,'-o',rust],folder);assert t.returncode==0,desc(t)
+            b=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert b.returncode==0,desc(b);path.unlink();elapsed['native']+=1
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and got.stdout==b'4096 0 4095\n' and not got.stderr,desc(got)
+        check('pyrsistent: capacity and append loop',pvector_capacity_smoke)
+        for statement in (
+                'P(True)','P([True])','P([1.0])','P([1, "x"])','P([1],2)','P(iterable=[1])',
+                'a=[1];x=P(a)','P(*[[1]])','P(**{"iterable":[1]})','P([*[1]])',
+                'P([1]).append(True)','P().append()','P().append(1,2)','P().append(value=1)',
+                'P([1]).set(0,2)','P([1]).extend([2])','P([1]).append(*[2])',
+                'print(P([1])[:1])','print(P([1])[True])','print(P([1])==P([1]))',
+                'print(1 in P([1]))','x=P([1]);x[0]=2','for x in P([1]):\n    print(x)',
+                'x=P([1]);print(x.append)','from pyrsistent import pmap','from pyrsistent import *',
+                'from pyrsistent import pvector as print','from pyrsistent import pvector as __builtins__',
+                'P=1','__annotations__=P()','P(open("MUST_NOT_EXIST","w"))',
+                'P(['+','.join(['1']*4097)+'])'):
+            check('pyrsistent: atomic reject '+statement[:140],rejection,pvector_prefix+statement+'\n',line=2,marker='MUST_NOT_EXIST')
+        check('pyrsistent: positive index error',runtime_reject,pvector_prefix+'print(P([1])[1])\n',2,b'IndexError: Index out of range: 1')
+        check('pyrsistent: negative index error',runtime_reject,pvector_prefix+'print(P([1])[-2])\n',2,b'IndexError: Index out of range: -1')
+        check('pyrsistent: capacity limit',runtime_reject,pvector_prefix+'x=P()\nfor i in range(4097):\n    x=x.append(i)\n',4,b'length exceeds subset limit 4096')
+        def pvector_runtime_inclusion():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            for imp in ('import pyrsistent\n','import pyrsistent as M\n','from pyrsistent import pvector as P\n'):
+                path.write_text(imp+'print(1)\n');b=run([sys.executable,converter,path],folder)
+                assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_pyrsistent' not in b.stdout
+        check('pyrsistent: unused imports leave generated source unchanged',pvector_runtime_inclusion)
         sorted_prefix="from sortedcontainers import SortedList as S\n"
         def sorted_native_smoke():
             folder,path=case(sorted_prefix+"""
