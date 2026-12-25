@@ -277,6 +277,7 @@ def main():
                 "tqdm": ([], ["tqdm"]),
                 "munch": ([], ["Munch"]),
                 "addict": ([], ["Dict"]),
+                "pendulum": ([], ["date"]),
                 "arrow": ([], ["get"]),
                 "wrapt": ([], ["ObjectProxy"]),
                 "structlog": ([], ["ReturnLogger"]),
@@ -348,6 +349,8 @@ def main():
                     expected["required_use"] = 'immediate Munch(one positional inline dict display).field; 0..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Munch method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins, missing field raises AttributeError; no dynamic keys, stored Munch, mutation, other options or APIs'
                 if name == "addict":
                     expected["required_use"] = 'immediate Dict(one positional inline dict display).existing_field; 1..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Dict method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins; no dynamic keys, missing/autovivification, stored Dict, mutation, other options or APIs'
+                if name == "pendulum":
+                    expected["required_use"] = 'immediate date(year, month, day).add(days=n).isoformat(); four nonbool signed i128 int expressions, Gregorian years 0001..9999 and integer day arithmetic, constructor validation before evaluating days; no stored Date objects, other keywords, timezones or APIs'
                 if name == "arrow":
                     expected["required_use"] = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
                 if name == "wrapt":
@@ -2575,6 +2578,72 @@ print(True or bool(D({"a":1//0}).a))
             path.write_text(addict_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_addict' not in b.stdout
         check('addict: unused imports change no generated code',addict_lazy)
+        pendulum_prefix='import pendulum as P\nfrom pendulum import date as D\n'
+        def pendulum_native_smoke():
+            folder,path=case(pendulum_prefix+'''def value(n: int) -> int:
+    print("value", n)
+    return n
+print(D(value(2024),value(2),value(28)).add(days=value(2)).isoformat())
+print(P.date(1,1,1).add(days=3652058).isoformat())
+print(D(9999,12,31).add(days=-3652058).isoformat())
+print(D(1900,3,1).add(days=-1).isoformat())
+print(D(2000,3,1).add(days=-1).isoformat())
+print(D(2024,12,31).add(days=1).isoformat())
+print(D(2024,2,29).add(days=0).isoformat())
+print(False and bool(D(value(0),1,1).add(days=1).isoformat()))
+print(True or bool(D(value(0),1,1).add(days=1).isoformat()))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_pendulum' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'value 2024\nvalue 2\nvalue 28\nvalue 2\n2024-03-01\n9999-12-31\n0001-01-01\n1900-02-28\n2000-02-29\n2025-01-01\n2024-02-29\nFalse\nTrue\n',desc(got)
+        check('pendulum: native calendar arithmetic and evaluation order',pendulum_native_smoke)
+        for statement in (
+            'stored=D(2024,1,1)','stored=D(2024,1,1).add(days=1)','print(D)','D()',
+            'D(True,1,1).add(days=0).isoformat()','D(2024,True,1).add(days=0).isoformat()',
+            'D(2024,1,True).add(days=0).isoformat()','D(2024,1,1).add(days=True).isoformat()',
+            'D(2024.0,1,1).add(days=0).isoformat()','D(2024,1,1).add(days=1.5).isoformat()',
+            'D(year=2024,month=1,day=1).add(days=1).isoformat()',
+            'D(2024,1,1).add(1).isoformat()','D(2024,1,1).add().isoformat()',
+            'D(2024,1,1).add(days=1,months=1).isoformat()','D(2024,1,1).add(months=1).isoformat()',
+            'D(2024,1,1).subtract(days=1).isoformat()','D(2024,1,1).isoformat()',
+            'D(2024,1,1).add(days=1).to_date_string()','D(2024,1,1).add(days=1).isoformat("x")',
+            'D(2024,1,1).add(days=1).isoformat(timespec="x")','D(2024,1,1).add(days=1).year',
+            'D(2024,1,1).add(days=1).isoformat','D(*[2024,1,1]).add(days=1).isoformat()',
+            'D(2024,1,1).add(**{}).isoformat()','D(2024,1,1).add(days=1).isoformat(*[])',
+            'P.now()','from pendulum import *','from pendulum import Date',
+            'from pendulum.date import Date','import pendulum as print','D=2',
+            'D(open("MUST_NOT_EXIST","w"),1,1).add(days=1).isoformat()',
+        ):
+            check('pendulum: atomic reject '+statement[:90],rejection,pendulum_prefix+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        for case_args,token in (
+            ((0,1,1,1),b'ValueError: year 0 is out of range'),
+            ((10000,1,1,1),b'ValueError: year 10000 is out of range'),
+            ((2024,13,1,1),b'ValueError: month must be in 1..12'),
+            ((2024,0,1,1),b'ValueError: month must be in 1..12'),
+            ((1900,2,29,1),b'ValueError: day is out of range for month'),
+            ((2024,1,0,1),b'ValueError: day is out of range for month'),
+            ((1,1,1,-1),b'OverflowError: date value out of range'),
+            ((9999,12,31,1),b'OverflowError: date value out of range'),
+            ((1,1,1,1000000000),b'OverflowError: days=1000000000; must have magnitude <= 999999999'),
+            ((1,1,1,-1000000000),b'OverflowError: days=-1000000000; must have magnitude <= 999999999'),
+            ((1,1,1,2147483648),b'OverflowError: Python int too large to convert to C int'),
+            ((4294967296,1,1,0),b'OverflowError: signed integer is greater than maximum'),
+            ((1,-4294967296,1,0),b'OverflowError: signed integer is less than minimum'),
+            ((1,1,2**64,0),b'OverflowError: Python int too large to convert to C long'),
+        ):
+            y,m,d,n=case_args
+            check('pendulum: diagnostic '+str(case_args),runtime_reject,pendulum_prefix+f'print(D({y},{m},{d}).add(days={n}).isoformat())\n',3,token)
+        check('pendulum: validate constructor before days evaluation',runtime_reject,pendulum_prefix+'print(D(0,1,1).add(days=1//0).isoformat())\n',3,b'ValueError: year 0 is out of range')
+        def pendulum_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(pendulum_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_pendulum' not in b.stdout
+        check('pendulum: unused imports change no generated code',pendulum_lazy)
         arrow_prefix='import arrow as A\nfrom arrow import get as G\n'
         def arrow_native_smoke():
             folder,path=case(arrow_prefix+'''def timestamp(s: str) -> str:

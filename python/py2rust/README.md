@@ -2342,6 +2342,35 @@ kwargs, хранение/изменение Dict, вложенные слова�
 3.12.16; независимый Rust, без кода/данных пакета и Python runtime.
 Linux x86_64 проверен; Windows нет.
 
+## pendulum: непосредственное сложение календарной даты с днями
+
+~~~python
+from pendulum import date
+print(date(2024, 2, 28).add(days=2).isoformat())  # 2024-03-01
+print(date(2000, 3, 1).add(days=-1).isoformat())  # 2000-02-29
+~~~
+
+Поддерживается строго непосредственная цепочка `date(year, month, day).add(days=n).isoformat()`:
+три позиционных выражения int, ровно один именованный аргумент days,
+свободная от аргументов isoformat(). Все четыре выражения имеют тип int
+(не bool) и находятся в диапазоне signed i128. Три исходных аргумента
+вычисляются один раз слева направо, конструктор проверяется до вычисления
+days. Дата по григорианскому календарю (годы 0001–9999); результат —
+строка YYYY-MM-DD. Нулевое, положительное и отрицательное число дней,
+переходы между месяцами/годами/високосными датами и ошибки переполнения
+реализованы в Rust. Диагностика соответствует CPython 3.12.16 Linux x86_64
+(32-битный C int и 64-битный C long) в указанном подмножестве.
+Хранение Date, другие варианты конструктора, аргументы/методы, типы,
+форматы, часовые зоны и DST не поддерживаются. Для выполнения
+сгенерированного Rust Python и tzdata не нужны.
+
+Эталонные синтетические проверки используют официальные чистые колёса
+pendulum 3.3.0 SHA-256 `3a89816a1aaa6f068fe17f30ddd6c5d9a4a8dad62f8612da28c29a8810773fd4`,
+python-dateutil 2.9.0.post0 `a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427`,
+six 1.17.0 `4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274`,
+tzdata 2026.2 `bbe9af844f658da81a5f95019480da3a89415801f6cc966806612cc7169bffe7`.
+Linux x86_64 проверен; Windows нет.
+
 ## arrow: непосредственное форматирование UTC timestamp
 
 ~~~python
@@ -3706,6 +3735,7 @@ python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-no
 python3 tests/pyrsistent_conformance.py --reference /path/to/pyrsistent-0.20.0-py3-none-any.whl
 python3 tests/munch_conformance.py --reference /path/to/munch-4.0.0-py2.py3-none-any.whl
 python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-any.whl
+python3 tests/pendulum_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/arrow_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/six_conformance.py --reference /path/to/six-1.17.0-py2.py3-none-any.whl
 python3 tests/boltons_conformance.py --reference /path/to/boltons-26.2.0-py3-none-any.whl
