@@ -89,6 +89,7 @@ class Type(Enum):
     EVENT = ("threading.Event", "py_threading::Event")
     SIMPLE_QUEUE = ("queue.SimpleQueue[int]", "py_queue::SimpleQueue")
     IO_BUFFER = ("io.BytesIO", "py_io::Buffer")
+    CLICK_STREAM = ("io.StringIO (click output stream)", "py_click::Stream")
     ZIP_ARCHIVE = ("zipfile.ZipFile", "py_zipfile::Archive")
     ZIP_NAMES = ("zipfile name list", "py_zipfile::Names")
     TAR_ARCHIVE = ("tarfile.TarFile", "py_tarfile::Archive")
@@ -300,6 +301,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
 RICH_IMPORT = "rich.text"
 RICH_PACKAGE = ("rich", "<package>")
 RICH_REQUIRED_USE = 'immediate rich.text.Text(one positional str expression).plain -> str; 0..4096 UTF-8 bytes before filtering; remove exactly U+0007 U+0008 U+000B U+000C U+000D, preserve all other Unicode scalar values; evaluate once; no stored Text, styles, markup, spans, rendering, options or other APIs'
@@ -353,8 +355,7 @@ POSIXPATH_REQUIRED_USE = ("posixpath.join(1..8 positional str expressions or sol
                            "basename(one str expression, positional or p=); lexical POSIX only, no filesystem")
 NTPATH_REQUIRED_USE = ("ntpath.splitdrive(one str expression, positional or p=); "
                        "basename(one str expression, positional or p=); lexical Windows only, read-only tuple[str], no filesystem")
-IO_REQUIRED_USE = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
-                   "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+IO_REQUIRED_USE = 'BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO inline tokenize literal reader, or zero-argument append-only buffer/truth/getvalue() with click import for click.echo explicit output'
 ASYNCIO_REQUIRED_USE = 'Top-level typed async def (existing scalar/bytes positional arguments and return or None); direct run(name(args)) in module-level expressions only; await sleep(literal int 0) in coroutine returns None, no binding None; actual Rust single-task Future/yield, sequential runs; no stored coroutine, arbitrary await, nested run, tasks, timers, event-loop access, concurrency or other API'
 MATPLOTLIB_REQUIRED_USE = 'matplotlib.pyplot only: one direct top-level plot(xs, ys), then one direct top-level savefig(literal "out.svg"); positional lists/tuples of int/float expressions or named list[int], no bool; equal lengths 2..127, finite abs<=1e6, nonconstant span >=1e-6*max(1,maxabs); snapshot at plot, default line geometry and fixed SVG viewBox, simple native ticks; exclusive new output, no overwrite/other paths/figure objects/GUI/config/other APIs; not pixel or full pyplot parity'
 RANDOM_REQUIRED_USE = 'Random(one positional nonnegative int expression in signed i128 range, not bool).random() -> float; immediate first 53-bit MT19937 result matching CPython 3.12.16 integer seeding, fresh generator every call; no stored generator/method, other seed types, default/system entropy, global state, cryptographic use or other APIs'
@@ -430,6 +431,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "click": ModuleAdapter({}, {"echo": 1}),
     "rich": ModuleAdapter({}, {"Text": 1}),
     "termcolor": ModuleAdapter({}, {"colored": 2}),
     "colorama": ModuleAdapter(COLORAMA_CONSTANTS, {}),
@@ -604,6 +606,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": CLICK_REQUIRED_USE} if name == "click" else {}),
                 **({"required_use": RICH_REQUIRED_USE} if name == "rich" else {}),
                 **({"required_use": TERMCOLOR_REQUIRED_USE} if name == "termcolor" else {}),
                 **({"required_use": COLORAMA_REQUIRED_USE} if name == "colorama" else {}),
@@ -797,6 +800,8 @@ class Scope:
             self.compiler.error(name, "cannot use a TAR object as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind in (Type.ZIP_ARCHIVE, Type.ZIP_NAMES):
             self.compiler.error(name, "cannot use a ZIP object as a special module mapping")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.CLICK_STREAM:
+            self.compiler.error(name, "cannot use a click StringIO stream as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.IO_BUFFER:
             self.compiler.error(name, "cannot use BytesIO as a special module mapping")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.SYS_ARGV:
@@ -891,6 +896,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_click = False
         self.needs_rich = False
         self.needs_termcolor = False
         self.needs_tabulate = False
@@ -1132,7 +1138,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -1788,7 +1794,7 @@ class Compiler:
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.WEAK_ARRAY_RESULT:
             return f"({s}).as_ref().is_some_and(|array| array.len() != 0)"
-        if value.kind in (Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE, Type.LOGGING_LOGGER, Type.LOGGING_HANDLER, Type.AST_NODE, Type.DOCTEST_EXAMPLE, Type.TOKEN_INFO, Type.TOKEN_COORD):
+        if value.kind in (Type.CLICK_STREAM, Type.IO_BUFFER, Type.ZIP_ARCHIVE, Type.TAR_ARCHIVE, Type.SQL_CONNECTION, Type.ARGPARSE_PARSER, Type.ARGPARSE_NAMESPACE, Type.LOGGING_LOGGER, Type.LOGGING_HANDLER, Type.AST_NODE, Type.DOCTEST_EXAMPLE, Type.TOKEN_INFO, Type.TOKEN_COORD):
             return f"{{ let _ = {s}; true }}"
         if value.kind == Type.XML_ELEMENT:
             self.error(node, "XML Element truth tests are unsupported; test a .findtext() result")
@@ -1868,6 +1874,8 @@ class Compiler:
             self.error(node, "a TAR archive cannot be formatted; use getnames")
         if value.kind == Type.ZIP_ARCHIVE:
             self.error(node, "a ZIP archive cannot be formatted; use namelist or read")
+        if value.kind == Type.CLICK_STREAM:
+            self.error(node, "a StringIO stream cannot be formatted; use getvalue()")
         if value.kind == Type.IO_BUFFER:
             self.error(node, "a whole BytesIO buffer cannot be formatted in this subset")
         if value.kind == Type.BYTE_ARRAY:
@@ -1977,6 +1985,8 @@ class Compiler:
                 self.error(node, "Event supports only identity/equality with another Event")
             test = f"({left.text}).same(&({right.text}))"
             return Value(Type.BOOL, f"!({test})" if isinstance(op, (ast.IsNot, ast.NotEq)) else test)
+        if Type.CLICK_STREAM in (left.kind, right.kind):
+            self.error(node, "click StringIO comparisons are unsupported; compare getvalue() snapshots")
         if Type.SIMPLE_QUEUE in (left.kind, right.kind):
             self.error(node, "SimpleQueue object comparisons are unsupported")
         if Type.WEAK_ARRAY_REF in (left.kind, right.kind):
@@ -3341,6 +3351,8 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("click", "echo"):
+            self.error(node, "click.echo requires a standalone statement with explicit file=StringIO buffer and nl=True")
         if binding == ("rich", "Text"):
             self.error(node, "rich.Text is supported only in immediate Text(str).plain")
         if binding == ("termcolor", "colored"):
@@ -3880,7 +3892,12 @@ class Compiler:
         if binding == ("tokenize", "generate_tokens"):
             self.error(node, "tokenize.generate_tokens is supported only in a direct simple for loop")
         if binding == ("io", "StringIO"):
-            self.error(node, "io.StringIO is supported only inline inside tokenize.generate_tokens")
+            if not any(mod == "click" for mod, _ in self.imports.values()):
+                self.error(node, "io.StringIO is supported only inline inside tokenize.generate_tokens")
+            if node.args or node.keywords:
+                self.error(node, "click StringIO output buffer must be constructed with no arguments")
+            self.needs_click = True
+            return Value(Type.CLICK_STREAM, "py_click::Stream::new()")
         if binding == ("ast", "parse"):
             return self.ast_parse(node)
         if binding == ("ast", "dump"):
@@ -4192,6 +4209,12 @@ class Compiler:
                          f"py_rt::decimal_tuple(&({text}), {self.location(constructor)})")
         if binding is not None:
             return self.adapter_call(*binding, node, scope)
+        if (isinstance(node.func, ast.Attribute) and node.func.attr == "getvalue"
+                and any(mod == "click" for mod, _ in self.imports.values())):
+            receiver = self.require(self.expr(node.func.value, scope), Type.CLICK_STREAM, node.func.value)
+            if node.args or node.keywords:
+                self.error(node, "click StringIO.getvalue() takes no arguments")
+            return Value(Type.STR, f"({receiver}).getvalue()")
         if (isinstance(node.func, ast.Attribute) and node.func.attr == "getnames"
                 and any(mod == "tarfile" for mod, _ in self.imports.values())):
             receiver = self.expr(node.func.value, scope)
@@ -4368,6 +4391,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "click" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with click require an unshadowed __annotations__")
             if any(mod == "rich" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with rich require an unshadowed __annotations__")
             if any(mod == "termcolor" for mod, _ in self.imports.values()):
@@ -4770,6 +4795,16 @@ class Compiler:
         if isinstance(node, ast.Expr):
             call = node.value
             binding = self.module_member(call.func) if isinstance(call, ast.Call) else None
+            if binding == ("click", "echo"):
+                if len(call.args) != 1 or isinstance(call.args[0], ast.Starred) or len(call.keywords) != 2:
+                    self.error(call, "click.echo requires one positional str, file=StringIO buffer and literal nl=True")
+                kw = {item.arg: item.value for item in call.keywords}
+                if set(kw) != {"file", "nl"} or not isinstance(kw["nl"], ast.Constant) or kw["nl"].value is not True:
+                    self.error(call, "click.echo requires explicit file=StringIO buffer and literal nl=True only")
+                message = self.require(self.expr(call.args[0], scope), Type.STR, call.args[0])
+                stream = self.require(self.expr(kw["file"], scope), Type.CLICK_STREAM, kw["file"])
+                self.needs_click = True
+                return [f"py_click::echo({message}, {stream}, {self.location(call)});"]
             if binding and binding[0] == "matplotlib":
                 if call is self.matplotlib_plot:
                     if (len(call.args) != 2 or call.keywords or any(isinstance(arg, ast.Starred) for arg in call.args)):
@@ -4959,7 +4994,7 @@ class Compiler:
                     self.register_enum(node)
             else:
                 main_nodes.append(node)
-        if not any(mod == "tokenize" for mod, _ in self.imports.values()):
+        if not any(mod in {"tokenize", "click"} for mod, _ in self.imports.values()):
             for node in tree.body:
                 if isinstance(node, ast.ImportFrom) and node.module == "io":
                     for alias in node.names:
@@ -5028,6 +5063,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_click, "py_click", "click.rs"),
                                          (self.needs_rich, "py_rich", "rich.rs"),
                                          (self.needs_termcolor, "py_termcolor", "termcolor.rs"),
                                          (self.needs_tabulate, "py_tabulate", "tabulate.rs"),

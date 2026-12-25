@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "click": ([], ["echo"]),
                 "rich": ([], ["Text"]),
                 "termcolor": ([], ["colored"]),
                 "colorama": (['Back.BLACK', 'Back.BLUE', 'Back.CYAN', 'Back.GREEN', 'Back.LIGHTBLACK_EX', 'Back.LIGHTBLUE_EX', 'Back.LIGHTCYAN_EX', 'Back.LIGHTGREEN_EX', 'Back.LIGHTMAGENTA_EX', 'Back.LIGHTRED_EX', 'Back.LIGHTWHITE_EX', 'Back.LIGHTYELLOW_EX', 'Back.MAGENTA', 'Back.RED', 'Back.RESET', 'Back.WHITE', 'Back.YELLOW', 'Fore.BLACK', 'Fore.BLUE', 'Fore.CYAN', 'Fore.GREEN', 'Fore.LIGHTBLACK_EX', 'Fore.LIGHTBLUE_EX', 'Fore.LIGHTCYAN_EX', 'Fore.LIGHTGREEN_EX', 'Fore.LIGHTMAGENTA_EX', 'Fore.LIGHTRED_EX', 'Fore.LIGHTWHITE_EX', 'Fore.LIGHTYELLOW_EX', 'Fore.MAGENTA', 'Fore.RED', 'Fore.RESET', 'Fore.WHITE', 'Fore.YELLOW', 'Style.BRIGHT', 'Style.DIM', 'Style.NORMAL', 'Style.RESET_ALL'], []),
@@ -324,6 +325,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "click":
+                    expected["required_use"] = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
                 if name == "rich":
                     expected["required_use"] = 'immediate rich.text.Text(one positional str expression).plain -> str; 0..4096 UTF-8 bytes before filtering; remove exactly U+0007 U+0008 U+000B U+000C U+000D, preserve all other Unicode scalar values; evaluate once; no stored Text, styles, markup, spans, rendering, options or other APIs'
                 if name == "termcolor":
@@ -506,8 +509,7 @@ def main():
                     expected["required_use"] = ("getcwd(); getenv(positional str[, str or literal None]); "
                                                 "Unicode scalar values, explicit read-only process queries; no other API")
                 if name == "io":
-                    expected["required_use"] = ("BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); "
-                                                "read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO only as inline tokenize literal reader")
+                    expected["required_use"] = 'BytesIO() or BytesIO(one positional bytes expression <=65536 bytes); read([int or literal None]), seek(int[, int]), tell(); shared cursor, no files; StringIO inline tokenize literal reader, or zero-argument append-only buffer/truth/getvalue() with click import for click.echo explicit output'
                 if name == "colorsys":
                     expected["required_use"] = 'rgb_to_hsv(three positional finite float expressions in [0,1]); immutable tuple of three floats, no int/bool coercion or other API'
                 if name == "graphlib":
@@ -2097,6 +2099,57 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        click_prefix="import click as C\nfrom click import echo as E\nimport io as I\nfrom io import StringIO as S\n"
+        def click_native_smoke():
+            folder,path=case(click_prefix+"""def seen(text: str)->str:
+    print('once')
+    return text
+b=S()
+alias=b
+print(b.getvalue() == '', bool(alias))
+E(seen(MSG),file=b,nl=True)
+old=b.getvalue()
+C.echo('next',nl=True,file=alias)
+print(old == EXPECTED)
+print(b.getvalue() == EXPECTED2, alias.getvalue() == b.getvalue())
+b=I.StringIO()
+E('',file=b,nl=True)
+print(b.getvalue()== '\\n',old == EXPECTED)
+""".replace("MSG",repr("Привет\x1b[31mred\x1b[0m\x00\x1b]title\x07\x1b[" )).replace("EXPECTED2",repr("Приветred\x00\x1b]title\x07\x1b[\nnext\n")).replace("EXPECTED",repr("Приветred\x00\x1b]title\x07\x1b[\n")))
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"True True\nonce\nTrue\nTrue True\nTrue True\n",desc(actual)
+        check("click: explicit StringIO buffer, CSI, aliases, independent snapshots",click_native_smoke)
+        for statement in (
+            "E('a')", "E('a',nl=True)", "E('a',file=b)", "E('a',file=b,nl=False)",
+            "E('a',file=b,nl=1)", "E('a',b,True)", "E('a',file=b,nl=True,color=True)",
+            "E('a',file=b,nl=True,err=True)", "E('a',file=None,nl=True)", "E('a',file=I.BytesIO(),nl=True)",
+            "E(b'a',file=b,nl=True)", "E(1,file=b,nl=True)", "E(True,file=b,nl=True)",
+            "E(message='a',file=b,nl=True)", "E(*['a'],file=b,nl=True)", "E('a',**{'file':b,'nl':True})",
+            "E('a',file=b,nl=True,nl=True)", "print(E('a',file=b,nl=True))", "x=E('a',file=b,nl=True)",
+            "print(b)", "print(b==b)", "b.write('a')", "b.seek(0)", "b.read()", "b.getvalue(1)", "b.getvalue(x=1)",
+            "b.close()", "b=S('initial')", "b=S(newline='')", "from click import command", "from click import *",
+            "from click import echo as print", "E('a', file=open('MUST_NOT_EXIST','w'), nl=True)",
+        ):
+            check("click: atomic reject "+statement,rejection,click_prefix+"b=S()\n"+statement+"\n",line=6,marker="MUST_NOT_EXIST")
+        check("click: annotation shadowing",rejection,click_prefix+"__annotations__=1\nx: str='a'\n",line=6)
+        check("click: input/output bound",runtime_reject,click_prefix+"b=S()\nE("+repr("x"*65536)+",file=b,nl=True)\n",6,b"ValueError: outside supported click 65536-byte text/output subset")
+        check("click: cumulative stream bound",runtime_reject,click_prefix+"b=S()\nE("+repr("x"*65535)+",file=b,nl=True)\nE('',file=b,nl=True)\n",7,b"ValueError: outside supported click 65536-byte stream capacity")
+        def click_lazy_module():
+            folder,path=case("print(1)\n")
+            a=run([sys.executable,converter,path],folder)
+            assert a.returncode==0,desc(a)
+            path.write_text("import click\nprint(1)\n",encoding="utf-8")
+            b=run([sys.executable,converter,path],folder)
+            assert b.returncode==0,desc(b)
+            assert a.stdout==b.stdout and b"mod py_click {" not in b.stdout
+        check("click: unused import changes no generated code",click_lazy_module)
         rich_prefix="import rich.text\nimport rich.text as R\nfrom rich.text import Text as T\nfrom rich import text as Q\n"
         def rich_native_smoke():
             folder,path=case(rich_prefix+"""def seen(text: str)->str:

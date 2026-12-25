@@ -104,7 +104,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [ntpath](https://docs.python.org/3.12/library/os.path.html) | `splitdrive` и `basename` одной строки; лексические Windows-правила, без файлов. |
 | [graphlib](https://docs.python.org/3.12/library/graphlib.html) | `tuple(TopologicalSorter(литеральный граф).static_order())`, порядок и CycleError; только строковые вершины. |
 | [colorsys](https://docs.python.org/3.12/library/colorsys.html) | `rgb_to_hsv` для трёх конечных float в [0,1]; неизменяемый кортеж из трёх float. |
-| [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | Только `BytesIO` в памяти, чтение, переход и позиция. |
+| [io](https://docs.python.org/3.12/library/io.html#io.BytesIO) | `BytesIO` в памяти, чтение, переход и позиция; `StringIO` только для tokenize и ограниченного потока click.echo. |
 | [os](https://docs.python.org/3.12/library/os.html) | Только `getcwd()` и `getenv(str[, str/None])`, чтение процесса. |
 | [sys](https://docs.python.org/3.12/library/sys.html#sys.argv) | Только чтение `argv` с явным исходным именем скрипта. |
 | [argparse](https://docs.python.org/3.12/library/argparse.html) | `ArgumentParser()`, один обязательный позиционный str, `parse_args()`, чтение поля. |
@@ -133,6 +133,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [wcwidth](https://pypi.org/project/wcwidth/0.9.6/) | wcwidth(str), wcswidth(str), Unicode 18.0.0, стандартная узкая ширина неоднозначных символов. |
 | [Unidecode](https://pypi.org/project/Unidecode/1.4.0/) | unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
 | [text-unidecode](https://pypi.org/project/text-unidecode/1.3/) | text_unidecode.unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
+| [click](https://pypi.org/project/click/8.5.1/) | `echo(str, file=StringIO, nl=True)` в явный ограниченный поток в памяти; удаление CSI и LF. |
 | [rich](https://pypi.org/project/rich/15.0.0/) | Непосредственное Text(str).plain: строка с удалением пяти управляющих символов. |
 | [termcolor](https://pypi.org/project/termcolor/3.4.0/) | colored(str, 'red', force_color=True): точные ANSI SGR строки, только красный цвет. |
 | [colorama](https://pypi.org/project/colorama/0.4.6/) | 38 явных строковых ANSI SGR-констант Fore/Back/Style; без настройки терминала. |
@@ -1112,6 +1113,46 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## click: echo в явный поток StringIO в памяти
+
+~~~python
+from click import echo
+from io import StringIO
+output = StringIO()
+alias = output
+echo("Привет", file=output, nl=True)
+echo("\x1b[31mred\x1b[0m", nl=True, file=alias)
+print(output.getvalue())
+~~~
+
+Только отдельный вызов `echo(выражение str, file=поток, nl=True)`
+(порядок двух ключевых аргументов произвольный). Поток явно передаётся
+параметром file, не подменяется stdout/stderr и не создаёт файл на диске.
+Для этого при импорте click поддерживается конструктор `io.StringIO()`
+без аргументов, общий буфер при присваивании/псевдонимах и `getvalue()`
+без аргументов; `bool(output)` всегда истинно. `getvalue()` создаёт снимок str; следующий вывод изменяет
+только буфер. Буфер допускает только добавление текста через echo.
+Сохраняется прежний inline StringIO для tokenize, без каких-либо
+изменений в tokenizer/BytesIO.
+
+Вызов вычисляет текст и выражение потока однократно в исходном порядке.
+В настоящем open StringIO нет TTY и контекста Click. Удаляются ровно
+полные 7-битные ANSI CSI последовательности ESC[, ноль или более байт
+параметров 0x30–0x3F, ноль или более промежуточных байт 0x20–0x2F,
+байт завершения 0x40–0x7E. Сохраняются неполные CSI, OSC, C1, NUL,
+Unicode, CR/LF и остальной текст. Добавляется ровно один LF; flush
+в открытом StringIO ничего не меняет. Исходная строка 0–65536 байт
+UTF-8; результирующий буфер не более 65536 байт UTF-8, включая перевод
+строки. Превышение даёт явную диагностическую ошибку подмножества с
+координатой вызова, без частичной записи. Другие формы вызова, типы,
+цвет, err, nl=False, неявный поток, бинарный поток, закрытие, seek,
+write/read, форматирование самого StringIO, CLI, декораторы и контекст
+Click не реализованы и отвергаются.
+
+Независимый Rust, без Python runtime и кода/данных Click. Официальное
+чистое колесо Click 8.5.1 (SHA-256 в conformance-тесте) только эталон
+CPython 3.12.16; Linux x86_64 проверен. Windows не проверялся.
 
 ## rich: непосредственная строка Text.plain
 
@@ -3065,6 +3106,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/click_conformance.py --reference /path/to/click-8.5.1-py3-none-any.whl
 python3 tests/rich_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/termcolor_conformance.py --reference /path/to/termcolor-3.4.0-py3-none-any.whl
 python3 tests/colorama_conformance.py --reference /path/to/colorama-0.4.6-py2.py3-none-any.whl
