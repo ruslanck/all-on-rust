@@ -2871,6 +2871,49 @@ Unicode, управляющие символы (кроме LF/CRLF), масси�
 Windows не проверен; нет Python или сторонних библиотек Rust
 в скомпилированной программе.
 
+## simplejson: подмножество simplejson 4.3.0
+
+~~~python
+from simplejson import loads, dumps
+
+x = loads('[1, -2, 3]')
+print(dumps(x), loads('"Привет"'))  # [1, -2, 3] Привет
+~~~
+
+`dumps` принимает один позиционный типизированный аргумент `None`,
+`bool`, signed i128, строку из Unicode-скаляров или плоский список
+целых i128. Единственный необязательный аргумент — буквальный
+`ensure_ascii=True/False`. Используется существующая нативная JSON
+сериализация; её выход сверяется с отдельным эталоном simplejson.
+Экранирование, порядок и пробелы по умолчанию соответствуют
+проверенному подмножеству; выражение вычисляется один раз.
+
+`loads` принимает ровно один позиционный строковый литерал корректного
+JSON до 4096 байт UTF-8. Допустимы `null`, `true`/`false`,
+целые signed i128, строки без непарных суррогатов (обычные JSON
+экранирования и допустимые пары суррогатов) и плоские массивы целых
+i128. Разрешены только пробельные символы JSON вне строк. Длина
+литерала ограничивает также размер массива. Результат имеет
+соответствующий нативный тип; для списка создаётся новое хранилище.
+Транслятор валидирует литерал и определяет тип, скомпилированный
+бинарник заново разбирает исходные данные в Rust.
+
+Не поддерживаются динамический JSON-вход, словари, числа с плавающей
+точкой/NaN/Infinity, вложенные и смешанные массивы, байтовый ввод,
+другие параметры/API, чтение/запись файлов, пользовательские
+обработчики, непарные суррогаты или совпадение диагностики
+JSONDecodeError для неверных документов. Всё вне подмножества
+отвергается при переводе. Не помещайте секреты в литералы
+(сохраняются в сгенерированном Rust).
+
+Проверенный эталон: CPython 3.12.16 Linux x86_64,
+официальный [simplejson 4.3.0](https://pypi.org/project/simplejson/4.3.0/),
+`simplejson-4.3.0-py3-none-any.whl`, SHA-256
+`48d5d79d723300b49f18bbd88d786c0410cc58b869c121024a132e2e49f9cf35`.
+Пакет используется только для эталонных тестов, без установки;
+нативная программа не требует Python и сторонних Rust-библиотек.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4213,6 +4256,7 @@ python3 tests/ruamel_yaml_conformance.py --reference /path/to/ruamel_yaml-0.19.1
 python3 tests/tomli_w_conformance.py --reference /path/to/tomli_w-1.2.0-py3-none-any.whl
 python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
 python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl
+python3 tests/simplejson_conformance.py --reference /path/to/simplejson-4.3.0-py3-none-any.whl
 python3 tests/tomlkit_conformance.py --reference /path/to/tomlkit-0.15.3-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl

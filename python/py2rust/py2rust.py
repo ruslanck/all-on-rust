@@ -528,6 +528,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "xml": ModuleAdapter({}, {"fromstring": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "json": ModuleAdapter({}, {"dumps": 1}),
+    "simplejson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "math": ModuleAdapter(
         {
             name: Value(Type.FLOAT, f"std::f64::consts::{rust_name}")
@@ -786,6 +787,7 @@ def capabilities() -> dict:
                    if name == "csv" else {}),
                 **({"required_use": "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"}
                    if name == "json" else {}),
+                **({"required_use": 'dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False); loads(one positional valid JSON str literal <=4096 UTF-8 bytes: null/bool/i128/Unicode scalar str/flat int array); no other arguments, invalid documents, dynamic decoding or I/O'} if name == "simplejson" else {}),
                 **({"required_use": "pformat(one positional flat list[int], optional keyword width of type int; default 80)"}
                    if name == "pprint" else {}),
                 **({"required_use": "copy(one positional list[int]); fresh outer storage, exact i128 elements"}
@@ -1063,6 +1065,7 @@ class Compiler:
         self.needs_struct = False
         self.used_byte_codecs: set[str] = set()
         self.needs_json = False
+        self.needs_simplejson_loads = False
         self.needs_pprint = False
         self.needs_a1 = False
         self.functions: dict[str, Function] = {}
@@ -1321,6 +1324,8 @@ class Compiler:
                 self.error(alias, "tomli_w imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "tomlkit" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "tomlkit imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "simplejson" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "simplejson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
@@ -2934,11 +2939,11 @@ class Compiler:
         # all native side effects and runtime errors, including those for False.
         return Value(Type.BOOL, f"{{ let _ = {value.text}; {result} }}")
 
-    def json_call(self, node: ast.Call, scope: Scope) -> Value:
+    def json_call(self, node: ast.Call, scope: Scope, module: str = "json") -> Value:
         if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
-            self.error(node, "json.dumps requires one positional value")
+            self.error(node, f"{module}.dumps requires one positional value")
         if len(node.keywords) > 1 or any(k.arg != "ensure_ascii" for k in node.keywords):
-            self.error(node, "json.dumps accepts only the optional keyword ensure_ascii")
+            self.error(node, f"{module}.dumps accepts only the optional keyword ensure_ascii")
         ascii_flag = "true"
         if node.keywords:
             flag = node.keywords[0].value
@@ -2951,12 +2956,45 @@ class Compiler:
                    Type.STR: "string", Type.INT_LIST: "int_list"}
         method = methods.get(value.kind)
         if method is None:
-            self.error(arg, "json.dumps supports only None, bool, int, str or flat list[int]")
+            self.error(arg, f"{module}.dumps supports only None, bool, int, str or flat list[int]")
         # Even a statically None-valued expression must run exactly once.
         # The only optional argument is a literal and has no evaluation effects.
         self.needs_json = True
         extra = f", {ascii_flag}" if value.kind == Type.STR else ""
         return Value(Type.STR, f"py_json::{method}({value.text}{extra})")
+
+    def simplejson_loads(self, node: ast.Call) -> Value:
+        if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+            self.error(node, "simplejson.loads needs one positional JSON string literal")
+        arg = node.args[0]
+        if not isinstance(arg, ast.Constant) or type(arg.value) is not str:
+            self.error(arg, "simplejson.loads needs a JSON string literal, not a computed value")
+        doc = arg.value
+        if any(0xd800 <= ord(c) <= 0xdfff for c in doc):
+            self.error(arg, "simplejson.loads input must contain only Unicode scalars")
+        if len(doc) > 4096 or len(doc.encode("utf-8")) > 4096:
+            self.error(arg, "simplejson.loads input must be at most 4096 UTF-8 bytes")
+        # Parse only bounded literal data to validate the grammar and infer
+        # the static result type. The native binary parses the original text
+        # itself; no Python evaluation, default hooks or values are emitted.
+        try:
+            value = json.loads(doc)
+        except (ValueError, RecursionError):
+            self.error(arg, "simplejson.loads needs valid bounded JSON in the supported grammar")
+        if value is None:
+            kind, method = Type.NONE, "load_null"
+        elif type(value) is bool:
+            kind, method = Type.BOOL, "load_bool"
+        elif type(value) is int and INT_MIN <= value <= INT_MAX:
+            kind, method = Type.INT, "load_int"
+        elif type(value) is str and not any(0xd800 <= ord(c) <= 0xdfff for c in value):
+            kind, method = Type.STR, "load_str"
+        elif type(value) is list and all(type(n) is int and INT_MIN <= n <= INT_MAX for n in value):
+            kind, method = Type.INT_LIST, "load_int_list"
+        else:
+            self.error(arg, "simplejson.loads supports only null, bool, signed i128, Unicode scalar string or flat i128 array")
+        self.needs_simplejson_loads = True
+        return Value(kind, f"py_simplejson::{method}({rust_string(doc)})")
 
     def pprint_call(self, node: ast.Call, scope: Scope) -> Value:
         if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
@@ -5113,6 +5151,10 @@ class Compiler:
             self.error(node, "glob.iglob is supported only in a direct for loop header")
         if binding == ("csv", "reader"):
             self.error(node, "csv.reader is supported only in a direct for loop header")
+        if binding == ("simplejson", "loads"):
+            return self.simplejson_loads(node)
+        if binding == ("simplejson", "dumps"):
+            return self.json_call(node, scope, "simplejson")
         if binding == ("json", "dumps"):
             return self.json_call(node, scope)
         if binding == ("pprint", "pformat"):
@@ -5414,6 +5456,8 @@ class Compiler:
                 self.error(node, "module annotations with tomli_w require an unshadowed __annotations__")
             if any(mod == "tomlkit" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomlkit require an unshadowed __annotations__")
+            if any(mod == "simplejson" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with simplejson require an unshadowed __annotations__")
             if any(mod == "tomllib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
             if any(mod == "html" for mod, _ in self.imports.values()):
@@ -6367,6 +6411,7 @@ class Compiler:
                                          (self.needs_glob, "py_glob", "glob.rs"),
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_tomlkit, "py_tomlkit", "tomlkit.rs"),
+                                         (self.needs_simplejson_loads, "py_simplejson", "simplejson.rs"),
                                          (self.needs_tomli_w, "py_tomli_w", "tomli_w.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),

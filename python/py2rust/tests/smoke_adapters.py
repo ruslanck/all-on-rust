@@ -324,6 +324,7 @@ def main():
                 "itertools": ([], ["repeat", "islice"]),
                 "csv": ([], ["reader"]),
                 "json": ([], ["dumps"]),
+                "simplejson": ([], ["dumps", "loads"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
                 "six": ([], ["iteritems"]),
                 "numbers": ([], []),
@@ -669,6 +670,8 @@ def main():
                     expected["required_use"] = "b64encode(positional bytes); b64decode(positional bytes, validate=True); standard alphabet only"
                 if name == "csv":
                     expected["required_use"] = "for row in reader(inline list/tuple of str); default excel dialect only"
+                if name == "simplejson":
+                    expected["required_use"] = 'dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False); loads(one positional valid JSON str literal <=4096 UTF-8 bytes: null/bool/i128/Unicode scalar str/flat int array); no other arguments, invalid documents, dynamic decoding or I/O'
                 if name == "json":
                     expected["required_use"] = "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"
                 if name == "stringprep":
@@ -7368,6 +7371,55 @@ print(old[0])
         ]:
             check("json: atomic rejection " + label, rejection, dump+src, line=line)
 
+        sj = "import simplejson as s\nfrom simplejson import dumps as d, loads as l\n"
+        def simplejson_native():
+            folder,path=case(sj+"""
+import heapq as h
+def emit() -> None:
+    print("once")
+print(d(None), d(True), d(False), d(-170141183460469231731687303715884105728))
+print(d(l('true')), d(l('false')), d(l('null')), l(' -0 '))
+print(d(l('"\\\\uD83E\\\\uDD86"')), d(l('"Я/é"'), ensure_ascii=False))
+print(d(l('"\\\\b\\\\t\\\\n\\\\r\\\\f\\\\/\\\\u0000"')))
+x=l('[-2, 1, 3]')
+y=x
+h.heappush(y,4)
+print(d(x),d(l('[]')), len(x), x[-1])
+print(d(l('[1, -2, 3]')))
+print(d(emit()))
+""")
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            code=rust.read_bytes();assert b'mod py_simplejson' in code and b'mod py_json' in code
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            expected=('null true false -170141183460469231731687303715884105728\ntrue false null 0\n'+r'"\ud83e\udd86"'+' "Я/é"\n'+r'"\b\t\n\r\f/\u0000"'+'\n[-2, 1, 3, 4] [] 4 4\n[1, -2, 3]\nonce\nnull\n').encode()
+            assert got.returncode==0 and not got.stderr and got.stdout==expected,desc(got)
+        check('simplejson: native encode/decode, unicode escapes, alias/fresh arrays and evaluation once',simplejson_native)
+        for doc in (
+            '', ' ', 'True','None','NaN','Infinity','-Infinity','1.5','1e2','+1','01','-01',
+            '{}','{"x":1}','[[],1]','[true]','["a"]','[null]','[1,]','[1.2]','[1,2',
+            '170141183460469231731687303715884105728','-170141183460469231731687303715884105729',
+            '[170141183460469231731687303715884105728]','"\\uD800"','"\\uDC00"','"\\uD800x"','"\\uDC00\\uD800"',
+            '"\x00"','"\\x20"','"\\u00gg"','"unclosed','1 2','\ufeff1','\u00a01','"'+('é'*2048)+'"',
+        ):
+            check('simplejson: reject unsupported JSON literal '+repr(doc)[:90],rejection,sj+f"l({doc!r})\n",line=3)
+        for statement in (
+            "l()","l('1',2)","l(s='1')","l('1',parse_int=int)","l(*['1'])","l(b'1')",
+            "x='1'\nl(x)","l('1'+'2')","d(1.0)","d({'x':1})","d((1,2))","d([True])","d([1,[2]])",
+            "d(1,2)","d(obj=2)","d(1,indent=2)","d(1,ensure_ascii=0)","d(1,ensure_ascii=not True)",
+            "d(170141183460469231731687303715884105728)","d(b'1')","s.load('MUST_NOT_EXIST')",
+            "from simplejson import *","from simplejson import load","import simplejson as str",
+            "from simplejson import dumps as __builtins__","d=1","s=2","l(open('MUST_NOT_EXIST','w'))",
+        ):
+            check('simplejson: atomic reject '+statement,rejection,sj+statement+'\n',line=4 if statement.startswith("x='1'") else 3,marker='MUST_NOT_EXIST')
+        def simplejson_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(sj+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_simplejson' not in b.stdout and b'mod py_json' not in b.stdout
+        check('simplejson: unused imports do not embed runtime',simplejson_lazy)
         # Table A.1 is fixed to Unicode 3.2, not Python's default modern UCD.
         a1 = "from stringprep import in_table_a1 as q\n"
         check("stringprep A.1: assigned, newly assigned, unassigned, noncharacters, private use and null", positive,
