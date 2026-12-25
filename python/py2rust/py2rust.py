@@ -311,6 +311,9 @@ DECORATOR_REQUIRED_USE = 'one immediate top-level @decorator(caller) on a plain 
 TQDM_REQUIRED_USE = 'immediate for over tqdm(one positional inline list/tuple display of 0..4096 int/i128 expressions, disable=True literal) or tqdm(range(1..3 positional int/i128 expressions), disable=True literal); range length <=4096, nonzero step, unshadowed builtin; evaluate inputs once in order, yield ints lazily with no progress output; no TQDM_ environment overrides, named sources, stored wrappers, options, enabled rendering or other APIs'
 LOGURU_REQUIRED_USE = 'standalone logger.remove(), add(one positional zero-argument io.StringIO buffer, format=one of five fixed literal formats), info(one positional str or literal format with one {} plus one positional str); remove default first, one active in-memory sink; Linux without LOGURU_ overrides; shared aliases/getvalue, preserve raw message and append LF; 0..65536 UTF-8 bytes message/record/stream; no real log I/O, background, other options or APIs'
 CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
+BABEL_IMPORT = "babel.numbers"
+BABEL_PACKAGE = ("babel", "<package>")
+BABEL_REQUIRED_USE = "format_decimal(one positional signed i128 int expression, locale='en_US' literal) -> str; magnitude <=10**25-1, default Decimal context (precision28), comma groups and minus sign; numbers submodule only, evaluate once; no bool/float/Decimal, other locales/arguments/options, modified context or APIs"
 BOLTONS_IMPORT = "boltons.iterutils"
 BOLTONS_PACKAGE = ("boltons", "<package>")
 MUNCH_REQUIRED_USE = 'immediate Munch(one positional inline dict display).field; 0..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Munch method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins, missing field raises AttributeError; no dynamic keys, stored Munch, mutation, other options or APIs'
@@ -464,6 +467,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "termcolor": ModuleAdapter({}, {"colored": 2}),
     "colorama": ModuleAdapter(COLORAMA_CONSTANTS, {}),
     "tabulate": ModuleAdapter({}, {"tabulate": 1}),
+    "babel": ModuleAdapter({}, {"format_decimal": 1}),
     "humanize": ModuleAdapter({}, {"intcomma": 1}),
     "inflection": ModuleAdapter({}, {"underscore": 1, "camelize": 1}),
     "inflect": ModuleAdapter({}, {"engine": 0}),
@@ -652,6 +656,7 @@ def capabilities() -> dict:
                 **({"required_use": TERMCOLOR_REQUIRED_USE} if name == "termcolor" else {}),
                 **({"required_use": COLORAMA_REQUIRED_USE} if name == "colorama" else {}),
                 **({"required_use": TABULATE_REQUIRED_USE} if name == "tabulate" else {}),
+                **({"required_use": BABEL_REQUIRED_USE} if name == "babel" else {}),
                 **({"required_use": HUMANIZE_REQUIRED_USE} if name == "humanize" else {}),
                 **({"required_use": INFLECTION_REQUIRED_USE} if name == "inflection" else {}),
                 **({"required_use": INFLECT_REQUIRED_USE} if name == "inflect" else {}),
@@ -960,6 +965,7 @@ class Compiler:
         self.needs_rich = False
         self.needs_termcolor = False
         self.needs_tabulate = False
+        self.needs_babel = False
         self.needs_humanize = False
         self.needs_inflection = False
         self.needs_inflect = False
@@ -1086,6 +1092,11 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name == BABEL_IMPORT:
+                    bindings.append((alias, ("babel", None) if alias.asname else BABEL_PACKAGE))
+                    continue
+                if alias.name == "babel":
+                    self.error(alias, "import the supported babel.numbers module explicitly")
                 if alias.name == BOLTONS_IMPORT:
                     bindings.append((alias, ("boltons", None) if alias.asname else BOLTONS_PACKAGE))
                     continue
@@ -1140,6 +1151,11 @@ class Compiler:
                     if alias.name != "logger":
                         self.error(alias, "loguru exposes only the logger singleton in this subset")
                     bindings.append((alias, ("loguru", "logger")))
+            elif module == "babel":
+                for alias in node.names:
+                    if alias.name != "numbers":
+                        self.error(alias, "babel exposes only the numbers module in this subset")
+                    bindings.append((alias, ("babel", None)))
             elif module == "boltons":
                 for alias in node.names:
                     if alias.name != "iterutils":
@@ -1198,7 +1214,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1209,7 +1225,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
@@ -1220,7 +1236,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"pyrsistent", "six", "wrapt", "boltons", "addict", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
+            if binding[0] in {"pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1446,7 +1462,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1459,6 +1475,10 @@ class Compiler:
                     and isinstance(receiver.value.value, ast.Name)
                     and self.imports.get(receiver.value.value.id) == XML_PACKAGE):
                 return "xml", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "numbers"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == BABEL_PACKAGE):
+                return "babel", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "iterutils"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == BOLTONS_PACKAGE):
@@ -3738,6 +3758,15 @@ class Compiler:
                 rows.append("&[" + ", ".join(cells) + "]")
             self.needs_tabulate = True
             return Value(Type.STR, f"py_tabulate::plain(&[{', '.join(rows)}], {self.location(node)})")
+        if binding == ("babel", "format_decimal"):
+            if (len(node.args) != 1 or isinstance(node.args[0], ast.Starred)
+                    or len(node.keywords) != 1 or node.keywords[0].arg != "locale"
+                    or not isinstance(node.keywords[0].value, ast.Constant)
+                    or node.keywords[0].value.value != "en_US"):
+                self.error(node, "babel.numbers.format_decimal requires one positional int and literal locale='en_US'")
+            value = self.require(self.expr(node.args[0], scope), Type.INT, node.args[0])
+            self.needs_babel = True
+            return Value(Type.STR, f"py_babel::format_decimal({value}, {self.location(node)})")
         if binding == ("humanize", "intcomma"):
             if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
                 self.error(node, "humanize.intcomma requires exactly one positional int without options")
@@ -4819,6 +4848,8 @@ class Compiler:
                 self.error(node, "module annotations with colorama require an unshadowed __annotations__")
             if any(mod == "tabulate" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tabulate require an unshadowed __annotations__")
+            if any(mod == "babel" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with babel require an unshadowed __annotations__")
             if any(mod == "humanize" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with humanize require an unshadowed __annotations__")
             if any(mod == "inflection" for mod, _ in self.imports.values()):
@@ -5820,6 +5851,7 @@ class Compiler:
                                          (self.needs_rich, "py_rich", "rich.rs"),
                                          (self.needs_termcolor, "py_termcolor", "termcolor.rs"),
                                          (self.needs_tabulate, "py_tabulate", "tabulate.rs"),
+                                         (self.needs_babel, "py_babel", "babel.rs"),
                                          (self.needs_humanize, "py_humanize", "humanize.rs"),
                                          (self.needs_inflection, "py_inflection", "inflection.rs"),
                                          (self.needs_inflect, "py_inflect", "inflect.rs"),

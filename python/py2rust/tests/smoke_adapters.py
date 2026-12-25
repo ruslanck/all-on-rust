@@ -287,6 +287,7 @@ def main():
                 "termcolor": ([], ["colored"]),
                 "colorama": (['Back.BLACK', 'Back.BLUE', 'Back.CYAN', 'Back.GREEN', 'Back.LIGHTBLACK_EX', 'Back.LIGHTBLUE_EX', 'Back.LIGHTCYAN_EX', 'Back.LIGHTGREEN_EX', 'Back.LIGHTMAGENTA_EX', 'Back.LIGHTRED_EX', 'Back.LIGHTWHITE_EX', 'Back.LIGHTYELLOW_EX', 'Back.MAGENTA', 'Back.RED', 'Back.RESET', 'Back.WHITE', 'Back.YELLOW', 'Fore.BLACK', 'Fore.BLUE', 'Fore.CYAN', 'Fore.GREEN', 'Fore.LIGHTBLACK_EX', 'Fore.LIGHTBLUE_EX', 'Fore.LIGHTCYAN_EX', 'Fore.LIGHTGREEN_EX', 'Fore.LIGHTMAGENTA_EX', 'Fore.LIGHTRED_EX', 'Fore.LIGHTWHITE_EX', 'Fore.LIGHTYELLOW_EX', 'Fore.MAGENTA', 'Fore.RED', 'Fore.RESET', 'Fore.WHITE', 'Fore.YELLOW', 'Style.BRIGHT', 'Style.DIM', 'Style.NORMAL', 'Style.RESET_ALL'], []),
                 "tabulate": ([], ["tabulate"]),
+                "babel": ([], ["format_decimal"]),
                 "humanize": ([], ["intcomma"]),
                 "inflection": ([], ["underscore", "camelize"]),
                 "inflect": ([], ["engine"]),
@@ -367,6 +368,8 @@ def main():
                     expected["required_use"] = 'direct Fore/Back/Style.NAME string constants, from colorama import namespace or module aliases; 38 explicit ASCII ANSI SGR sequences (8 standard and 8 bright Fore/Back colors plus RESET, Style.BRIGHT/DIM/NORMAL/RESET_ALL); ordinary str values; no namespace values, mutation, reflection, init/deinit, terminal translation, options or other APIs'
                 if name == "tabulate":
                     expected["required_use"] = "tabulate(one positional literal list/tuple table, tablefmt='plain') -> str; rows literal list/tuple, rectangular 1..64 rows x 1..16 columns, cells literal str 1..128 bytes printable ASCII 0x20..0x7e first ASCII letter and no trailing space, exclude case-insensitive nan/inf/infinity; text columns left-aligned, max width plus 2 spaces, no last-column padding or final newline; no dynamic cells, numeric parsing, empty/multiline/ANSI/Unicode cells, headers, other options or APIs"
+                if name == "babel":
+                    expected["required_use"] = "format_decimal(one positional signed i128 int expression, locale='en_US' literal) -> str; magnitude <=10**25-1, default Decimal context (precision28), comma groups and minus sign; numbers submodule only, evaluate once; no bool/float/Decimal, other locales/arguments/options, modified context or APIs"
                 if name == "humanize":
                     expected["required_use"] = 'intcomma(one positional int expression) -> str; nonnegative signed-i128 0..i128::MAX, default English locale decimal ASCII comma groups of three; evaluate argument once; no bool, negative, other numeric types, string/bytes, kwargs/options, localization or other APIs'
                 if name == "inflection":
@@ -3062,6 +3065,50 @@ print(P([['True','False'],['false','true']],tablefmt='plain'))
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_tabulate" in out.stdout)==used,desc(out)
         check("tabulate: runtime included only on actual use",tabulate_runtime_inclusion)
+        babel_prefix="import babel.numbers\nimport babel.numbers as B\nfrom babel import numbers as N\nfrom babel.numbers import format_decimal as F\n"
+        def babel_native_smoke():
+            folder,path=case(babel_prefix+"""def seen(n:int)->int:
+    print("seen",n)
+    return n
+print(F(seen(-1234567),locale='en_US'))
+print(B.format_decimal(9999999999999999999999999,locale='en_US'))
+print(N.format_decimal(-9999999999999999999999999,locale='en_US'))
+print(babel.numbers.format_decimal(0,locale='en_US'))
+print(False and bool(F(1//0,locale='en_US')))
+print(True or bool(F(1//0,locale='en_US')))
+""")
+            rust=folder/'test.rs';binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_babel' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'seen -1234567\n-1,234,567\n9,999,999,999,999,999,999,999,999\n-9,999,999,999,999,999,999,999,999\n0\nFalse\nTrue\n',desc(got)
+        check('babel: native signed en_US integer grouping, aliases and lazy evaluation',babel_native_smoke)
+        for statement in (
+            "F()", "F(1)", "F(1,'en_US')","F(1,locale='fr_FR')","F(1,locale='en-us')","F(1,locale=None)",
+            "F(1,locale='en_US',group_separator=False)", "F(1,locale='en_US',format='#')",
+            "F(1,locale='en_US',decimal_quantization=False)", "F(1,locale='en_US',numbering_system='latn')",
+            "F(number=1,locale='en_US')","F(*[1],locale='en_US')","F(1,**{'locale':'en_US'})",
+            "F(True,locale='en_US')","F(1.0,locale='en_US')","F('1',locale='en_US')","F(None,locale='en_US')",
+            "F(b'1',locale='en_US')","F([1],locale='en_US')","F(1j,locale='en_US')",
+            "f=F","B.format_currency(1,'USD',locale='en_US')","from babel.numbers import *",
+            "from babel.numbers import format_currency","from babel import format_decimal","import babel as M",
+            "import babel.numbers as print","from babel.numbers import format_decimal as __annotations__",
+            "import babel.numbers as _private","F(open('MUST_NOT_EXIST','w'),locale='en_US')",
+        ):
+            check('babel: atomic reject '+statement,rejection,babel_prefix+statement+'\n',line=5,marker='MUST_NOT_EXIST')
+        check('babel: dynamic locale rejected',rejection,babel_prefix+"loc='en_US'\nF(1,locale=loc)\n",line=6)
+        check('babel: modified Decimal context unsupported',rejection,babel_prefix+"from decimal import getcontext\ngetcontext().prec=10\nF(1,locale='en_US')\n",line=5)
+        check('babel: annotation shadowing rejected',rejection,babel_prefix+"__annotations__=1\nx: str=F(1,locale='en_US')\n",line=6)
+        for value in (10**25,-10**25,(1<<127)-1,-(1<<127)):
+            check('babel: magnitude beyond subset '+str(value),runtime_reject,babel_prefix+f"print(F({value},locale='en_US'))\n",5,b'magnitude exceeds subset limit 10**25-1')
+        def babel_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(babel_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_babel' not in b.stdout
+        check('babel: unused imports change no generated code',babel_lazy)
         humanize_prefix="import humanize as H\nfrom humanize import intcomma as I\n"
         def humanize_native_smoke():
             folder,path=case(humanize_prefix+"""def seen(n: int)->int:

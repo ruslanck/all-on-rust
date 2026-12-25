@@ -1580,6 +1580,35 @@ Python-колесо проверяется по SHA-256 и использует�
 синтетический эталон, без установки или переноса кода/данных в Rust.
 Windows не проверена.
 
+## Babel: фиксированное форматирование целых en_US
+
+~~~python
+from babel.numbers import format_decimal
+print(format_decimal(-1234567, locale='en_US'))  # -1,234,567
+~~~
+
+Поддерживается `format_decimal` из `babel.numbers`: ровно
+одно позиционное целочисленное выражение (signed i128, не bool)
+и единственный аргумент с буквальным `locale='en_US'`.
+Модуль импортируется как `import babel.numbers` (включая as),
+`from babel import numbers` или `from babel.numbers import format_decimal`
+с безопасными публичными ASCII-именами.
+Нативный Rust вычисляет значение один раз, выводит ASCII-цифры с
+запятыми между группами по три и минусом для отрицательных значений.
+Область значений: |n| ≤ 10**25−1. Это гарантирует точность
+для стандартного Decimal context CPython с precision=28 и
+тремя знаками после запятой стандартного шаблона Babel. Большие
+значения отклоняются при выполнении; не моделируются округление или
+ошибки для общего диапазона Decimal. Иные локали, типы, параметры,
+форматы, изменённый Decimal context и другие API не поддержаны.
+Нет загрузки CLDR или системной локали в нативном коде.
+
+Проверено эталонным чистым колесом Babel 2.19.0 (SHA-256
+`6d49734aed1d595b2c065d012174df8c83964692f26fc461702281634dd7555b`)
+в CPython 3.12.16; эталон распаковывается только для синтетических
+тестов, не устанавливается и не копируется в Rust. Linux x86_64,
+debug/optimized проверены; Windows не проверен.
+
 ## humanize: разделение разрядов целого числа
 
 ~~~python
@@ -3620,6 +3649,7 @@ python3 tests/rich_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/termcolor_conformance.py --reference /path/to/termcolor-3.4.0-py3-none-any.whl
 python3 tests/colorama_conformance.py --reference /path/to/colorama-0.4.6-py2.py3-none-any.whl
 python3 tests/tabulate_conformance.py --reference /path/to/tabulate-0.10.0-py3-none-any.whl
+python3 tests/babel_conformance.py --reference /path/to/babel-2.19.0-py3-none-any.whl
 python3 tests/humanize_conformance.py --reference /path/to/humanize-4.17.0-py3-none-any.whl
 python3 tests/inflection_conformance.py --reference /path/to/inflection-0.6.1-py3-none-any.whl
 python3 tests/inflect_conformance.py --reference-dir /path/to/verified-wheels
