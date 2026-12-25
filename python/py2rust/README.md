@@ -130,6 +130,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [charset-normalizer](https://pypi.org/project/charset-normalizer/3.5.3/) | Немедленное from_bytes(bytes).best().encoding для строго ограниченного ASCII/UTF-8; не общий детектор. |
 | [chardet](https://pypi.org/project/chardet/7.7.0/) | detect(bytes)["encoding" / "confidence" / "mime_type"] для ограниченного непустого ASCII. |
 | [emoji](https://pypi.org/project/emoji/2.16.0/) | demojize(str, language="en") для 86 явно перечисленных последовательностей и ограниченного текста. |
+| [wcwidth](https://pypi.org/project/wcwidth/0.9.6/) | wcwidth(str), wcswidth(str), Unicode 18.0.0, стандартная узкая ширина неоднозначных символов. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1101,6 +1102,30 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## wcwidth: ограниченное вычисление ширины текста
+
+```python
+from wcwidth import wcwidth, wcswidth
+print(wcwidth("宽"), wcswidth("a\u0301"), wcswidth("👩‍💻"))
+# 2 1 2
+```
+
+Явный import wcwidth или from wcwidth import wcwidth, wcswidth (алиасы допустимы).
+Один позиционный str без опций, результат int; аргумент вычисляется один раз.
+`wcwidth` принимает пустую строку (0) или одну Unicode scalar value; для большего
+числа скаляров диагностируется ValueError с координатой исходника. `wcswidth`
+принимает 0…4096 байт UTF-8. Используется фиксированная Unicode 18.0.0 и
+стандартная ширина 1 для East Asian Ambiguous. Ширина отдельных скаляров
+-1/0/1/2, включая C0/C1, комбинируемые и широкие символы; текст измеряется
+с переходами состояния по wcwidth 0.9.6 (ZWJ, VS15/VS16, regional indicator,
+Fitzpatrick, virama/invisible stacker и категория Mc), а не простой суммой.
+Превышение лимита диагностируется ValueError с координатой исходника.
+Суррогаты не являются Unicode scalar value и не входят в Rust str. Опции
+n, unicode_version, ambiguous_width, wcstwidth, terminal overrides и прочие API
+не поддерживаются; без Python runtime. MIT/Kuhn и Unicode уведомления сохранены
+в native/wcwidth.rs. Проверены CPython 3.12.16 и Rust 1.96 на Linux x86_64;
+Windows не проверялся.
 
 ## emoji: ограниченное преобразование эмодзи в английские имена
 
@@ -2721,6 +2746,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/wcwidth_conformance.py --reference /path/to/wcwidth-0.9.6-py3-none-any.whl
 python3 tests/emoji_conformance.py --reference /path/to/emoji-2.16.0-py3-none-any.whl
 python3 tests/chardet_conformance.py --reference /path/to/chardet-7.7.0-py3-none-any.whl
 python3 tests/charset_normalizer_conformance.py

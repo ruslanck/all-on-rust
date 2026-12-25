@@ -285,6 +285,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+WCWIDTH_REQUIRED_USE = "wcwidth(str) -> int for empty or one Unicode scalar; wcswidth(str) -> int for <=4096 UTF-8 bytes; Unicode 18.0.0, default narrow ambiguous width and grapheme state; exactly one positional str; no options or terminal overrides"
 EMOJI_REQUIRED_USE = "demojize(str) -> str, exactly one positional str plus optional literal language='en'; <=4096 UTF-8 bytes, ASCII and Russian letters plus 86 specified emoji sequences with longest matching; no arbitrary Unicode, custom delimiters, options or general emoji vocabulary"
 CHARDET_REQUIRED_USE = "immediate detect(bytes)[literal encoding/confidence/mime_type], exactly one positional bytes argument; 1..4096 printable ASCII plus TAB/LF/CR, excluding escape/markup markers and binary magic; language and other keys/options unsupported; no general detector or dict"
 CHARSET_NORMALIZER_REQUIRED_USE = "immediate from_bytes(bytes).best().encoding -> str, exactly one positional bytes argument; up to 2560 bytes, strict UTF-8, optional UTF-8 BOM, empty or restricted ASCII or Russian lowercase single-script text; bounded punctuation/word lengths; no options or general encoding detection"
@@ -402,6 +403,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "wcwidth": ModuleAdapter({}, {"wcwidth": 1, "wcswidth": 1}),
     "emoji": ModuleAdapter({}, {"demojize": 1}),
     "chardet": ModuleAdapter({}, {"detect": 1}),
     "charset_normalizer": ModuleAdapter({}, {"from_bytes": 1}),
@@ -565,6 +567,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": WCWIDTH_REQUIRED_USE} if name == "wcwidth" else {}),
                 **({"required_use": EMOJI_REQUIRED_USE} if name == "emoji" else {}),
                 **({"required_use": CHARDET_REQUIRED_USE} if name == "chardet" else {}),
                 **({"required_use": CHARSET_NORMALIZER_REQUIRED_USE} if name == "charset_normalizer" else {}),
@@ -841,6 +844,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_wcwidth = False
         self.needs_emoji = False
         self.needs_chardet = False
         self.needs_charset_normalizer = False
@@ -1057,7 +1061,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -3247,6 +3251,12 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding in (("wcwidth", "wcwidth"), ("wcwidth", "wcswidth")):
+            if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+                self.error(node, "wcwidth requires exactly one positional str without options")
+            src = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+            self.needs_wcwidth = True
+            return Value(Type.INT, f"py_wcwidth::{binding[1]}({src}, {self.location(node)})")
         if binding == ("emoji", "demojize"):
             if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
                 self.error(node, "emoji.demojize requires exactly one positional str")
@@ -4819,6 +4829,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_wcwidth, "py_wcwidth", "wcwidth.rs"),
                                          (self.needs_emoji, "py_emoji", "emoji.rs"),
                                          (self.needs_chardet, "py_chardet", "chardet.rs"),
                                          (self.needs_charset_normalizer, "py_charset_normalizer", "charset_normalizer.rs"),

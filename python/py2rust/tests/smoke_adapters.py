@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "wcwidth": ([], ["wcwidth", "wcswidth"]),
                 "emoji": ([], ["demojize"]),
                 "chardet": ([], ["detect"]),
                 "charset_normalizer": ([], ["from_bytes"]),
@@ -313,6 +314,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "wcwidth":
+                    expected["required_use"] = "wcwidth(str) -> int for empty or one Unicode scalar; wcswidth(str) -> int for <=4096 UTF-8 bytes; Unicode 18.0.0, default narrow ambiguous width and grapheme state; exactly one positional str; no options or terminal overrides"
                 if name == "emoji":
                     expected["required_use"] = "demojize(str) -> str, exactly one positional str plus optional literal language='en'; <=4096 UTF-8 bytes, ASCII and Russian letters plus 86 specified emoji sequences with longest matching; no arbitrary Unicode, custom delimiters, options or general emoji vocabulary"
                 if name == "chardet":
@@ -1925,6 +1928,48 @@ print(D(''),D('plain 123 # *'))
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_emoji" in out.stdout)==used,desc(out)
         check("emoji: runtime included only on actual use",emoji_runtime_inclusion)
+        width_prefix='import wcwidth as W\nfrom wcwidth import wcwidth as S,wcswidth as T\n'
+        def wcwidth_native_smoke():
+            folder,path=case(width_prefix+'''def seen(s: str)->str:
+    print(len(s))
+    return s
+print(S(seen('宽')),S(''),S('\\0'),S('\\u0301'),S('\\x1b'),W.wcwidth('a'))
+print(T('a\\u0301'),T('👩‍💻'),T('🇺🇸'),T('👍🏽'),T('☀️'),T('😀︎'),T('क्‍ष'),T('a\\u200d\\x01'))
+print(W.wcswidth(''),T('a\\n'),T('漢字'))
+''')
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"1\n2 0 0 0 -1 1\n1 2 2 2 2 2 2 1\n0 -1 4\n",desc(actual)
+        check("wcwidth: default cell widths and stateful sequences",wcwidth_native_smoke)
+        def wcwidth_capacity_smoke():
+            folder,path=case(width_prefix+"print(T("+repr('😀'*1024)+"),T("+repr('a'*4096)+"))\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"2048 4096\n",desc(actual)
+        check("wcwidth: full bounded byte length",wcwidth_capacity_smoke)
+        for statement in ('S()', 'S(1)', 'S(True)','S(b"abc")','S(None)', 'S("a","auto")','S(wc="a")','S(*["a"])','S("a",unicode_version="18.0.0")','S("a",ambiguous_width=1)','T("a",1)','T("a",n=None)','T("a",**{})','from wcwidth import *','from wcwidth import wcstwidth','from wcwidth import wcwidth as print','import wcwidth as __annotations__'):
+            check("wcwidth: atomic reject "+statement,rejection,width_prefix+statement+"\n",line=3)
+        for statement,marker in (('S("ab")',b"ValueError: wcwidth requires"),('S("a\\u0301")',b"ValueError: wcwidth requires"),('T('+repr('a'*4097)+')',b"ValueError: wcswidth input exceeds"),('T('+repr('😀'*1024+'a')+')',b"ValueError: wcswidth input exceeds")):
+            check("wcwidth: reject out-of-scope text",runtime_reject,width_prefix+'print('+statement+')\n',3,marker)
+        def wcwidth_runtime_inclusion():
+            for source,used in (("print(7)",False),("import wcwidth\nprint(7)",False),(width_prefix+"print(S('a'))",True),(width_prefix+"print(T('hello'))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_wcwidth" in out.stdout)==used,desc(out)
+        check("wcwidth: runtime included only on actual use",wcwidth_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",
