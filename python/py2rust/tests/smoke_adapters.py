@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "chardet": ([], ["detect"]),
                 "charset_normalizer": ([], ["from_bytes"]),
                 "idna": ([], ["encode", "decode"]),
                 "datetime": ([], ["date"]),
@@ -311,6 +312,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "chardet":
+                    expected["required_use"] = "immediate detect(bytes)[literal encoding/confidence/mime_type], exactly one positional bytes argument; 1..4096 printable ASCII plus TAB/LF/CR, excluding escape/markup markers and binary magic; language and other keys/options unsupported; no general detector or dict"
                 if name == "charset_normalizer":
                     expected["required_use"] = "immediate from_bytes(bytes).best().encoding -> str, exactly one positional bytes argument; up to 2560 bytes, strict UTF-8, optional UTF-8 BOM, empty or restricted ASCII or Russian lowercase single-script text; bounded punctuation/word lengths; no options or general encoding detection"
                 if name == "idna":
@@ -1835,6 +1838,48 @@ print(F(b"\\r\\t\\n").best().encoding)
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_charset_normalizer {" in out.stdout)==used
         check("charset_normalizer: runtime included only on actual use",charset_runtime_inclusion)
+        cd_prefix='import chardet as C\nfrom chardet import detect as D\n'
+        def chardet_native_smoke():
+            folder,path=case(cd_prefix+'''def seen(b: bytes)->bytes:
+    print(len(b))
+    return b
+print(C.detect(seen(b"Hello, world!"))["encoding"])
+print(D(b"hello")["confidence"], D(b"hello")["mime_type"])
+print(D(b"\\t\\r\\n")["encoding"])
+''')
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"13\nascii\n1.0 text/plain\nascii\n",desc(actual)
+        check("chardet: bounded ASCII projections",chardet_native_smoke)
+        def chardet_capacity_smoke():
+            folder,path=case(cd_prefix+"print(D("+repr(b'a'*4096)+")[\"encoding\"])\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"ascii\n",desc(actual)
+        check("chardet: full bounded byte length",chardet_capacity_smoke)
+        for statement in ('D()', 'D(b"abc")', 'D(b"abc")["language"]','D(b"abc")["other"]', 'D(b"abc")[0]', 'key="encoding"; D(b"abc")[key]', 'D(1)["encoding"]', 'D("abc")["encoding"]', 'D(True)["encoding"]', 'D(b"abc",compat_names=False)["encoding"]','D(b"abc",1)["encoding"]','D(byte_str=b"abc")["encoding"]','D(*[1])["encoding"]','D(b"abc").get("encoding")','from chardet import *','from chardet import detect_all','from chardet import detect as print','import chardet as __annotations__'):
+            check("chardet: atomic reject "+statement,rejection,cd_prefix+statement+"\n",line=3)
+        for data in (b'',b'abc\x00',b'\xff',b'+ZeVnLIqe-',b'<meta charset=utf-8>',b'MZhello',b'a'*257+b'ustar ',b'a'*4097):
+            check("chardet: reject out-of-scope input",runtime_reject,cd_prefix+'print(D('+repr(data)+')["encoding"])\n',3,b"ValueError: outside supported chardet")
+        def chardet_runtime_inclusion():
+            for source,used in (("print(7)",False),("import chardet\nprint(7)",False),(cd_prefix+"print(D(b'hello')['encoding'])",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_chardet {" in out.stdout)==used
+        check("chardet: runtime included only on actual use",chardet_runtime_inclusion)
         an_prefix = "from annotated_types import Gt as G, MinLen as M\n"
         for statement in ("G()", "M()", "G(1,2)", "G(True)", "M(False)", "G('1')", "M(1.0)",
                           "G(min_length=1)", "M(gt=1)", "G(1,gt=2)", "G(*[1])",

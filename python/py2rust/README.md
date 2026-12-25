@@ -128,6 +128,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [yarl](https://pypi.org/project/yarl/1.25.1/) | `URL(str).path` и `.query`: ограниченный локальный разбор ASCII HTTP(S), упорядоченные повторные параметры. |
 | [idna](https://pypi.org/project/idna/3.22/) | encode/decode ограниченных IDNA2008 имён, Punycode для Latin-1/Russian lowercase, без сети. |
 | [charset-normalizer](https://pypi.org/project/charset-normalizer/3.5.3/) | Немедленное from_bytes(bytes).best().encoding для строго ограниченного ASCII/UTF-8; не общий детектор. |
+| [chardet](https://pypi.org/project/chardet/7.7.0/) | detect(bytes)["encoding" / "confidence" / "mime_type"] для ограниченного непустого ASCII. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
 | [locale](https://docs.python.org/3.12/library/locale.html) | Только непосредственный localeconv()[литеральный ключ] в фиксированной C-локали; 18 полей, без словаря и системной локали. |
 | [gettext](https://docs.python.org/3.12/library/gettext.html) | Только непосредственный NullTranslations().gettext(str) и .ngettext(str, str, int), без каталогов, fallback и локали. |
@@ -1099,6 +1100,36 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## chardet: ограниченные проекции детектора ASCII
+
+```python
+from chardet import detect
+print(detect(b"Hello, world!")["encoding"])  # ascii
+print(detect(b"Hello, world!")["confidence"])  # 1.0
+print(detect(b"Hello, world!")["mime_type"])  # text/plain
+```
+
+Явный import chardet или from chardet import detect (алиасы допустимы).
+Поддерживаются только непосредственные проекции `detect(bytes)["encoding"]`,
+`detect(bytes)["confidence"]`, `detect(bytes)["mime_type"]`, один позиционный
+bytes, без опций. Ключ должен быть литералом; результаты соответственно
+str, float, str. Аргумент вычисляется один раз на каждую проекцию.
+Объект dict, его сохранение, другие API и определение `language` не
+поддерживаются (язык в chardet 7.7.0 зависит от текста даже для ASCII).
+Вход 1…4096 байт: печатные ASCII 0x20…0x7E, TAB, LF, CR, без знаков
+`+`, `~`, `<`, `#` (escape/markup). Исключены начальные ASCII
+сигнатуры `GIF87a`, `GIF89a`, `8BPS`, `qoif`, `BM`, `ID3`, `MThd`,
+`OggS`, `fLaC`, `BZh`, `%PDF-`, `ARROW1`, `PAR1`, `dex`+LF, `MZ`,
+`wOFF`, `wOF2`, `OTTO`, `RIFF`, `FORM`, и `ustar ` на смещении 257.
+Для всех допустимых данных результаты `ascii`, `1.0`, `text/plain`
+соответствуют детерминированной ASCII-ветви chardet 7.7.0.
+Это не общий детектор: непустой ASCII вне указанной грамматики,
+не-ASCII, пустой вход, BOM, escape, markup и двоичные данные не поддерживаются.
+Нарушение условий приводит к ValueError с координатой исходника,
+а не точной диагностикой CPython. Нет Python runtime.
+Проверены CPython 3.12.16 и Rust 1.96 на Linux x86_64 с официальным
+chardet 7.7.0 wheel только для эталонной проверки; Windows не проверялся.
 
 ## charset-normalizer: ограниченное распознавание ASCII и UTF-8
 
@@ -2663,6 +2694,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/chardet_conformance.py --reference /path/to/chardet-7.7.0-py3-none-any.whl
 python3 tests/charset_normalizer_conformance.py
 python3 tests/idna_conformance.py --reference /path/to/idna-3.22-py3-none-any.whl
 python3 tests/yarl_conformance.py
