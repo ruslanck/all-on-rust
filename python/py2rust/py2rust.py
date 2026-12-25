@@ -528,6 +528,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "xml": ModuleAdapter({}, {"fromstring": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "json": ModuleAdapter({}, {"dumps": 1}),
+    "ujson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "simplejson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "math": ModuleAdapter(
@@ -773,6 +774,7 @@ def capabilities() -> dict:
                 **({"required_use": 'dumps(one positional str/int/bool/None or inline flat dict 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and scalar values), returns bytes; str <=4096 UTF-8 bytes, int [-2^63,2^64-1], left-to-right once, default compact UTF-8; loads(one literal str/UTF-8 bytes <=4096 bytes, valid JSON scalar only str/int/bool/null in same range); no floats, arrays, nested values, duplicate keys, dynamic loads, surrogate code points, kwargs or other API'} if name == "orjson" else {}),
                 **({"required_use": 'dumps(one positional inline dict display of 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and typed str/i128/bool values); each value evaluated once in order, str <=4096 UTF-8 bytes; default key quoting and escaping, no kwargs, duplicates, floats, unpacking, nested values, files or other API'} if name == "tomli_w" else {}),
                 **({"required_use": 'immediate dumps(parse(one positional ASCII TOML literal <=4096 bytes)); printable ASCII, LF/CRLF, comments, unique bare keys and one-level tables, canonical signed decimal i128/bool/restricted quoted str without escapes; unchanged source only, no stored documents or other grammar/API'} if name == "tomlkit" else {}),
+                **({"required_use": 'dumps(one inline literal dict; optional literal bool ensure_ascii/escape_forward_slashes), 0..64 unique Unicode-scalar literal str keys, literal str/signed i128/bool/None values, <=4096 total UTF-8 bytes of keys/string values; loads(one literal valid flat JSON object str <=4096 UTF-8 bytes), <=64 unique decoded keys, scalar values only; immediate known key subscript or direct len/bool; no stored mapping, duplicates, nested objects, arrays, floats, malformed JSON or other API'} if name == "ujson" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1060,6 +1062,7 @@ class Compiler:
         self.needs_colorsys = False
         self.needs_toml = False
         self.needs_tomlkit = False
+        self.needs_ujson = False
         self.needs_tomli_w = False
         self.needs_config = False
         self.needs_shlex = False
@@ -1331,6 +1334,8 @@ class Compiler:
                 self.error(alias, "simplejson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "orjson" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "orjson imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "ujson" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "ujson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
@@ -1917,6 +1922,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.ujson_load_call(node.value):
+                return self.ujson_projection(node.value, key)
             if self.parsedatetime_call(node.value):
                 if not (isinstance(key, ast.Constant) and type(key.value) is int and key.value == 1):
                     self.error(node, "parsedatetime requires immediate parse(...)[1] or parse(...)[0][literal 0..8]")
@@ -3059,6 +3066,106 @@ class Compiler:
         self.needs_simplejson_loads = True
         return Value(kind, f"py_simplejson::{method}({rust_string(doc)})")
 
+    @staticmethod
+    def ujson_scalar_text(s: str) -> bool:
+        return not any(0xd800 <= ord(c) <= 0xdfff for c in s)
+
+    def ujson_dump(self, node: ast.Call) -> Value:
+        if len(node.args) != 1 or not isinstance(node.args[0], ast.Dict):
+            self.error(node, "ujson.dumps requires one inline literal dict")
+        options = {"ensure_ascii": "true", "escape_forward_slashes": "true"}
+        used: set[str] = set()
+        for kw in node.keywords:
+            if (kw.arg not in options or kw.arg in used or not isinstance(kw.value, ast.Constant)
+                    or type(kw.value.value) is not bool):
+                self.error(kw, "ujson.dumps accepts only unique literal bool ensure_ascii and escape_forward_slashes")
+            used.add(kw.arg)
+            options[kw.arg] = "true" if kw.value.value else "false"
+        arg = node.args[0]
+        if len(arg.keys) > 64:
+            self.error(arg, "ujson dict requires at most 64 pairs")
+        pairs: list[str] = []
+        seen: set[str] = set()
+        total = 0
+        for key, value in zip(arg.keys, arg.values):
+            if (not isinstance(key, ast.Constant) or type(key.value) is not str
+                    or not self.ujson_scalar_text(key.value) or key.value in seen):
+                self.error(arg, "ujson dict keys must be unique Unicode-scalar str literals")
+            seen.add(key.value)
+            total += len(key.value.encode("utf-8"))
+            sign, literal = 1, value
+            if isinstance(value, ast.UnaryOp) and isinstance(value.op, (ast.UAdd, ast.USub)):
+                sign, literal = (-1 if isinstance(value.op, ast.USub) else 1), value.operand
+                if not isinstance(literal, ast.Constant) or type(literal.value) is not int:
+                    self.error(value, "ujson signed literals must be integers")
+            if not isinstance(literal, ast.Constant):
+                self.error(value, "ujson dict values must be scalar literals")
+            item = literal.value
+            if type(item) is int:
+                item *= sign
+                if not INT_MIN <= item <= INT_MAX:
+                    self.error(value, "ujson integer outside signed i128 range")
+                code = "Integer(i128::MIN)" if item == INT_MIN else f"Integer({item}_i128)"
+            elif type(item) is bool:
+                code = "Boolean(true)" if item else "Boolean(false)"
+            elif item is None:
+                code = "Null"
+            elif type(item) is str and self.ujson_scalar_text(item):
+                total += len(item.encode("utf-8"))
+                code = f"Text(String::from({rust_string(item)}))"
+            else:
+                self.error(value, "ujson dict values need literal str/signed i128/bool/None")
+            if total > 4096:
+                self.error(arg, "ujson dict keys and string values exceed total 4096 UTF-8 bytes")
+            pairs.append(f"({rust_string(key.value)}, py_ujson::Scalar::{code})")
+        self.needs_ujson = True
+        return Value(Type.STR, f"py_ujson::dumps(&[{', '.join(pairs)}], {options['ensure_ascii']}, {options['escape_forward_slashes']})")
+
+    def ujson_load_call(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("ujson", "loads")
+
+    def ujson_load_literal(self, node: ast.Call) -> tuple[str, dict[str, object]]:
+        # Check only bounded, static input and infer scalar result types. This
+        # deliberately strict JSON grammar is narrower than permissive UltraJSON.
+        if (len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Constant)
+                or type(node.args[0].value) is not str):
+            self.error(node, "ujson.loads requires one positional literal JSON str")
+        arg = node.args[0]
+        doc = arg.value
+        if not self.ujson_scalar_text(doc) or len(doc.encode("utf-8")) > 4096:
+            self.error(arg, "ujson JSON literal requires Unicode scalars and at most 4096 UTF-8 bytes")
+        def bad(_):
+            raise ValueError("outside scalar object domain")
+        def integer(raw):
+            if len(raw) > 40 or not INT_MIN <= int(raw) <= INT_MAX:
+                raise ValueError("integer out of range")
+            return int(raw)
+        def unique(pairs):
+            if len(pairs) > 64 or len({key for key, _ in pairs}) != len(pairs):
+                raise ValueError("duplicate key or too many pairs")
+            return dict(pairs)
+        try:
+            obj = json.loads(doc, parse_int=integer, parse_float=bad, parse_constant=bad,
+                             object_pairs_hook=unique)
+        except (ValueError, RecursionError):
+            self.error(arg, "ujson malformed or unsupported literal JSON object")
+        if type(obj) is not dict:
+            self.error(arg, "ujson requires a flat JSON object")
+        for key, value in obj.items():
+            if (not self.ujson_scalar_text(key) or type(value) not in (str, int, bool, type(None))
+                    or (type(value) is str and not self.ujson_scalar_text(value))):
+                self.error(arg, "ujson object needs Unicode-scalar keys and str/i128/bool/null values only")
+        return doc, obj
+
+    def ujson_projection(self, node: ast.Call, key: ast.expr) -> Value:
+        doc, obj = self.ujson_load_literal(node)
+        if not isinstance(key, ast.Constant) or type(key.value) is not str or key.value not in obj:
+            self.error(key, "ujson object subscript needs a known literal str key")
+        kind, method = {int: (Type.INT, "int_at"), bool: (Type.BOOL, "bool_at"),
+                        str: (Type.STR, "str_at"), type(None): (Type.NONE, "null_at")}[type(obj[key.value])]
+        self.needs_ujson = True
+        return Value(kind, f"py_ujson::loads({rust_string(doc)}, {self.location(node)}).{method}({rust_string(key.value)})")
+
     def pprint_call(self, node: ast.Call, scope: Scope) -> Value:
         if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
             self.error(node, "pprint.pformat requires one positional list[int] argument")
@@ -4133,6 +4240,17 @@ class Compiler:
                 self.error(node, "tzdata requires immediate files(imported tzdata module).joinpath(literal 'zoneinfo/UTC').read_bytes()")
             self.needs_tzdata = self.needs_bytes = True
             return Value(Type.BYTES, "py_tzdata::utc_resource()")
+        if (isinstance(node.func, ast.Name) and node.func.id in {"len", "bool"}
+                and len(node.args) == 1 and not node.keywords and self.ujson_load_call(node.args[0])):
+            name = node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name, scope)):
+                self.error(node, "ujson object projection requires the unshadowed builtin len/bool")
+            source, _ = self.ujson_load_literal(node.args[0])
+            self.needs_ujson = True
+            count = f"py_ujson::loads({rust_string(source)}, {self.location(node.args[0])}).len()"
+            return Value(Type.INT if name == "len" else Type.BOOL,
+                         count if name == "len" else f"({count} != 0)")
         if (isinstance(node.func, ast.Name) and node.func.id == "len"
                 and len(node.args) == 1 and not node.keywords and self.holidays_country_call(node.args[0])):
             if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
@@ -5220,6 +5338,10 @@ class Compiler:
             return self.json_call(node, scope, "simplejson")
         if binding in (("orjson", "loads"), ("orjson", "dumps")):
             return self.orjson_call(binding[1], node, scope)
+        if binding == ("ujson", "dumps"):
+            return self.ujson_dump(node)
+        if binding == ("ujson", "loads"):
+            self.error(node, "use ujson.loads(literal)[known literal str key], len(...) or bool(...) immediately")
         if binding == ("json", "dumps"):
             return self.json_call(node, scope)
         if binding == ("pprint", "pformat"):
@@ -5525,6 +5647,8 @@ class Compiler:
                 self.error(node, "module annotations with simplejson require an unshadowed __annotations__")
             if any(mod == "orjson" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with orjson require an unshadowed __annotations__")
+            if any(mod == "ujson" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with ujson require an unshadowed __annotations__")
             if any(mod == "tomllib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
             if any(mod == "html" for mod, _ in self.imports.values()):
@@ -6478,6 +6602,7 @@ class Compiler:
                                          (self.needs_glob, "py_glob", "glob.rs"),
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_tomlkit, "py_tomlkit", "tomlkit.rs"),
+                                         (self.needs_ujson, "py_ujson", "ujson.rs"),
                                          (self.needs_simplejson_loads, "py_simplejson", "simplejson.rs"),
                                          (self.needs_tomli_w, "py_tomli_w", "tomli_w.rs"),
                                          (self.needs_orjson, "py_orjson", "orjson.rs"),

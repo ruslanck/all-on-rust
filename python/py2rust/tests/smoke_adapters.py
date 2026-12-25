@@ -324,6 +324,7 @@ def main():
                 "itertools": ([], ["repeat", "islice"]),
                 "csv": ([], ["reader"]),
                 "json": ([], ["dumps"]),
+                "ujson": ([], ["dumps", "loads"]),
                 "orjson": ([], ["dumps", "loads"]),
                 "simplejson": ([], ["dumps", "loads"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
@@ -675,6 +676,8 @@ def main():
                     expected["required_use"] = 'dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False); loads(one positional valid JSON str literal <=4096 UTF-8 bytes: null/bool/i128/Unicode scalar str/flat int array); no other arguments, invalid documents, dynamic decoding or I/O'
                 if name == "orjson":
                     expected["required_use"] = 'dumps(one positional str/int/bool/None or inline flat dict 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and scalar values), returns bytes; str <=4096 UTF-8 bytes, int [-2^63,2^64-1], left-to-right once, default compact UTF-8; loads(one literal str/UTF-8 bytes <=4096 bytes, valid JSON scalar only str/int/bool/null in same range); no floats, arrays, nested values, duplicate keys, dynamic loads, surrogate code points, kwargs or other API'
+                if name == "ujson":
+                    expected["required_use"] = 'dumps(one inline literal dict; optional literal bool ensure_ascii/escape_forward_slashes), 0..64 unique Unicode-scalar literal str keys, literal str/signed i128/bool/None values, <=4096 total UTF-8 bytes of keys/string values; loads(one literal valid flat JSON object str <=4096 UTF-8 bytes), <=64 unique decoded keys, scalar values only; immediate known key subscript or direct len/bool; no stored mapping, duplicates, nested objects, arrays, floats, malformed JSON or other API'
                 if name == "json":
                     expected["required_use"] = "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"
                 if name == "stringprep":
@@ -7370,6 +7373,51 @@ print(old[0])
             check("csv: atomic rejection " + label, rejection, csv_import + src, line=line)
 
         dump = "from json import dumps as d\n"
+        uj_header = "import ujson as u\nfrom ujson import dumps as d, loads as l\n"
+        def ujson_native():
+            folder,path=case('import ujson as u\nfrom ujson import dumps as d, loads as l\nprint(d({}))\nprint(d({"к/люч":"/\\x7f🙂", "n":-170141183460469231731687303715884105728, "b":True,"N":None}))\nprint(u.dumps({"s":"Я🙂\\x7f/\\u2028\\x00\\t\\n"},ensure_ascii=False,escape_forward_slashes=False))\nprint(d({"/": "é😃\\u0080\\x7f\\\\\\"<>", "n":170141183460469231731687303715884105727},escape_forward_slashes=False))\nprint(u.loads(\'{"s":"\\\\ud83d\\\\ude00\\\\/\\\\u007f","n":-0,"b":true,"N":null}\')["s"])\nprint(l(\'{"n":170141183460469231731687303715884105727}\')["n"])\nprint(l(\'{"n":null}\')["n"],l(\'{"x":true}\')["x"])\nprint(len(l("{}")),bool(l("{}")),bool(l(\'{"k":true}\')),len(l(\'{"a":1,"b":false}\')))\n')
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_ujson' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'{}\n{"\\u043a\\/\\u043b\\u044e\\u0447":"\\/\x7f\\ud83d\\ude42","n":-170141183460469231731687303715884105728,"b":true,"N":null}\n{"s":"\xd0\xaf\xf0\x9f\x99\x82\x7f/\xe2\x80\xa8\\u0000\\t\\n"}\n{"/":"\\u00e9\\ud83d\\ude03\\u0080\x7f\\\\\\"<>","n":170141183460469231731687303715884105727}\n\xf0\x9f\x98\x80/\x7f\n170141183460469231731687303715884105727\nNone True\n0 False True 2\n',desc(got)
+        check('ujson: actual flat object compact dumps/decode/projections',ujson_native)
+        for doc in (
+            '', '[]', '1','null','"str"','{"a":1,"a":2}','{"a":1,"\\u0061":2}',
+            '{"a":1.5}','{"a":1e9}','{"a":01}','{"a":+1}','{"a":NaN}','{"a":Infinity}',
+            '{"a":[1]}','{"a":{"b":1}}','{"a":1,}','{"a":1} tail',
+            '{"a":"\\ud800"}','{"a":"\\udc00"}','{"a":"\x01"}','{"a":"\\q"}',
+            '{"x":170141183460469231731687303715884105728}',
+            '{"x":-170141183460469231731687303715884105729}',
+            '{"a":"'+'x'*4096+'"}','{'+','.join(f'"{i}":0' for i in range(65))+'}',
+        ):
+            check('ujson: reject outside checked object grammar '+repr(doc)[:90],rejection,uj_header+f"len(l({doc!r}))\n",line=3)
+        for statement in (
+            'd()', 'd({},1)', 'd([1])', 'd(1)', 'd({1:"a"})', 'd({"a":1,"a":2})',
+            'd({"a":1.5})','d({"a":1+2})','d({"a":-True})','d({"a":{}})','d({"a":[]})',
+            'd({"a":b"a"})','d({"a":"\\ud800"})','d({"\\udc00":0})',
+            'd({"x":170141183460469231731687303715884105728})',
+            'd({"x":-170141183460469231731687303715884105729})',
+            'd({"a":'+repr('x'*4096)+'})',
+            'd('+repr({str(i):0 for i in range(65)})+')',
+            'd({}, ensure_ascii=1)','d({},escape_forward_slashes=1)',
+            'd({},indent=2)','d({},sort_keys=True)','d({},encode_html_chars=True)',
+            'd(**{})', 'd({**{}})','x=1\nd({"a":x})',
+            'l("{}")','l("{}")["missing"]','l("{\\"a\\":1}")[0]',
+            'l("{\\"a\\":1}").get("a")','l("{\\"a\\":1}",1)["a"]','len(l(b"{}"))','len(l(s="{}"))',
+            'x="{}"\nlen(l(x))','u.load("MUST_NOT_EXIST")','u.dump({},"MUST_NOT_EXIST")',
+            'd({"a":open("MUST_NOT_EXIST","w")})','from ujson import *','from ujson import load',
+            'import ujson as print','from ujson import loads as __builtins__','d=2','u=2',
+        ):
+            check('ujson: atomic reject '+statement[:110],rejection,uj_header+statement+'\n',line=4 if '\n' in statement else 3,marker='MUST_NOT_EXIST')
+        def ujson_inert():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(uj_header+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_ujson' not in b.stdout
+        check('ujson: unused imports do not embed parser',ujson_inert)
         check("json: null/bools/integers including both i128 endpoints", positive,
               dump+'print(d(None), d(True), d(False), d(0), d(-7))\n'
               +'print(d(-170141183460469231731687303715884105728), '

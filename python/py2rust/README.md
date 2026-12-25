@@ -2956,6 +2956,52 @@ SHA-256 `bceadfd314bd238f584fc229a4bbaf0e573597e7a026dec5429fbf29fd66c641`.
 Колесо только для независимой проверки; скомпилированный Rust
 не использует Python, orjson или сторонние crates. Windows не проверен.
 
+## ujson: подмножество UltraJSON 6.1.0
+
+~~~python
+from ujson import dumps, loads
+
+print(dumps({"путь": "/a", "n": -12}, ensure_ascii=False))
+print(loads('{"n":-12,"ready":true}')["n"])
+print(len(loads('{}')), bool(loads('{"ready":true}')))
+~~~
+
+Поддерживается `dumps` с одним позиционным литералом словаря
+(0..64 пары): уникальные строковые ключи из скалярных значений Unicode,
+значения — строковые литералы Unicode, signed i128 int (допустим
+один знак), bool или None. Суммарная длина ключей и строковых
+значений — не более 4096 байт UTF-8. Используется порядок записи,
+компактный формат без пробелов у разделителей. Опциональные именованные
+`ensure_ascii` и `escape_forward_slashes` — только уникальные
+литеральные bool, оба по умолчанию True. Как в проверенном эталоне,
+U+007F (DEL) остаётся необработанным, символы U+0080 и выше при
+ensure_ascii=True экранируются, косая черта экранируется отдельно.
+
+`loads` принимает один позиционный литерал корректного JSON-объекта
+до 4096 байт UTF-8, не более 64 уникальных ключей после декодирования,
+те же типы значений (JSON null/bool/целое signed i128/str).
+Поддерживается только непосредственный доступ по известному
+литеральному ключу или прямые `len(loads(...))` / `bool(loads(...))`;
+значения полей читаются нативным парсером Rust, включая стандартные
+экранирования и парные UTF-16 surrogate escapes, а результат — нативный
+строковый/числовой/логический/None. В трансляторе проверяется только
+ограниченный литерал, без исполнения Python-кода. Не поддерживаются
+дубликаты, невалидные JSON-формы, одиночные суррогаты, вложенные
+объекты, массивы, float, NaN, динамические ключи/данные, сохранение
+объекта/изменения, произвольные параметры, другие API/файлы.
+Неподдерживаемые возможности отклоняются при переводе;
+совместимость с более permissive декодером и ошибками UltraJSON
+за пределами подмножества не заявляется. Не помещайте секреты
+в литералы: они включаются в сгенерированный Rust.
+
+Эталон: официальный [ujson 6.1.0](https://pypi.org/project/ujson/6.1.0/)
+на CPython 3.12.16 Linux x86_64, колесо
+`ujson-6.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl`,
+SHA-256 `bc8678ee265df15562b382d6a446bc0e5712f41b08e5ff59fd4ae9e28c7ed4e0`.
+Эталон отдельно извлекается в тестовый каталог, не требуется для
+трансляции/запуска. Windows не проверен. Скомпилированный код не
+содержит Python или сторонних библиотек Rust.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4301,6 +4347,7 @@ python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-
 python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl
 python3 tests/simplejson_conformance.py --reference /path/to/simplejson-4.3.0-py3-none-any.whl
 python3 tests/tomlkit_conformance.py --reference /path/to/tomlkit-0.15.3-py3-none-any.whl
+python3 tests/ujson_conformance.py --reference /path/to/ujson-6.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
