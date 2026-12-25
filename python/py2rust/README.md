@@ -133,6 +133,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [wcwidth](https://pypi.org/project/wcwidth/0.9.6/) | wcwidth(str), wcswidth(str), Unicode 18.0.0, стандартная узкая ширина неоднозначных символов. |
 | [Unidecode](https://pypi.org/project/Unidecode/1.4.0/) | unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
 | [text-unidecode](https://pypi.org/project/text-unidecode/1.3/) | text_unidecode.unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
+| [tabulate](https://pypi.org/project/tabulate/0.10.0/) | `tabulate(литеральная таблица, tablefmt='plain')` для ограниченных печатных ASCII-текстовых ячеек. |
 | [humanize](https://pypi.org/project/humanize/4.17.0/) | `intcomma(int)` для неотрицательных i128, стандартные английские группы разрядов. |
 | [inflection](https://pypi.org/project/inflection/0.6.1/) | `underscore(str)` и `camelize(str)` для ограниченных ASCII-идентификаторов, стандартные параметры. |
 | [inflect](https://pypi.org/project/inflect/7.6.0/) | Только `engine().plural(str)` для списка из 139 английских существительных в нижнем регистре. |
@@ -1108,6 +1109,43 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## tabulate: простая текстовая таблица
+
+~~~python
+from tabulate import tabulate
+print(tabulate([["Alice", "A"], ["Bob", "Long name"]], tablefmt="plain"))
+~~~
+
+Один позиционный внешний литеральный список или кортеж строк-рядов;
+обязательный именованный литерал `tablefmt="plain"`. Импорт модуля и
+функции с псевдонимами поддержан. Внешний список/кортеж должен содержать
+1–64 ряда, каждый ряд — литеральный список/кортеж из 1–16 одинакового
+числа ячеек. Ячейки — только строковые литералы длиной 1–128 ASCII-байт:
+первый символ — буква A–Z/a–z, остальные печатные ASCII U+0020…U+007E,
+последний символ не пробел. Регистронезависимые слова nan, inf, infinity
+отвергаются, чтобы не имитировать числовой разбор. Внутренние пробелы
+и знаки пунктуации сохраняются.
+
+В Rust измеряется ширина каждой текстовой колонки, текст выравнивается
+слева; после каждой колонки кроме последней добавляются пробелы до её
+максимальной ширины плюс два разделителя. Последняя колонка не
+дополняется, строки соединяются LF без завершающего перевода строки.
+Максимальный результат 133055 байт при 64×16 ячейках по 128 байт.
+
+Компилятор атомарно отвергает динамические массивы и ячейки, пустые или
+непрямоугольные таблицы, пустые ячейки, числовые и начинающиеся не с буквы
+строки, крайние пробелы, управляющие символы, ANSI, переносы, Unicode,
+иные значения, заголовки, любые дополнительные параметры (включая
+disable_numparse), прочие форматы и API. Это независимо написанное
+выравнивание простых текстовых колонок, не полный tabulate. Общее
+числовое распознавание, широкие символы и многострочные таблицы
+не поддерживаются.
+
+Сверено с tabulate 0.10.0 на CPython 3.12.16; официальное чистое
+Python-колесо проверяется по SHA-256 и используется только как локальный
+синтетический эталон, без установки или переноса кода/данных в Rust.
+Windows не проверена.
 
 ## humanize: разделение разрядов целого числа
 
@@ -2925,6 +2963,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/tabulate_conformance.py --reference /path/to/tabulate-0.10.0-py3-none-any.whl
 python3 tests/humanize_conformance.py --reference /path/to/humanize-4.17.0-py3-none-any.whl
 python3 tests/inflection_conformance.py --reference /path/to/inflection-0.6.1-py3-none-any.whl
 python3 tests/inflect_conformance.py --reference-dir /path/to/verified-wheels

@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "tabulate": ([], ["tabulate"]),
                 "humanize": ([], ["intcomma"]),
                 "inflection": ([], ["underscore", "camelize"]),
                 "inflect": ([], ["engine"]),
@@ -320,6 +321,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "tabulate":
+                    expected["required_use"] = "tabulate(one positional literal list/tuple table, tablefmt='plain') -> str; rows literal list/tuple, rectangular 1..64 rows x 1..16 columns, cells literal str 1..128 bytes printable ASCII 0x20..0x7e first ASCII letter and no trailing space, exclude case-insensitive nan/inf/infinity; text columns left-aligned, max width plus 2 spaces, no last-column padding or final newline; no dynamic cells, numeric parsing, empty/multiline/ANSI/Unicode cells, headers, other options or APIs"
                 if name == "humanize":
                     expected["required_use"] = 'intcomma(one positional int expression) -> str; nonnegative signed-i128 0..i128::MAX, default English locale decimal ASCII comma groups of three; evaluate argument once; no bool, negative, other numeric types, string/bytes, kwargs/options, localization or other APIs'
                 if name == "inflection":
@@ -2085,6 +2088,66 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        tabulate_prefix="import tabulate as T\nfrom tabulate import tabulate as P\n"
+        def tabulate_native_smoke():
+            folder,path=case(tabulate_prefix+"""print(P([['Alice','A'],('Bob','Long name')],tablefmt='plain'))
+text=T.tabulate((('N','Text','Long'),['Qwerty','a','B']),tablefmt='plain')
+print(text)
+print('X'+P([['A'],['Long string'],['B']],tablefmt='plain')+'Y')
+print(P([['True','False'],['false','true']],tablefmt='plain'))
+""")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            expected=b"Alice  A\nBob    Long name\nN       Text  Long\nQwerty  a     B\nXA\nLong string\nBY\nTrue   False\nfalse  true\n"
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==expected,desc(actual)
+        check("tabulate: plain text column widths, aliases and line endings",tabulate_native_smoke)
+        def tabulate_capacity_smoke():
+            table=[["A"*128]*16 for _ in range(64)]
+            folder,path=case(tabulate_prefix+"print(len(P("+repr(table)+",tablefmt='plain')))\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"133055\n",desc(actual)
+        check("tabulate: exact 64x16x128 capacity",tabulate_capacity_smoke)
+        for statement in (
+            "P()", "P([['A']])", "P([['A']],'plain')", "P([['A']],tablefmt='simple')",
+            "P([['A']],tablefmt='plain',headers=['Header'])", "P([['A']],tablefmt='plain',disable_numparse=True)",
+            "P([['A']],tablefmt='plain',stralign='center')", "P(tabular_data=[['A']],tablefmt='plain')",
+            "P(*[[['A']]],tablefmt='plain')", "P([['A']],**{'tablefmt':'plain'})",
+            "fmt='plain';P([['A']],tablefmt=fmt)", "P([],tablefmt='plain')", "P([[]],tablefmt='plain')",
+            "P([['A'],['B','C']],tablefmt='plain')", "P(['A'],tablefmt='plain')",
+            "P([[1]],tablefmt='plain')", "P([[True]],tablefmt='plain')", "P([[None]],tablefmt='plain')",
+            "P([[b'A']],tablefmt='plain')", "P([['A'+'B']],tablefmt='plain')",
+            "cell='A';P([[cell]],tablefmt='plain')", "row=['A'];P([row],tablefmt='plain')",
+            "P([[*['A']]],tablefmt='plain')", "P([[f'A']],tablefmt='plain')",
+            "f=P", "T.simple_separated_format(';')", "from tabulate import *",
+            "from tabulate import simple_separated_format", "from tabulate import tabulate as print",
+            "import tabulate as __annotations__",
+        ):
+            check("tabulate: atomic reject "+statement,rejection,tabulate_prefix+statement+"\n",line=3)
+        check("tabulate: annotation shadowing",rejection,tabulate_prefix+"__annotations__=1\nx: str=P([['A']],tablefmt='plain')\n",line=4)
+        for data in ('','0foo','123','-1',' A','A ','A\nB','A\rB','A\tB','A\x1b[31m','A\x00','кириллица','Aé','NaN','INF','Infinity','A'*129):
+            check("tabulate: atomic reject out-of-scope cell",rejection,tabulate_prefix+"P([["+repr(data)+"]],tablefmt='plain')\n",line=3)
+        for table in ([["A"]]*65,[["A"]*17]):
+            check("tabulate: atomic reject oversize dimensions",rejection,tabulate_prefix+"P("+repr(table)+",tablefmt='plain')\n",line=3)
+        def tabulate_runtime_inclusion():
+            for source,used in (("print(7)",False),("import tabulate\nprint(7)",False),(tabulate_prefix+"print(P([['A']],tablefmt='plain'))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_tabulate" in out.stdout)==used,desc(out)
+        check("tabulate: runtime included only on actual use",tabulate_runtime_inclusion)
         humanize_prefix="import humanize as H\nfrom humanize import intcomma as I\n"
         def humanize_native_smoke():
             folder,path=case(humanize_prefix+"""def seen(n: int)->int:
