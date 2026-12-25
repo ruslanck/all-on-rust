@@ -2516,6 +2516,43 @@ tzdata 2026.6 SHA-256
 `0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec`.
 Linux x86_64 проверен; Windows нет.
 
+## tzdata: один встроенный ресурс UTC
+
+~~~python
+import tzdata
+import importlib.resources
+data = importlib.resources.files(tzdata).joinpath('zoneinfo/UTC').read_bytes()
+print(len(data))  # 111
+~~~
+
+Поддерживается только эта непосредственная цепочка: один позиционный
+аргумент files — явно импортированный модуль tzdata, единственный
+позиционный литерал 'zoneinfo/UTC' для joinpath, затем read_bytes()
+без аргументов. Допустимы обычные алиасы import tzdata, import
+importlib.resources, from importlib import resources и from
+importlib.resources import files. Возвращаются 111 неизменяемых
+байт ресурса в обычном поддерживаемом bytes; можно хранить и
+использовать этот результат.
+
+Используется точная копия TZif из официального колеса tzdata 2026.6,
+не вычисляемое вручную смещение. Нет файлового доступа, сети, загрузки
+пакетов, динамического пути, хранимых объектов Traversable, иных
+ресурсов или остальных API importlib.resources и tzdata.
+Входной Python не выполняется; итоговый Rust не зависит от Python
+или установленной tzdata.
+
+Колесо tzdata-2026.6-py2.py3-none-any.whl SHA-256
+`0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec`,
+ресурс tzdata/zoneinfo/UTC SHA-256
+`fddce1e648a1732ac29afd9a16151b2973cdf082e7ec0c690f7e42be6b598b93`.
+[Источник](https://pypi.org/project/tzdata/2026.6/). Полные уведомления
+об авторских правах и Apache 2.0 из колеса включены в
+native/tzdata_utc.rs и переносятся в сгенерированный исходник.
+При распространении скомпилированного бинарного файла сохраняйте
+эти уведомления и полный текст лицензии рядом с ним (комментарии
+могут отсутствовать в бинарном файле). Синтетическая проверка
+с CPython 3.12.16 и этим колесом, Linux x86_64; Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -3850,6 +3887,7 @@ python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-a
 python3 tests/pendulum_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/isodate_conformance.py --reference /path/to/isodate-0.7.2-py3-none-any.whl
 python3 tests/shim_conformance.py --reference-dir /path/to/two-pinned-wheels
+python3 tests/tzdata_conformance.py --reference /path/to/tzdata-2026.6-py2.py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
 python3 tests/arrow_conformance.py --reference-dir /path/to/four-pinned-wheels

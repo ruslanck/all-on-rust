@@ -322,6 +322,7 @@ PENDULUM_REQUIRED_USE = 'immediate date(year, month, day).add(days=n).isoformat(
 ISODATE_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
 ISO8601_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), Gregorian years 0001..9999 and ordinary time 00:00:00..23:59:59, canonical +00:00, six fractional digits only when nonzero, default Decimal context; no other parser forms, offsets, zones, stored datetime objects, parameters or APIs'
 PYTZ_REQUIRED_USE = "immediate timezone('UTC').localize(datetime(year,month,day[,hour,minute,second,microsecond])).isoformat(); UTC literal, 3..7 positional signed i32 nonbool integer literals, no keywords, Gregorian years 0001..9999, canonical +00:00, six fractional digits only when nonzero; no other zones, stored objects, timezone data, DST or APIs"
+TZDATA_REQUIRED_USE = "immediate importlib.resources.files(imported tzdata module).joinpath(literal 'zoneinfo/UTC').read_bytes(); exact 111 bytes from tzdata 2026.6 pinned wheel, native embedded bytes value; only explicit importlib.resources imports and aliases for this chain, no filesystem/network/resource objects/other paths or APIs"
 ARROW_REQUIRED_USE = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
 SIX_REQUIRED_USE = 'iteritems(inline str->int dict display) in direct for with two distinct simple name targets; 0..4096 pairs, keys <=4096 UTF-8 bytes, i128 nonbool values, first insertion order/last duplicate value, all inputs evaluated once left-to-right before loop; isinstance(supported str/int/bool/float/complex/bytes/None expression, imported string_types) with unshadowed builtin, evaluate once; no saved dict/iterator/type tuple, kwargs, unpacking dict, mutation, other types or APIs'
 BOLTONS_REQUIRED_USE = 'chunked(inline int list/tuple or named list[int], int size) in direct for; 0..4096 signed i128 integer items, size 1..4096, source then size evaluated once, eager snapshot after size, fresh mutable list[int] per group, final partial; no stored outer list, count/fill/other options or APIs'
@@ -460,6 +461,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "isodate": ModuleAdapter({}, {"parse_date": 1}),
     "iso8601": ModuleAdapter({}, {"parse_date": 1}),
     "pytz": ModuleAdapter({}, {"timezone": 1}),
+    "tzdata": ModuleAdapter({}, {}),
     "arrow": ModuleAdapter({}, {"get": 1}),
     "six": ModuleAdapter({}, {"iteritems": 1}, classinfo=("string_types",)),
     "boltons": ModuleAdapter({}, {"chunked": 2}),
@@ -656,6 +658,7 @@ def capabilities() -> dict:
                 **({"required_use": ISODATE_REQUIRED_USE} if name == "isodate" else {}),
                 **({"required_use": ISO8601_REQUIRED_USE} if name == "iso8601" else {}),
                 **({"required_use": PYTZ_REQUIRED_USE} if name == "pytz" else {}),
+                **({"required_use": TZDATA_REQUIRED_USE} if name == "tzdata" else {}),
                 **({"required_use": ARROW_REQUIRED_USE} if name == "arrow" else {}),
                 **({"required_use": SIX_REQUIRED_USE} if name == "six" else {}),
                 **({"required_use": BOLTONS_REQUIRED_USE} if name == "boltons" else {}),
@@ -969,6 +972,7 @@ class Compiler:
         self.needs_isodate = False
         self.needs_iso8601 = False
         self.needs_pytz = False
+        self.needs_tzdata = False
         self.needs_arrow = False
         self.needs_six = False
         self.needs_boltons = False
@@ -1115,6 +1119,10 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name == "importlib.resources":
+                    # Context-only bindings; these never expose a general importlib adapter.
+                    bindings.append((alias, ("tzdata", "<resources>" if alias.asname else "<importlib>")))
+                    continue
                 if alias.name == BABEL_IMPORT:
                     bindings.append((alias, ("babel", None) if alias.asname else BABEL_PACKAGE))
                     continue
@@ -1169,7 +1177,17 @@ class Compiler:
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            if module == "loguru":
+            if module == "importlib":
+                for alias in node.names:
+                    if alias.name != "resources":
+                        self.error(alias, "importlib supports only resources for the tzdata UTC subset")
+                    bindings.append((alias, ("tzdata", "<resources>")))
+            elif module == "importlib.resources":
+                for alias in node.names:
+                    if alias.name != "files":
+                        self.error(alias, "importlib.resources supports only files for the tzdata UTC subset")
+                    bindings.append((alias, ("tzdata", "<files>")))
+            elif module == "loguru":
                 for alias in node.names:
                     if alias.name != "logger":
                         self.error(alias, "loguru exposes only the logger singleton in this subset")
@@ -1249,6 +1267,8 @@ class Compiler:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
             name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            if binding == ("tzdata", "<importlib>"):
+                name = "importlib"
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
@@ -1259,7 +1279,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "pytz", "iso8601", "arrow", "isodate", "pendulum"}:
+            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "tzdata", "pytz", "iso8601", "arrow", "isodate", "pendulum"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -3682,7 +3702,38 @@ class Compiler:
         force_flag = "true" if force else "false"
         return Value(Type.STR, f"py_colorlog::format({rust_string(name.value)}, {value}, py_colorlog::Layout::{formats[fmt]}, {reset_flag}, {force_flag}, {self.location(node)})")
 
+    def tzdata_files_call(self, node: ast.AST) -> bool:
+        if not isinstance(node, ast.Call):
+            return False
+        f = node.func
+        if isinstance(f, ast.Name):
+            return self.imports.get(f.id) == ("tzdata", "<files>")
+        if isinstance(f, ast.Attribute) and f.attr == "files":
+            if isinstance(f.value, ast.Name):
+                return self.imports.get(f.value.id) == ("tzdata", "<resources>")
+            if (isinstance(f.value, ast.Attribute) and f.value.attr == "resources"
+                    and isinstance(f.value.value, ast.Name)):
+                return self.imports.get(f.value.value.id) == ("tzdata", "<importlib>")
+        return False
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and isinstance(node.func.value.func, ast.Attribute)
+                and self.tzdata_files_call(node.func.value.func.value)):
+            join = node.func.value
+            files = join.func.value
+            if (node.func.attr != "read_bytes" or node.args or node.keywords
+                    or join.func.attr != "joinpath" or len(join.args) != 1 or join.keywords
+                    or not isinstance(join.args[0], ast.Constant)
+                    or type(join.args[0].value) is not str or join.args[0].value != "zoneinfo/UTC"
+                    or len(files.args) != 1 or files.keywords
+                    or not isinstance(files.args[0], ast.Name)
+                    or self.imports.get(files.args[0].id) != ("tzdata", None)):
+                self.error(node, "tzdata requires immediate files(imported tzdata module).joinpath(literal 'zoneinfo/UTC').read_bytes()")
+            self.needs_tzdata = self.needs_bytes = True
+            return Value(Type.BYTES, "py_tzdata::utc_resource()")
+        if self.tzdata_files_call(node):
+            self.error(node, "importlib.resources.files supports only the immediate tzdata UTC resource chain")
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and isinstance(node.func.value.func, ast.Attribute)
                 and isinstance(node.func.value.func.value, ast.Call)
@@ -5977,6 +6028,7 @@ class Compiler:
                                          (self.needs_isodate, "py_isodate", "isodate.rs"),
                                          (self.needs_iso8601, "py_iso8601", "iso8601.rs"),
                                          (self.needs_pytz, "py_pytz", "pytz_utc.rs"),
+                                         (self.needs_tzdata, "py_tzdata", "tzdata_utc.rs"),
                                          (self.needs_arrow, "py_arrow", "arrow.rs"),
                                          (self.needs_six, "py_six", "six.rs"),
                                          (self.needs_boltons, "py_boltons", "boltons.rs"),

@@ -282,6 +282,7 @@ def main():
                 "iso8601": ([], ["parse_date"]),
                 "pytz": ([], ["timezone"]),
                 "pytz_deprecation_shim": ([], ["timezone"]),
+                "tzdata": ([], []),
                 "arrow": ([], ["get"]),
                 "wrapt": ([], ["ObjectProxy"]),
                 "structlog": ([], ["ReturnLogger"]),
@@ -363,6 +364,8 @@ def main():
                     expected["required_use"] = "immediate timezone('UTC').localize(datetime(year,month,day[,hour,minute,second,microsecond])).isoformat(); UTC literal, 3..7 positional signed i32 nonbool integer literals, no keywords, Gregorian years 0001..9999, canonical +00:00, six fractional digits only when nonzero; no other zones, stored objects, timezone data, DST or APIs"
                 if name == "pytz_deprecation_shim":
                     expected["required_use"] = "timezone('UTC').utcoffset(one positional None or inline datetime with signed i32 literals); immutable zero timedelta fields, display, truth, comparison and total_seconds; tzinfo absent, None or explicit UTC; no warnings for this API, no saved timezone, other zones, tzdata access, clock or APIs"
+                if name == "tzdata":
+                    expected["required_use"] = "immediate importlib.resources.files(imported tzdata module).joinpath(literal 'zoneinfo/UTC').read_bytes(); exact 111 bytes from tzdata 2026.6 pinned wheel, native embedded bytes value; only explicit importlib.resources imports and aliases for this chain, no filesystem/network/resource objects/other paths or APIs"
                 if name == "arrow":
                     expected["required_use"] = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
                 if name == "wrapt":
@@ -2988,6 +2991,56 @@ print(True or bool(T('UTC').utcoffset(D(0,1,1))))
             check(f'pytz_deprecation_shim: reject import {statement}',rejection,statement+'\n',line=1)
         check('pytz_deprecation_shim: reject replacement annotation mapping',rejection,
               shim_prefix+"__annotations__=S.timezone('UTC').utcoffset(None)\n",line=3)
+        tzdata_prefix='import tzdata as Z\nfrom importlib.resources import files as F\n'
+        def tzdata_native_smoke():
+            folder,path=case('''import importlib.resources
+import importlib.resources as R
+from importlib import resources as S
+from importlib.resources import files as F
+import tzdata as Z
+a=importlib.resources.files(Z).joinpath('zoneinfo/UTC').read_bytes()
+print(a, len(a), bool(a))
+print(a==R.files(Z).joinpath('zoneinfo/UTC').read_bytes())
+print(a==S.files(Z).joinpath('zoneinfo/UTC').read_bytes())
+print(a==F(Z).joinpath('zoneinfo/UTC').read_bytes())
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            code=rust.read_bytes()
+            assert b'mod py_tzdata' in code and b'Copyright (c) 2020, Paul Ganssle (Google)' in code and b'Copyright (c) 2026, Stan Ulbrych' in code
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b"b'TZif2\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00TZif2\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x04\\x00\\x00\\x00\\x00\\x00\\x00UTC\\x00\\nUTC0\\n' 111 True\nTrue\nTrue\nTrue\n",desc(got)
+        check('tzdata: exact 111 embedded UTC bytes and license notices',tzdata_native_smoke)
+        for statement in (
+            "print(Z)", "print(Z.__version__)", "print(F)", "print(F(Z))",
+            "x=F(Z).joinpath('zoneinfo/UTC')",
+            "print(F(Z).joinpath('zoneinfo/UTC').read_text())",
+            "print(F(Z).joinpath('zoneinfo/UTC').read_bytes(1))",
+            "print(F(Z).joinpath('zoneinfo/UTC').read_bytes(x=1))",
+            "print(F(Z).joinpath('zoneinfo','UTC').read_bytes())",
+            "print(F(Z).joinpath('zoneinfo/Etc/UTC').read_bytes())",
+            "print(F(Z).joinpath('zoneinfo/../zoneinfo/UTC').read_bytes())",
+            "print(F(Z).joinpath('/tmp/MUST_NOT_EXIST').read_bytes())",
+            "print(F(Z).joinpath('zoneinfo/UTC'+'').read_bytes())",
+            "print(F('tzdata').joinpath('zoneinfo/UTC').read_bytes())",
+            "print(F(package=Z).joinpath('zoneinfo/UTC').read_bytes())",
+            "print(F(Z,Z).joinpath('zoneinfo/UTC').read_bytes())",
+            "F=1", "Z=1",
+            "print(F(open('MUST_NOT_EXIST','w')).joinpath('zoneinfo/UTC').read_bytes())",
+            "from importlib import import_module", "from importlib.resources import as_file",
+            "from tzdata import __version__", "import importlib.metadata",
+            "from importlib.resources import files as __builtins__",
+            "print(Z.files(Z).joinpath('zoneinfo/UTC').read_bytes())",
+        ):
+            check('tzdata: atomic reject '+statement,rejection,tzdata_prefix+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        def tzdata_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(tzdata_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_tzdata' not in b.stdout
+        check('tzdata: unused imports change no generated code',tzdata_lazy)
         wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
         def wrapt_native_smoke():
             folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:
