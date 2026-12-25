@@ -2613,6 +2613,45 @@ native/holidays_us_2024.rs и сгенерированный исходник; �
 колёсами holidays, python-dateutil 2.9.0.post0 и six 1.17.0, Linux
 x86_64; Windows не проверен. Не является актуальным правовым календарём.
 
+## parsedatetime: ограниченная абсолютная дата
+
+~~~python
+from parsedatetime import Calendar
+from datetime import datetime
+print(Calendar().parse('2024-01-02', sourceTime=datetime(2020,2,29,12,34,56))[1])  # 1
+print(Calendar().parse('2024-01-02', sourceTime=datetime(2020,2,29,12,34,56))[0][0])  # 2024
+print(Calendar().parse('2024-01-02', sourceTime=datetime(2020,2,29,12,34,56))[0][6])  # 5
+~~~
+
+Поддерживается только немедленное числовое извлечение
+`Calendar().parse(str, sourceTime=datetime(...))[1]` (статус успешного
+разбора только даты = 1) и `...[0][i]` с неизменяемым буквальным индексом
+0..8: year, month, day, hour, minute, second, wday, yday, isdst.
+Calendar() не принимает аргументов; sourceTime — явный непосредственный
+конструктор наивного datetime: 3..6 позиционных целочисленных signed i32
+литералов, без bool, keyword, tzinfo, fold и прочих параметров. Годы исходной
+даты 0001..9999; поля проверяются как в CPython datetime.
+Строка передаётся один раз; принимается только корректная григорианская
+дата точного формата ASCII YYYY-MM-DD, год 1000..9999. Остальные строки,
+включая недопустимые даты, останавливают нативную программу с явной
+диагностикой границы подмножества, а не воспроизводят обращение parsedatetime
+к текущему времени при ошибке.
+
+В проверенном parsedatetime 2.6 при таком разборе year/month/day относятся к
+целевой дате; hour/minute/second, wday и yday сохраняются из sourceTime;
+isdst=-1. Поэтому даже для другой целевой даты wday/yday не вычисляются
+от неё. Имеется нативное вычисление этих полей по исходной дате,
+без Python, системных часов, базы часовых поясов, относительных дат,
+другой грамматики, сохранённых объектов Calendar, tuple/struct_time,
+отрицательных/динамических индексов, иных API или настроек/режимов
+предупреждений пакета. Сравнение при стандартном режиме предупреждений
+и английской локали в изолированном окружении без PyICU, CPython 3.12.16
+Linux x86_64; Windows не проверен.
+Независимая реализация сверена с официальным
+[parsedatetime 2.6](https://pypi.org/project/parsedatetime/2.6/),
+колесо `parsedatetime-2.6-py3-none-any.whl`, SHA-256
+`cb96edd7016872f58479e35879294258c71437195760746faffedb692aef000b`.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -3950,6 +3989,7 @@ python3 tests/isodate_conformance.py --reference /path/to/isodate-0.7.2-py3-none
 python3 tests/shim_conformance.py --reference-dir /path/to/two-pinned-wheels
 python3 tests/holidays_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/tzdata_conformance.py --reference /path/to/tzdata-2026.6-py2.py3-none-any.whl
+python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
 python3 tests/arrow_conformance.py --reference-dir /path/to/four-pinned-wheels

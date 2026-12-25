@@ -279,6 +279,7 @@ def main():
                 "addict": ([], ["Dict"]),
                 "pendulum": ([], ["date"]),
                 "dateparser": ([], ["parse"]),
+                "parsedatetime": ([], ["Calendar"]),
                 "isodate": ([], ["parse_date"]),
                 "iso8601": ([], ["parse_date"]),
                 "pytz": ([], ["timezone"]),
@@ -360,6 +361,8 @@ def main():
                     expected["required_use"] = 'immediate date(year, month, day).add(days=n).isoformat(); four nonbool signed i128 int expressions, Gregorian years 0001..9999 and integer day arithmetic, constructor validation before evaluating days; no stored Date objects, other keywords, timezones or APIs'
                 if name == "dateparser":
                     expected["required_use"] = "immediate parse(one positional str, languages=['en']).isoformat(); exact valid Gregorian ASCII YYYY-MM-DD, years 0001..9999; naive midnight ISO timestamp; no invalid dates, other parser forms, languages, arguments, stored datetime objects or APIs"
+                if name == "parsedatetime":
+                    expected["required_use"] = 'immediate Calendar().parse(one str, sourceTime=inline naive datetime(3..6 positional signed i32 literals))[1] or [0][literal 0..8]; strict valid ASCII YYYY-MM-DD target year 1000..9999, source Gregorian years 0001..9999; successful date-only status and numeric struct_time fields, preserving source clock and weekday/year-day; no relative/invalid targets, clocks, options, stored objects or APIs'
                 if name == "isodate":
                     expected["required_use"] = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
                 if name == "iso8601":
@@ -3141,6 +3144,74 @@ print(len(H('US',years=[2024])))
             path.write_text(holidays_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_holidays' not in b.stdout
         check('holidays: unused imports change no generated code',holidays_lazy)
+        parsedatetime_prefix='import parsedatetime as P\nfrom parsedatetime import Calendar as C\nfrom datetime import datetime as D\n'
+        def parsedatetime_native_smoke():
+            folder,path=case(parsedatetime_prefix+'''def text(s: str)->str:
+    print('once')
+    return s
+print(C().parse(text('2024-01-02'),sourceTime=D(2020,2,29,12,34,56))[1])
+'''+''.join(f'print(P.Calendar().parse("2024-01-02",sourceTime=D(2020,2,29,12,34,56))[0][{i}])\n' for i in range(9))+
+                '''print(C().parse('9999-12-31',sourceTime=D(1,1,1))[0][6])
+print(C().parse('1000-01-01',sourceTime=D(9999,12,31))[0][7])
+print(False and bool(C().parse('bad',sourceTime=D(0,0,0))[1]))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_parsedatetime' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'once\n1\n2024\n1\n2\n12\n34\n56\n5\n60\n-1\n0\n365\nFalse\n',desc(got)
+        check('parsedatetime: native absolute date-only status and all numeric fields',parsedatetime_native_smoke)
+        parsedatetime_call='C().parse("2024-01-02",sourceTime=D(2020,1,1))'
+        for statement in (
+            'stored=C()', 'stored='+parsedatetime_call, 'print('+parsedatetime_call+'[0])',
+            'print('+parsedatetime_call+'[2])', 'print('+parsedatetime_call+'[True])',
+            'print('+parsedatetime_call+'[-1])', 'print('+parsedatetime_call+'[0][9])',
+            'print('+parsedatetime_call+'[0][-1])', 'print('+parsedatetime_call+'[0][True])',
+            'print('+parsedatetime_call+'[0][1:3])', 'i=1\nprint('+parsedatetime_call+'[i])',
+            'print('+parsedatetime_call+'[0].tm_year)',
+            'print(C(1).parse("2024-01-02",sourceTime=D(2020,1,1))[1])',
+            'print(C(version=1).parse("2024-01-02",sourceTime=D(2020,1,1))[1])',
+            'print(C().parse("2024-01-02")[1])',
+            'print(C().parse("2024-01-02",D(2020,1,1))[1])',
+            'print(C().parse("2024-01-02",sourceTime=D(2020,1,1),version=1)[1])',
+            'print(C().parse("2024-01-02",sourceTime=None)[1])',
+            'print(C().parse("2024-01-02",sourceTime=D(2020,1,1,0,0,0,0))[1])',
+            'print(C().parse("2024-01-02",sourceTime=D(2020,1,1,fold=0))[1])',
+            'print(C().parse("2024-01-02",sourceTime=D(2020,1,True))[1])',
+            'print(C().parse("2024-01-02",sourceTime=D(2020,1,1+0))[1])',
+            'print(C().parse("2024-01-02",sourceTime=D(2147483648,1,1))[1])',
+            'print(C().parse(1,sourceTime=D(2020,1,1))[1])',
+            'print(C().parse("2024-01-02",sourceTime=open("MUST_NOT_EXIST","w"))[1])',
+            'C=1', 'import parsedatetime as print', 'from parsedatetime import Calendar as __annotations__',
+            'from parsedatetime import *', 'from parsedatetime import Constants',
+        ):
+            check('parsedatetime: atomic reject '+statement[:110],rejection,parsedatetime_prefix+statement+'\n',line=5 if '\n' in statement else 4,marker='MUST_NOT_EXIST')
+        for parsedatetime_fields,token in (
+            ((0,1,1),b'ValueError: year 0 is out of range'),
+            ((2020,13,1),b'ValueError: month must be in 1..12'),
+            ((1900,2,29),b'ValueError: day is out of range for month'),
+            ((2020,2,29,24),b'ValueError: hour must be in 0..23'),
+            ((2020,2,29,23,60),b'ValueError: minute must be in 0..59'),
+            ((2020,2,29,23,59,-1),b'ValueError: second must be in 0..59'),
+        ):
+            check('parsedatetime: invalid source datetime '+repr(parsedatetime_fields),runtime_reject,parsedatetime_prefix+f'print(C().parse("2024-01-02",sourceTime=D{parsedatetime_fields!r})[1])\n',4,token)
+        for msg,token in (
+            ('today',b'parsedatetime subset requires strict ASCII YYYY-MM-DD'),
+            ('2024-1-02',b'parsedatetime subset requires strict ASCII YYYY-MM-DD'),
+            ('２０２４-01-02',b'parsedatetime subset requires strict ASCII YYYY-MM-DD'),
+            ('2023-02-29',b'parsedatetime subset requires a valid Gregorian target date'),
+            ('0999-12-31',b'parsedatetime subset requires a valid Gregorian target date'),
+            ('2024-00-01',b'parsedatetime subset requires a valid Gregorian target date'),
+        ):
+            check('parsedatetime: unsupported target '+repr(msg),runtime_reject,parsedatetime_prefix+f'print(C().parse({msg!r},sourceTime=D(2020,1,1))[1])\n',4,token)
+        def parsedatetime_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(parsedatetime_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_parsedatetime' not in b.stdout
+        check('parsedatetime: unused imports change no generated code',parsedatetime_lazy)
         wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
         def wrapt_native_smoke():
             folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:

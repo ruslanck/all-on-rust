@@ -320,6 +320,7 @@ MUNCH_REQUIRED_USE = 'immediate Munch(one positional inline dict display).field;
 ADDICT_REQUIRED_USE = 'immediate Dict(one positional inline dict display).existing_field; 1..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Dict method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins; no dynamic keys, missing/autovivification, stored Dict, mutation, other options or APIs'
 PENDULUM_REQUIRED_USE = 'immediate date(year, month, day).add(days=n).isoformat(); four nonbool signed i128 int expressions, Gregorian years 0001..9999 and integer day arithmetic, constructor validation before evaluating days; no stored Date objects, other keywords, timezones or APIs'
 DATEPARSER_REQUIRED_USE = "immediate parse(one positional str, languages=['en']).isoformat(); exact valid Gregorian ASCII YYYY-MM-DD, years 0001..9999; naive midnight ISO timestamp; no invalid dates, other parser forms, languages, arguments, stored datetime objects or APIs"
+PARSEDATETIME_REQUIRED_USE = 'immediate Calendar().parse(one str, sourceTime=inline naive datetime(3..6 positional signed i32 literals))[1] or [0][literal 0..8]; strict valid ASCII YYYY-MM-DD target year 1000..9999, source Gregorian years 0001..9999; successful date-only status and numeric struct_time fields, preserving source clock and weekday/year-day; no relative/invalid targets, clocks, options, stored objects or APIs'
 ISODATE_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
 ISO8601_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), Gregorian years 0001..9999 and ordinary time 00:00:00..23:59:59, canonical +00:00, six fractional digits only when nonzero, default Decimal context; no other parser forms, offsets, zones, stored datetime objects, parameters or APIs'
 PYTZ_REQUIRED_USE = "immediate timezone('UTC').localize(datetime(year,month,day[,hour,minute,second,microsecond])).isoformat(); UTC literal, 3..7 positional signed i32 nonbool integer literals, no keywords, Gregorian years 0001..9999, canonical +00:00, six fractional digits only when nonzero; no other zones, stored objects, timezone data, DST or APIs"
@@ -461,6 +462,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "addict": ModuleAdapter({}, {"Dict": 1}),
     "pendulum": ModuleAdapter({}, {"date": 3}),
     "dateparser": ModuleAdapter({}, {"parse": 1}),
+    "parsedatetime": ModuleAdapter({}, {"Calendar": 0}),
     "isodate": ModuleAdapter({}, {"parse_date": 1}),
     "iso8601": ModuleAdapter({}, {"parse_date": 1}),
     "pytz": ModuleAdapter({}, {"timezone": 1}),
@@ -660,6 +662,7 @@ def capabilities() -> dict:
                 **({"required_use": ADDICT_REQUIRED_USE} if name == "addict" else {}),
                 **({"required_use": PENDULUM_REQUIRED_USE} if name == "pendulum" else {}),
                 **({"required_use": DATEPARSER_REQUIRED_USE} if name == "dateparser" else {}),
+                **({"required_use": PARSEDATETIME_REQUIRED_USE} if name == "parsedatetime" else {}),
                 **({"required_use": ISODATE_REQUIRED_USE} if name == "isodate" else {}),
                 **({"required_use": ISO8601_REQUIRED_USE} if name == "iso8601" else {}),
                 **({"required_use": PYTZ_REQUIRED_USE} if name == "pytz" else {}),
@@ -976,6 +979,7 @@ class Compiler:
         self.needs_addict = False
         self.needs_pendulum = False
         self.needs_dateparser = False
+        self.needs_parsedatetime = False
         self.needs_isodate = False
         self.needs_iso8601 = False
         self.needs_pytz = False
@@ -1287,7 +1291,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "holidays", "tzdata", "pytz", "iso8601", "arrow", "isodate", "dateparser", "pendulum"}:
+            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "holidays", "tzdata", "pytz", "iso8601", "arrow", "isodate", "dateparser", "pendulum", "parsedatetime"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1859,6 +1863,16 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.parsedatetime_call(node.value):
+                if not (isinstance(key, ast.Constant) and type(key.value) is int and key.value == 1):
+                    self.error(node, "parsedatetime requires immediate parse(...)[1] or parse(...)[0][literal 0..8]")
+                return self.parsedatetime_projection(node.value, 9, scope)
+            if isinstance(node.value, ast.Subscript) and self.parsedatetime_call(node.value.value):
+                first = node.value.slice
+                if not (isinstance(first, ast.Constant) and type(first.value) is int and first.value == 0
+                        and isinstance(key, ast.Constant) and type(key.value) is int and 0 <= key.value <= 8):
+                    self.error(node, "parsedatetime requires immediate parse(...)[0][literal 0..8]")
+                return self.parsedatetime_projection(node.value.value, key.value, scope)
             if (isinstance(node.value, ast.Call)
                     and self.module_member(node.value.func) == ("chardet", "detect")):
                 call = node.value
@@ -3740,6 +3754,30 @@ class Compiler:
         force_flag = "true" if force else "false"
         return Value(Type.STR, f"py_colorlog::format({rust_string(name.value)}, {value}, py_colorlog::Layout::{formats[fmt]}, {reset_flag}, {force_flag}, {self.location(node)})")
 
+    def parsedatetime_call(self, node: ast.AST) -> bool:
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("parsedatetime", "Calendar"))
+
+    def parsedatetime_projection(self, node: ast.Call, field: int, scope: Scope) -> Value:
+        constructor = node.func.value
+        if (node.func.attr != "parse" or constructor.args or constructor.keywords
+                or len(node.args) != 1 or isinstance(node.args[0], ast.Starred)
+                or len(node.keywords) != 1 or node.keywords[0].arg != "sourceTime"):
+            self.error(node, "parsedatetime requires Calendar().parse(one str, sourceTime=inline datetime)")
+        source = node.keywords[0].value
+        if (not isinstance(source, ast.Call)
+                or self.module_member(source.func) != ("datetime", "datetime")
+                or not 3 <= len(source.args) <= 6 or source.keywords
+                or any(isinstance(arg, ast.Starred) for arg in source.args)):
+            self.error(source, "parsedatetime requires direct naive datetime with 3..6 positional signed i32 literals")
+        values = [self.email_i32(arg, name) for arg, name in zip(source.args, EMAIL_DATETIME_FIELDS)]
+        values += [0] * (6 - len(values))
+        number_fields = ", ".join(map(str, values))
+        value = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+        self.needs_parsedatetime = True
+        return Value(Type.INT, f"py_parsedatetime::parse_field({value}, [{number_fields}], {field}, {self.location(source)}, {self.location(node)})")
+
     def tzdata_files_call(self, node: ast.AST) -> bool:
         if not isinstance(node, ast.Call):
             return False
@@ -3928,6 +3966,8 @@ class Compiler:
             self.error(node, "pendulum.date is supported only in immediate .add(days=n).isoformat() calls")
         if binding == ("dateparser", "parse"):
             self.error(node, "dateparser.parse is supported only in immediate .isoformat() calls")
+        if binding == ("parsedatetime", "Calendar"):
+            self.error(node, "parsedatetime Calendar requires immediate numeric parse projections")
         if binding == ("isodate", "parse_date"):
             self.error(node, "isodate.parse_date is supported only in immediate .isoformat() calls")
         if binding == ("iso8601", "parse_date"):
@@ -6090,6 +6130,7 @@ class Compiler:
                                          (self.needs_addict, "py_addict", "addict.rs"),
                                          (self.needs_pendulum, "py_pendulum", "pendulum.rs"),
                                          (self.needs_dateparser, "py_dateparser", "dateparser.rs"),
+                                         (self.needs_parsedatetime, "py_parsedatetime", "parsedatetime.rs"),
                                          (self.needs_isodate, "py_isodate", "isodate.rs"),
                                          (self.needs_iso8601, "py_iso8601", "iso8601.rs"),
                                          (self.needs_pytz, "py_pytz", "pytz_utc.rs"),
