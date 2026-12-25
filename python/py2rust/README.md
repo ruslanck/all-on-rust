@@ -2652,6 +2652,36 @@ Linux x86_64; Windows не проверен.
 колесо `parsedatetime-2.6-py3-none-any.whl`, SHA-256
 `cb96edd7016872f58479e35879294258c71437195760746faffedb692aef000b`.
 
+## PyYAML: ограниченные безопасные скаляры YAML 1.1
+
+```python
+from yaml import safe_load, safe_dump
+print(safe_load('-42'))
+print(safe_load('YES'))
+print(safe_dump(42))  # строка '42\n...\n'
+print(safe_dump(False))
+```
+
+Поддерживается только `safe_load(one positional explicit str literal)` для
+канонического десятичного целого ASCII: `0` или `-?[1-9][0-9]*`, в диапазоне
+signed i128, либо точных булевых слов YAML 1.1 true/false/yes/no/on/off
+в нижнем регистре, с первой заглавной буквой или целиком в верхнем регистре.
+Разрешён необязательный точный суффикс LF или LF + `...` + LF.
+Тип результата определяется по проверенному литералу при трансляции,
+значение разбирается нативно. Остальные строки отклоняются до генерации Rust,
+в том числе пробелы, комментарии, теги, якоря/ссылки, коллекции, другие
+числовые форматы и документы. Это не универсальный загрузчик YAML.
+
+`safe_dump(one positional int or bool expression)` возвращает канонический
+скаляр как строку с точным окончанием LF + `...` + LF. Выражение вычисляется
+однократно. Нет пользовательских параметров, потоков, файлов, сети,
+представителей, небезопасных загрузчиков, объектов или иных API.
+Сравнение с официальным [PyYAML 6.0.5](https://pypi.org/project/PyYAML/6.0.5/),
+колесо CPython 3.12 manylinux x86_64 SHA-256
+`16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426`.
+В готовой программе нет Python, PyYAML или общего YAML-десериализатора.
+Linux x86_64 проверен; Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -3989,6 +4019,7 @@ python3 tests/isodate_conformance.py --reference /path/to/isodate-0.7.2-py3-none
 python3 tests/shim_conformance.py --reference-dir /path/to/two-pinned-wheels
 python3 tests/holidays_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/tzdata_conformance.py --reference /path/to/tzdata-2026.6-py2.py3-none-any.whl
+python3 tests/yaml_conformance.py --reference /path/to/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

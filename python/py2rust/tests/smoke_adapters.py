@@ -279,6 +279,7 @@ def main():
                 "addict": ([], ["Dict"]),
                 "pendulum": ([], ["date"]),
                 "dateparser": ([], ["parse"]),
+                "yaml": ([], ["safe_dump", "safe_load"]),
                 "parsedatetime": ([], ["Calendar"]),
                 "isodate": ([], ["parse_date"]),
                 "iso8601": ([], ["parse_date"]),
@@ -361,6 +362,8 @@ def main():
                     expected["required_use"] = 'immediate date(year, month, day).add(days=n).isoformat(); four nonbool signed i128 int expressions, Gregorian years 0001..9999 and integer day arithmetic, constructor validation before evaluating days; no stored Date objects, other keywords, timezones or APIs'
                 if name == "dateparser":
                     expected["required_use"] = "immediate parse(one positional str, languages=['en']).isoformat(); exact valid Gregorian ASCII YYYY-MM-DD, years 0001..9999; naive midnight ISO timestamp; no invalid dates, other parser forms, languages, arguments, stored datetime objects or APIs"
+                if name == "yaml":
+                    expected["required_use"] = 'safe_load(one positional explicit str literal): canonical ASCII signed i128 decimal or YAML 1.1 true/false/yes/no/on/off in lower/title/upper case, optional LF or LF...LF; safe_dump(one positional int or bool expression): exact canonical scalar with LF...LF; no other types, grammar, documents, tags, aliases, streams, options or API'
                 if name == "parsedatetime":
                     expected["required_use"] = 'immediate Calendar().parse(one str, sourceTime=inline naive datetime(3..6 positional signed i32 literals))[1] or [0][literal 0..8]; strict valid ASCII YYYY-MM-DD target year 1000..9999, source Gregorian years 0001..9999; successful date-only status and numeric struct_time fields, preserving source clock and weekday/year-day; no relative/invalid targets, clocks, options, stored objects or APIs'
                 if name == "isodate":
@@ -3212,6 +3215,46 @@ print(False and bool(C().parse('bad',sourceTime=D(0,0,0))[1]))
             path.write_text(parsedatetime_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_parsedatetime' not in b.stdout
         check('parsedatetime: unused imports change no generated code',parsedatetime_lazy)
+        yaml_scalar_prefix='import yaml as Y\nfrom yaml import safe_load as L, safe_dump as D\n'
+        def yaml_scalar_native_smoke():
+            folder,path=case(yaml_scalar_prefix+'''def once(x:int)->int:
+    print("once")
+    return x
+n=L('170141183460469231731687303715884105727')
+print(n)
+print(Y.safe_load('-170141183460469231731687303715884105728\\n...\\n'))
+print(L('YES'))
+print(L('Off\\n'))
+print(D(once(-7)))
+print(Y.safe_dump(L('true')))
+print(D(False))
+''')
+            rust=folder/'test.rs'; binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_yaml_scalar' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'170141183460469231731687303715884105727\n-170141183460469231731687303715884105728\nTrue\nFalse\nonce\n-7\n...\n\ntrue\n...\n\nfalse\n...\n\n',desc(got)
+        check('yaml: native bounded signed integer and YAML 1.1 boolean load/dump',yaml_scalar_native_smoke)
+        for statement in (
+            'L()', 'L("1", 2)', 'L(stream="1")', 'L(*["1"])',
+            'L(1)', 'x="1"\nprint(L(x))', 'L("1"+"2")',
+            'L("012")', 'L("+1")', 'L("-0")', 'L("1_000")', 'L("0x10")',
+            'L("1.0")', 'L("2024-01-02")', 'L("Null")', 'L("~")', 'L("hello")',
+            'L("TrUe")', 'L(" 1")', 'L("1\\r\\n")', 'L("1 # comment")',
+            'L("1\\n\\n")', 'L("---\\n1")', 'L("1\\n...\\n2")',
+            'L("[1]")', 'L("x: 1")', 'L("&anchor 1")', 'L("*anchor")',
+            'L("!!int 1")','L("!!python/object/apply:os.system [MUST_NOT_EXIST]")',
+            'L("170141183460469231731687303715884105728")',
+            'L("-170141183460469231731687303715884105729")',
+            'L("'+('9'*60)+'")', 'D()', 'D(1,2)', 'D(1, stream=None)', 'D("x")',
+            'D(1.0)', 'D(None)', 'D([1])', 'D({"x":1})', 'D(open("MUST_NOT_EXIST","w"))',
+            'import yaml as print', 'from yaml import safe_load as __annotations__',
+            'from yaml import load', 'from yaml import *', 'L=1', 'print(L)', 'Y.load("1")',
+        ):
+            check('yaml: atomic reject '+statement[:110],rejection,yaml_scalar_prefix+statement+'\n',line=4 if '\n' in statement else 3,marker='MUST_NOT_EXIST')
         wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
         def wrapt_native_smoke():
             folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:

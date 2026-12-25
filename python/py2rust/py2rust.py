@@ -321,6 +321,7 @@ ADDICT_REQUIRED_USE = 'immediate Dict(one positional inline dict display).existi
 PENDULUM_REQUIRED_USE = 'immediate date(year, month, day).add(days=n).isoformat(); four nonbool signed i128 int expressions, Gregorian years 0001..9999 and integer day arithmetic, constructor validation before evaluating days; no stored Date objects, other keywords, timezones or APIs'
 DATEPARSER_REQUIRED_USE = "immediate parse(one positional str, languages=['en']).isoformat(); exact valid Gregorian ASCII YYYY-MM-DD, years 0001..9999; naive midnight ISO timestamp; no invalid dates, other parser forms, languages, arguments, stored datetime objects or APIs"
 PARSEDATETIME_REQUIRED_USE = 'immediate Calendar().parse(one str, sourceTime=inline naive datetime(3..6 positional signed i32 literals))[1] or [0][literal 0..8]; strict valid ASCII YYYY-MM-DD target year 1000..9999, source Gregorian years 0001..9999; successful date-only status and numeric struct_time fields, preserving source clock and weekday/year-day; no relative/invalid targets, clocks, options, stored objects or APIs'
+YAML_REQUIRED_USE = 'safe_load(one positional explicit str literal): canonical ASCII signed i128 decimal or YAML 1.1 true/false/yes/no/on/off in lower/title/upper case, optional LF or LF...LF; safe_dump(one positional int or bool expression): exact canonical scalar with LF...LF; no other types, grammar, documents, tags, aliases, streams, options or API'
 ISODATE_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
 ISO8601_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), Gregorian years 0001..9999 and ordinary time 00:00:00..23:59:59, canonical +00:00, six fractional digits only when nonzero, default Decimal context; no other parser forms, offsets, zones, stored datetime objects, parameters or APIs'
 PYTZ_REQUIRED_USE = "immediate timezone('UTC').localize(datetime(year,month,day[,hour,minute,second,microsecond])).isoformat(); UTC literal, 3..7 positional signed i32 nonbool integer literals, no keywords, Gregorian years 0001..9999, canonical +00:00, six fractional digits only when nonzero; no other zones, stored objects, timezone data, DST or APIs"
@@ -462,6 +463,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "addict": ModuleAdapter({}, {"Dict": 1}),
     "pendulum": ModuleAdapter({}, {"date": 3}),
     "dateparser": ModuleAdapter({}, {"parse": 1}),
+    "yaml": ModuleAdapter({}, {"safe_load": 1, "safe_dump": 1}),
     "parsedatetime": ModuleAdapter({}, {"Calendar": 0}),
     "isodate": ModuleAdapter({}, {"parse_date": 1}),
     "iso8601": ModuleAdapter({}, {"parse_date": 1}),
@@ -662,6 +664,7 @@ def capabilities() -> dict:
                 **({"required_use": ADDICT_REQUIRED_USE} if name == "addict" else {}),
                 **({"required_use": PENDULUM_REQUIRED_USE} if name == "pendulum" else {}),
                 **({"required_use": DATEPARSER_REQUIRED_USE} if name == "dateparser" else {}),
+                **({"required_use": YAML_REQUIRED_USE} if name == "yaml" else {}),
                 **({"required_use": PARSEDATETIME_REQUIRED_USE} if name == "parsedatetime" else {}),
                 **({"required_use": ISODATE_REQUIRED_USE} if name == "isodate" else {}),
                 **({"required_use": ISO8601_REQUIRED_USE} if name == "iso8601" else {}),
@@ -979,6 +982,7 @@ class Compiler:
         self.needs_addict = False
         self.needs_pendulum = False
         self.needs_dateparser = False
+        self.needs_yaml_scalar = False
         self.needs_parsedatetime = False
         self.needs_isodate = False
         self.needs_iso8601 = False
@@ -1291,7 +1295,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "holidays", "tzdata", "pytz", "iso8601", "arrow", "isodate", "dateparser", "pendulum", "parsedatetime"}:
+            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "holidays", "tzdata", "pytz", "iso8601", "arrow", "isodate", "dateparser", "pendulum", "parsedatetime", "yaml"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -3754,6 +3758,33 @@ class Compiler:
         force_flag = "true" if force else "false"
         return Value(Type.STR, f"py_colorlog::format({rust_string(name.value)}, {value}, py_colorlog::Layout::{formats[fmt]}, {reset_flag}, {force_flag}, {self.location(node)})")
 
+    def yaml_scalar_call(self, node: ast.Call, member: str, scope: Scope) -> Value:
+        if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+            self.error(node, "yaml scalar adapter requires one positional argument and no options")
+        arg = node.args[0]
+        if member == "safe_load":
+            if not (isinstance(arg, ast.Constant) and type(arg.value) is str):
+                self.error(arg, "yaml.safe_load requires an explicit scalar string literal")
+            source = arg.value
+            if len(source) > 45 or not source.isascii():
+                self.error(arg, "yaml.safe_load scalar literal outside bounded ASCII grammar")
+            body = source.removesuffix("\n...\n") if source.endswith("\n...\n") else source.removesuffix("\n")
+            boolean_words = ("true", "false", "yes", "no", "on", "off")
+            if body in {variant for word in boolean_words for variant in (word, word.capitalize(), word.upper())}:
+                kind, method = Type.BOOL, "load_bool"
+            elif re.fullmatch(r"0|-?[1-9][0-9]*", body) and INT_MIN <= int(body) <= INT_MAX:
+                kind, method = Type.INT, "load_int"
+            else:
+                self.error(arg, "yaml.safe_load accepts only canonical signed i128 decimal or exact YAML 1.1 boolean literals")
+            self.needs_yaml_scalar = True
+            return Value(kind, f"py_yaml_scalar::{method}({rust_string(source)})")
+        value = self.expr(arg, scope)
+        if value.kind not in (Type.INT, Type.BOOL):
+            self.error(arg, "yaml.safe_dump accepts only int or bool scalar expressions")
+        self.needs_yaml_scalar = True
+        method = "dump_int" if value.kind == Type.INT else "dump_bool"
+        return Value(Type.STR, f"py_yaml_scalar::{method}({value.text})")
+
     def parsedatetime_call(self, node: ast.AST) -> bool:
         return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and isinstance(node.func.value, ast.Call)
@@ -3966,6 +3997,8 @@ class Compiler:
             self.error(node, "pendulum.date is supported only in immediate .add(days=n).isoformat() calls")
         if binding == ("dateparser", "parse"):
             self.error(node, "dateparser.parse is supported only in immediate .isoformat() calls")
+        if binding in (("yaml", "safe_load"), ("yaml", "safe_dump")):
+            return self.yaml_scalar_call(node, binding[1], scope)
         if binding == ("parsedatetime", "Calendar"):
             self.error(node, "parsedatetime Calendar requires immediate numeric parse projections")
         if binding == ("isodate", "parse_date"):
@@ -6130,6 +6163,7 @@ class Compiler:
                                          (self.needs_addict, "py_addict", "addict.rs"),
                                          (self.needs_pendulum, "py_pendulum", "pendulum.rs"),
                                          (self.needs_dateparser, "py_dateparser", "dateparser.rs"),
+                                         (self.needs_yaml_scalar, "py_yaml_scalar", "yaml_scalar.rs"),
                                          (self.needs_parsedatetime, "py_parsedatetime", "parsedatetime.rs"),
                                          (self.needs_isodate, "py_isodate", "isodate.rs"),
                                          (self.needs_iso8601, "py_iso8601", "iso8601.rs"),
