@@ -272,6 +272,7 @@ def main():
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
                 "tqdm": ([], ["tqdm"]),
+                "wrapt": ([], ["ObjectProxy"]),
                 "structlog": ([], ["ReturnLogger"]),
                 "loguru": ([], []),
                 "colorlog": ([], ["ColoredFormatter"]),
@@ -333,6 +334,8 @@ def main():
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
                 if name == "tqdm":
                     expected["required_use"] = 'immediate for over tqdm(one positional inline list/tuple display of 0..4096 int/i128 expressions, disable=True literal) or tqdm(range(1..3 positional int/i128 expressions), disable=True literal); range length <=4096, nonzero step, unshadowed builtin; evaluate inputs once in order, yield ints lazily with no progress output; no TQDM_ environment overrides, named sources, stored wrappers, options, enabled rendering or other APIs'
+                if name == "wrapt":
+                    expected["required_use"] = 'immediate ObjectProxy(one positional int/i128, bool, str, or list[int] expression).__wrapped__; evaluate once and return original supported value, list aliases retained; 0..65536 UTF-8 bytes for str, 0..4096 list items; no stored proxy, forwarded attributes, proxy mutation, other types/options or APIs'
                 if name == "structlog":
                     expected["required_use"] = 'immediate ReturnLogger().info(one positional str expression) -> unchanged str; zero-argument constructor, 0..65536 UTF-8 bytes, evaluate once; top-level structlog imports/aliases only, no stored logger, other levels/types/arguments/options, testing submodule, processors or logging I/O'
                 if name == "loguru":
@@ -2228,6 +2231,53 @@ print(x)
             path.write_text(tqdm_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_tqdm' not in b.stdout
         check('tqdm: unused import changes no generated code',tqdm_lazy)
+        wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
+        def wrapt_native_smoke():
+            folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:
+    print("once")
+    return msg
+v=P(seen("Привет😀\\x00")).__wrapped__
+print(v,len(v))
+print(W.ObjectProxy(True).__wrapped__)
+print(P(-170141183460469231731687303715884105728).__wrapped__)
+source=[1,3,7]
+alias=P(source).__wrapped__
+heappush(alias,0)
+print(source,alias)
+source=[9]
+print(source,alias)
+print(len(P(BOUND_TEXT).__wrapped__))
+print(len(P(BOUND_LIST).__wrapped__))
+print(False and bool(P(OVER_TEXT).__wrapped__))
+'''.replace('BOUND_TEXT',repr('Ж'*32768)).replace('BOUND_LIST',repr([1]*4096)).replace('OVER_TEXT',repr('a'*65537)))
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_wrapt' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==('once\nПривет😀\x00 8\nTrue\n-170141183460469231731687303715884105728\n[0, 1, 7, 3] [0, 1, 7, 3]\n[9] [0, 1, 7, 3]\n32768\n4096\nFalse\n').encode(),desc(got)
+        check('wrapt: native immediate unwrapping, once, shared list, scalar and caps',wrapt_native_smoke)
+        for statement in (
+            'stored=P(1)', 'print(P)', 'P(1)', 'P(). __wrapped__', 'P(1,2).__wrapped__',
+            'P(wrapped=1).__wrapped__', 'P(*[1]).__wrapped__', 'P(1,**{}).__wrapped__',
+            'P(None).__wrapped__', 'P(1.0).__wrapped__','P(1j).__wrapped__',
+            'P(b"x").__wrapped__', 'P([True]).__wrapped__', 'P(["x"]).__wrapped__',
+            'P({}).__wrapped__', 'P((1,2)).__wrapped__', 'P([1]).append(2)',
+            'P(1).__class__', 'P(1).__wrapped__=2', 'del P(1).__wrapped__',
+            'from wrapt import *','from wrapt import BaseObjectProxy','import wrapt.wrappers',
+            'from wrapt.wrappers import ObjectProxy','import wrapt as print',
+            'from wrapt import ObjectProxy as __annotations__','P=2','P(open("MUST_NOT_EXIST","w")).__wrapped__',
+        ):
+            check('wrapt: atomic reject '+statement,rejection,wrapt_prefix+statement+'\n',line=4,marker='MUST_NOT_EXIST')
+        check('wrapt: string cap runtime reject',runtime_reject,wrapt_prefix+'print(P('+repr('a'*65537)+').__wrapped__)\n',4,b'65536-byte string subset')
+        check('wrapt: list cap runtime reject',runtime_reject,wrapt_prefix+'print(P('+repr([1]*4097)+').__wrapped__)\n',4,b'4096-item list subset')
+        def wrapt_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(wrapt_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_wrapt' not in b.stdout
+        check('wrapt: unused imports change no generated code',wrapt_lazy)
         structlog_prefix='from structlog import ReturnLogger as R\nimport structlog as S\n'
         def structlog_native_smoke():
             folder,path=case(structlog_prefix+'''def seen(msg: str) -> str:

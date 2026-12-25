@@ -303,6 +303,7 @@ MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
 COLORLOG_REQUIRED_USE = 'immediate ColoredFormatter([literal fixed %-format], [force_color=literal bool]).format(logging.LogRecord(literal ASCII name, INFO or 20, literal ASCII pathname, literal nonnegative lineno, str, (), None)); message <=65536 UTF-8 bytes; four literal formats with optional %(reset)s suffix, default green INFO/reset and FORCE_COLOR/NO_COLOR presence; no stored formatter/record, other levels/options/fields or logging I/O'
 TYPER_REQUIRED_USE = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
+WRAPT_REQUIRED_USE = 'immediate ObjectProxy(one positional int/i128, bool, str, or list[int] expression).__wrapped__; evaluate once and return original supported value, list aliases retained; 0..65536 UTF-8 bytes for str, 0..4096 list items; no stored proxy, forwarded attributes, proxy mutation, other types/options or APIs'
 STRUCTLOG_REQUIRED_USE = 'immediate ReturnLogger().info(one positional str expression) -> unchanged str; zero-argument constructor, 0..65536 UTF-8 bytes, evaluate once; top-level structlog imports/aliases only, no stored logger, other levels/types/arguments/options, testing submodule, processors or logging I/O'
 TQDM_REQUIRED_USE = 'immediate for over tqdm(one positional inline list/tuple display of 0..4096 int/i128 expressions, disable=True literal) or tqdm(range(1..3 positional int/i128 expressions), disable=True literal); range length <=4096, nonzero step, unshadowed builtin; evaluate inputs once in order, yield ints lazily with no progress output; no TQDM_ environment overrides, named sources, stored wrappers, options, enabled rendering or other APIs'
 LOGURU_REQUIRED_USE = 'standalone logger.remove(), add(one positional zero-argument io.StringIO buffer, format=one of five fixed literal formats), info(one positional str or literal format with one {} plus one positional str); remove default first, one active in-memory sink; Linux without LOGURU_ overrides; shared aliases/getvalue, preserve raw message and append LF; 0..65536 UTF-8 bytes message/record/stream; no real log I/O, background, other options or APIs'
@@ -442,6 +443,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
     "colorlog": ModuleAdapter({}, {"ColoredFormatter": 0}),
     "typer": ModuleAdapter({}, {"Typer": 0}),
+    "wrapt": ModuleAdapter({}, {"ObjectProxy": 1}),
     "structlog": ModuleAdapter({}, {"ReturnLogger": 0}),
     "tqdm": ModuleAdapter({}, {"tqdm": 1}),
     "loguru": ModuleAdapter({}, {}),
@@ -623,6 +625,7 @@ def capabilities() -> dict:
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
                 **({"required_use": COLORLOG_REQUIRED_USE} if name == "colorlog" else {}),
                 **({"required_use": TYPER_REQUIRED_USE} if name == "typer" else {}),
+                **({"required_use": WRAPT_REQUIRED_USE} if name == "wrapt" else {}),
                 **({"required_use": STRUCTLOG_REQUIRED_USE} if name == "structlog" else {}),
                 **({"required_use": TQDM_REQUIRED_USE} if name == "tqdm" else {}),
                 **({"required_use": LOGURU_REQUIRED_USE, "singleton_members": {"logger": ["remove", "add", "info"]}} if name == "loguru" else {}),
@@ -922,6 +925,7 @@ class Compiler:
         self.typer_app: str | None = None
         self.typer_callback: str | None = None
         self.typer_invocation: ast.Call | None = None
+        self.needs_wrapt = False
         self.needs_structlog = False
         self.needs_tqdm = False
         self.needs_loguru = False
@@ -1185,7 +1189,7 @@ class Compiler:
             if binding[0] in {"tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"boltons", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
+            if binding[0] in {"wrapt", "boltons", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1488,6 +1492,19 @@ class Compiler:
                 if name not in COLORAMA_CONSTANTS:
                     self.error(node, f"unsupported colorama constant {name!r}")
                 return COLORAMA_CONSTANTS[name]
+            if (isinstance(node.value, ast.Call)
+                    and self.module_member(node.value.func) == ("wrapt", "ObjectProxy")):
+                constructor = node.value
+                if (node.attr != "__wrapped__" or len(constructor.args) != 1
+                        or constructor.keywords or isinstance(constructor.args[0], ast.Starred)):
+                    self.error(node, "wrapt requires immediate ObjectProxy(one positional supported value).__wrapped__")
+                src = self.expr(constructor.args[0], scope)
+                if src.kind not in (Type.INT, Type.BOOL, Type.STR, Type.INT_LIST):
+                    self.error(constructor.args[0], "wrapt supports only int, bool, str and list[int] values")
+                self.needs_wrapt = True
+                helper = {Type.INT: "scalar", Type.BOOL: "scalar", Type.STR: "text", Type.INT_LIST: "int_list"}[src.kind]
+                args = src.text if src.kind in (Type.INT, Type.BOOL) else f"{src.text}, {self.location(node)}"
+                return Value(src.kind, f"py_wrapt::{helper}({args})")
             if (node.attr == "plain" and isinstance(node.value, ast.Call)
                     and self.module_member(node.value.func) == ("rich", "Text")):
                 constructor = node.value
@@ -3470,6 +3487,8 @@ class Compiler:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
         if binding in (("colorlog", "ColoredFormatter"), ("logging", "LogRecord")):
             self.error(node, "colorlog formatter and INFO LogRecord are supported only in immediate format call")
+        if binding == ("wrapt", "ObjectProxy"):
+            self.error(node, "wrapt ObjectProxy may be used only in immediate .__wrapped__ read")
         if binding == ("structlog", "ReturnLogger"):
             self.error(node, "structlog ReturnLogger may be used only in immediate .info(str) call")
         if binding == ("typer", "Typer"):
@@ -4523,6 +4542,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "wrapt" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with wrapt require an unshadowed __annotations__")
             if any(mod == "structlog" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with structlog require an unshadowed __annotations__")
             if any(mod == "tqdm" for mod, _ in self.imports.values()):
@@ -5384,6 +5405,7 @@ class Compiler:
                                          (self.needs_colorlog, "py_colorlog", "colorlog.rs"),
                                          (self.needs_typer, "py_typer", "typer.rs"),
                                          (self.needs_click, "py_click", "click.rs"),
+                                         (self.needs_wrapt, "py_wrapt", "wrapt.rs"),
                                          (self.needs_structlog, "py_structlog", "structlog.rs"),
                                          (self.needs_tqdm, "py_tqdm", "tqdm.rs"),
                                          (self.needs_loguru, "py_loguru", "loguru.rs"),

@@ -1149,6 +1149,38 @@ for value in tqdm((10, 20, -3), disable=True):
 синтетические CPython 3.12.16 проверки, без установки; Linux x86_64,
 Windows не проверялся.
 
+## wrapt: непосредственное раскрытие ObjectProxy
+
+~~~python
+from wrapt import ObjectProxy as P
+from heapq import heappush
+items=[1, 3, 5]
+alias=P(items).__wrapped__
+heappush(alias, 0)
+print(items, alias)
+~~~
+
+Поддерживается только непосредственное
+`ObjectProxy(value).__wrapped__` с одним позиционным аргументом
+без kwargs и распаковки. Аргумент — выражение int/i128, bool,
+str до 65536 UTF-8 байт или list[int] до 4096 элементов.
+Вычисляется один раз и возвращается исходное поддерживаемое значение.
+Прокси не сохраняется: нативный Rust возвращает значение обычного
+типа, список остаётся ссылкой на ту же изменяемую память IntList,
+так что псевдонимы, мутации и перепривязки работают как для обычного
+списка. Сохраняются Unicode и управляющие символы строки; пределы
+явно проверяются при выполнении. Другие типы, хранение прокси,
+перенаправление атрибутов и методов, мутации самого прокси и его
+`__wrapped__`, дескрипторы, рефлексия и прочий API не поддержаны.
+Обычные правила поддерживаемых Rust-типов не расширяются.
+
+Верхнеуровневые `import wrapt` и `from wrapt import ObjectProxy`
+допустимы с публичными ASCII-псевдонимами, не совпадающими
+с builtin или ключевыми словами. Независимая реализация без
+кода пакета и Python runtime. Официальное чистое колесо wrapt 2.5.2
+(SHA-256 в conformance-тесте) используется только как эталон
+CPython 3.12.16; Linux x86_64 проверен, Windows нет.
+
 ## structlog: ReturnLogger().info одной строки
 
 ~~~python
@@ -3350,6 +3382,7 @@ python3 tests/io_bytesio_conformance.py         # буфер, курсор, гр
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
 python3 tests/tqdm_conformance.py --reference /path/to/tqdm-4.70.2-py3-none-any.whl
+python3 tests/wrapt_conformance.py --reference /path/to/wrapt-2.5.2-py3-none-any.whl
 python3 tests/structlog_conformance.py --reference /path/to/structlog-26.1.0-py3-none-any.whl
 python3 tests/loguru_conformance.py --reference /path/to/loguru-0.8.0-py3-none-any.whl
 python3 tests/colorlog_conformance.py --reference /path/to/colorlog-6.12.0-py3-none-any.whl
