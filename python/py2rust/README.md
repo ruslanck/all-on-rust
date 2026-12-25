@@ -2462,6 +2462,27 @@ CPython (изменение контекста не поддерживается
 `aac4145c4dcb66ad8b648a02830f5e2ff6c24af20f4f482689be402db2429242`.
 Linux x86_64 проверен, Windows нет.
 
+## pytz: локализация наивной даты и времени UTC
+
+~~~python
+from pytz import timezone
+from datetime import datetime
+print(timezone('UTC').localize(datetime(2024,2,29,1,2,3,4)).isoformat())  # 2024-02-29T01:02:03.000004+00:00
+~~~
+
+Только непосредственное `timezone('UTC').localize(datetime(...)).isoformat()`.
+Передаются 3–7 позиционных целых литералов signed i32 (без bool), порядок
+год, месяц, день, часы, минуты, секунды, микросекунды; недостающие поля
+равны нулю. Проверка григорианской даты 0001–9999 и диапазонов времени
+в порядке CPython 3.12.16; точные ValueError для недопустимых значений.
+Результат с +00:00 и ровно шестью цифрами ненулевой дробной части.
+Именованные аргументы, динамические числа, tzinfo/fold, is_dst, другие
+зоны, сохранённые объекты, DST и прочие API не поддерживаются.
+Нет системного времени, базы часовых поясов или Python runtime.
+Эталон: официальный pure wheel pytz 2026.6 SHA-256
+`7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3`.
+Linux x86_64 проверен; Windows нет.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -3796,6 +3817,7 @@ python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-a
 python3 tests/pendulum_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/isodate_conformance.py --reference /path/to/isodate-0.7.2-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
+python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
 python3 tests/arrow_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/six_conformance.py --reference /path/to/six-1.17.0-py2.py3-none-any.whl
 python3 tests/boltons_conformance.py --reference /path/to/boltons-26.2.0-py3-none-any.whl

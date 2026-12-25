@@ -321,6 +321,7 @@ ADDICT_REQUIRED_USE = 'immediate Dict(one positional inline dict display).existi
 PENDULUM_REQUIRED_USE = 'immediate date(year, month, day).add(days=n).isoformat(); four nonbool signed i128 int expressions, Gregorian years 0001..9999 and integer day arithmetic, constructor validation before evaluating days; no stored Date objects, other keywords, timezones or APIs'
 ISODATE_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
 ISO8601_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), Gregorian years 0001..9999 and ordinary time 00:00:00..23:59:59, canonical +00:00, six fractional digits only when nonzero, default Decimal context; no other parser forms, offsets, zones, stored datetime objects, parameters or APIs'
+PYTZ_REQUIRED_USE = "immediate timezone('UTC').localize(datetime(year,month,day[,hour,minute,second,microsecond])).isoformat(); UTC literal, 3..7 positional signed i32 nonbool integer literals, no keywords, Gregorian years 0001..9999, canonical +00:00, six fractional digits only when nonzero; no other zones, stored objects, timezone data, DST or APIs"
 ARROW_REQUIRED_USE = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
 SIX_REQUIRED_USE = 'iteritems(inline str->int dict display) in direct for with two distinct simple name targets; 0..4096 pairs, keys <=4096 UTF-8 bytes, i128 nonbool values, first insertion order/last duplicate value, all inputs evaluated once left-to-right before loop; isinstance(supported str/int/bool/float/complex/bytes/None expression, imported string_types) with unshadowed builtin, evaluate once; no saved dict/iterator/type tuple, kwargs, unpacking dict, mutation, other types or APIs'
 BOLTONS_REQUIRED_USE = 'chunked(inline int list/tuple or named list[int], int size) in direct for; 0..4096 signed i128 integer items, size 1..4096, source then size evaluated once, eager snapshot after size, fresh mutable list[int] per group, final partial; no stored outer list, count/fill/other options or APIs'
@@ -457,6 +458,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pendulum": ModuleAdapter({}, {"date": 3}),
     "isodate": ModuleAdapter({}, {"parse_date": 1}),
     "iso8601": ModuleAdapter({}, {"parse_date": 1}),
+    "pytz": ModuleAdapter({}, {"timezone": 1}),
     "arrow": ModuleAdapter({}, {"get": 1}),
     "six": ModuleAdapter({}, {"iteritems": 1}, classinfo=("string_types",)),
     "boltons": ModuleAdapter({}, {"chunked": 2}),
@@ -651,6 +653,7 @@ def capabilities() -> dict:
                 **({"required_use": PENDULUM_REQUIRED_USE} if name == "pendulum" else {}),
                 **({"required_use": ISODATE_REQUIRED_USE} if name == "isodate" else {}),
                 **({"required_use": ISO8601_REQUIRED_USE} if name == "iso8601" else {}),
+                **({"required_use": PYTZ_REQUIRED_USE} if name == "pytz" else {}),
                 **({"required_use": ARROW_REQUIRED_USE} if name == "arrow" else {}),
                 **({"required_use": SIX_REQUIRED_USE} if name == "six" else {}),
                 **({"required_use": BOLTONS_REQUIRED_USE} if name == "boltons" else {}),
@@ -962,6 +965,7 @@ class Compiler:
         self.needs_pendulum = False
         self.needs_isodate = False
         self.needs_iso8601 = False
+        self.needs_pytz = False
         self.needs_arrow = False
         self.needs_six = False
         self.needs_boltons = False
@@ -1252,7 +1256,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "iso8601", "arrow", "isodate", "pendulum"}:
+            if binding[0] in {"pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "pytz", "iso8601", "arrow", "isodate", "pendulum"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -3646,6 +3650,28 @@ class Compiler:
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and isinstance(node.func.value.func, ast.Attribute)
+                and isinstance(node.func.value.func.value, ast.Call)
+                and self.module_member(node.func.value.func.value.func) == ("pytz", "timezone")):
+            localize = node.func.value
+            zone = localize.func.value
+            if (node.func.attr != "isoformat" or node.args or node.keywords
+                    or localize.func.attr != "localize" or len(localize.args) != 1 or localize.keywords
+                    or len(zone.args) != 1 or zone.keywords
+                    or not isinstance(zone.args[0], ast.Constant)
+                    or type(zone.args[0].value) is not str or zone.args[0].value != "UTC"):
+                self.error(node, "pytz requires immediate timezone('UTC').localize(inline datetime(...)).isoformat()")
+            dt = localize.args[0]
+            if (not isinstance(dt, ast.Call) or self.module_member(dt.func) != ("datetime", "datetime")
+                    or not 3 <= len(dt.args) <= 7 or dt.keywords
+                    or any(isinstance(arg, ast.Starred) for arg in dt.args)):
+                self.error(dt, "pytz localize requires direct naive datetime with 3..7 positional signed i32 literals")
+            values = [self.email_i32(arg, field) for field, arg in zip(EMAIL_DATETIME_FIELDS, dt.args)]
+            values += [0] * (7 - len(values))
+            fields = ", ".join(map(str, values))
+            self.needs_pytz = True
+            return Value(Type.STR, f"py_pytz::localize_iso([{fields}], {self.location(dt)})")
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func) == ("iso8601", "parse_date")):
             inner = node.func.value
             if (node.func.attr != "isoformat" or node.args or node.keywords
@@ -3759,6 +3785,8 @@ class Compiler:
             self.error(node, "isodate.parse_date is supported only in immediate .isoformat() calls")
         if binding == ("iso8601", "parse_date"):
             self.error(node, "iso8601.parse_date is supported only in immediate .isoformat() calls")
+        if binding == ("pytz", "timezone"):
+            self.error(node, "pytz.timezone is supported only in immediate UTC .localize(...).isoformat() calls")
         if binding == ("arrow", "get"):
             self.error(node, "arrow.get is supported only in immediate .isoformat() calls")
         if binding == ("addict", "Dict"):
@@ -5910,6 +5938,7 @@ class Compiler:
                                          (self.needs_pendulum, "py_pendulum", "pendulum.rs"),
                                          (self.needs_isodate, "py_isodate", "isodate.rs"),
                                          (self.needs_iso8601, "py_iso8601", "iso8601.rs"),
+                                         (self.needs_pytz, "py_pytz", "pytz_utc.rs"),
                                          (self.needs_arrow, "py_arrow", "arrow.rs"),
                                          (self.needs_six, "py_six", "six.rs"),
                                          (self.needs_boltons, "py_boltons", "boltons.rs"),

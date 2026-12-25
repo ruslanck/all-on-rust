@@ -280,6 +280,7 @@ def main():
                 "pendulum": ([], ["date"]),
                 "isodate": ([], ["parse_date"]),
                 "iso8601": ([], ["parse_date"]),
+                "pytz": ([], ["timezone"]),
                 "arrow": ([], ["get"]),
                 "wrapt": ([], ["ObjectProxy"]),
                 "structlog": ([], ["ReturnLogger"]),
@@ -357,6 +358,8 @@ def main():
                     expected["required_use"] = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
                 if name == "iso8601":
                     expected["required_use"] = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), Gregorian years 0001..9999 and ordinary time 00:00:00..23:59:59, canonical +00:00, six fractional digits only when nonzero, default Decimal context; no other parser forms, offsets, zones, stored datetime objects, parameters or APIs'
+                if name == "pytz":
+                    expected["required_use"] = "immediate timezone('UTC').localize(datetime(year,month,day[,hour,minute,second,microsecond])).isoformat(); UTC literal, 3..7 positional signed i32 nonbool integer literals, no keywords, Gregorian years 0001..9999, canonical +00:00, six fractional digits only when nonzero; no other zones, stored objects, timezone data, DST or APIs"
                 if name == "arrow":
                     expected["required_use"] = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
                 if name == "wrapt":
@@ -2848,6 +2851,81 @@ print(True or bool(P(timestamp("invalid")).isoformat()))
             path.write_text(iso8601_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_iso8601' not in b.stdout
         check('iso8601: unused imports change no generated code',iso8601_lazy)
+        pytz_prefix='import pytz as P\nfrom pytz import timezone as T\nfrom datetime import datetime as D\n'
+        def pytz_native_smoke():
+            folder,path=case(pytz_prefix+'''print(P.timezone('UTC').localize(D(2024,2,29,1,2,3,4)).isoformat())
+print(T('UTC').localize(D(1,1,1)).isoformat())
+print(T('UTC').localize(D(9999,12,31,23,59,59,999999)).isoformat())
+print(T('UTC').localize(D(2000,2,29,12)).isoformat())
+print(T('UTC').localize(D(1900,2,28,12,34)).isoformat())
+print(T('UTC').localize(D(2020,1,2,3,4,5)).isoformat())
+print(False and bool(T('UTC').localize(D(0,0,0)).isoformat()))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_pytz' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'2024-02-29T01:02:03.000004+00:00\n0001-01-01T00:00:00+00:00\n9999-12-31T23:59:59.999999+00:00\n2000-02-29T12:00:00+00:00\n1900-02-28T12:34:00+00:00\n2020-01-02T03:04:05+00:00\nFalse\n',desc(got)
+        check('pytz: native UTC localize and default isoformat',pytz_native_smoke)
+        for statement in (
+            'stored=T("UTC")',
+            'stored=T("UTC").localize(D(2024,1,1))',
+            'T("GMT").localize(D(2024,1,1)).isoformat()',
+            'T("utc").localize(D(2024,1,1)).isoformat()',
+            'T(zone="UTC").localize(D(2024,1,1)).isoformat()',
+            'T("UTC",None).localize(D(2024,1,1)).isoformat()',
+            'T(*["UTC"]).localize(D(2024,1,1)).isoformat()',
+            'T("UTC").localize(D(2024,1,1),is_dst=False).isoformat()',
+            'T("UTC").localize(dt=D(2024,1,1)).isoformat()',
+            'T("UTC").localize(D(2024,1,1,None)).isoformat()',
+            'T("UTC").localize(D(2024,1)).isoformat()',
+            'T("UTC").localize(D(2024,1,1,0,0,0,0,None)).isoformat()',
+            'T("UTC").localize(D(2024,1,1,tzinfo=None)).isoformat()',
+            'T("UTC").localize(D(2024,1,1,fold=0)).isoformat()',
+            'T("UTC").localize(D(2024,1,1,True)).isoformat()',
+            'T("UTC").localize(D(2024,1,1,1.0)).isoformat()',
+            'T("UTC").localize(D(2024,1,1,1+1)).isoformat()',
+            'T("UTC").localize(D(2147483648,1,1)).isoformat()',
+            'T("UTC").localize(D(*[2024,1,1])).isoformat()',
+            'T("UTC").localize(D(2024,1,1,**{})).isoformat()',
+            'T("UTC").localize("2024").isoformat()',
+            'T("UTC").localize(D(2024,1,1)).isoformat(" ")',
+            'T("UTC").localize(D(2024,1,1)).isoformat(timespec="seconds")',
+            'T("UTC").localize(D(2024,1,1)).strftime("%Y")',
+            'T("UTC").localize(D(2024,1,1)).isoformat',
+            'P.UTC',
+            'from pytz import *',
+            'from pytz import UTC',
+            'import pytz as print',
+            'from pytz import timezone as __annotations__',
+            'T=2',
+            'T("UTC").localize(open("MUST_NOT_EXIST","w")).isoformat()',
+        ):
+            check('pytz: atomic reject '+statement[:110],rejection,pytz_prefix+statement+'\n',line=4,marker='MUST_NOT_EXIST')
+        for pytz_fields,token in (
+            ((0,13,0,24,60,60,1000000),b'ValueError: year 0 is out of range'),
+            ((10000,1,1),b'ValueError: year 10000 is out of range'),
+            ((-2147483648,1,1),b'ValueError: year -2147483648 is out of range'),
+            ((2024,0,1),b'ValueError: month must be in 1..12'),
+            ((2024,13,1),b'ValueError: month must be in 1..12'),
+            ((2024,2,0),b'ValueError: day is out of range for month'),
+            ((1900,2,29),b'ValueError: day is out of range for month'),
+            ((2024,4,31),b'ValueError: day is out of range for month'),
+            ((2024,2,29,24,60,60,1000000),b'ValueError: hour must be in 0..23'),
+            ((2024,2,29,0,60,60,1000000),b'ValueError: minute must be in 0..59'),
+            ((2024,2,29,0,0,60,1000000),b'ValueError: second must be in 0..59'),
+            ((2024,2,29,0,0,0,1000000),b'ValueError: microsecond must be in 0..999999'),
+            ((2024,2,29,0,0,0,-1),b'ValueError: microsecond must be in 0..999999'),
+        ):
+            check('pytz: reject invalid datetime '+repr(pytz_fields),runtime_reject,pytz_prefix+f'print(T("UTC").localize(D{pytz_fields!r}).isoformat())\n',4,token)
+        def pytz_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(pytz_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_pytz' not in b.stdout
+        check('pytz: unused imports change no generated code',pytz_lazy)
         wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
         def wrapt_native_smoke():
             folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:
