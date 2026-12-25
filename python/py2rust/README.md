@@ -2914,6 +2914,48 @@ JSONDecodeError для неверных документов. Всё вне по
 нативная программа не требует Python и сторонних Rust-библиотек.
 Windows не проверен.
 
+## orjson: подмножество orjson 3.13.0
+
+~~~python
+from orjson import dumps, loads
+print(dumps({"name": "desk", "count": 12, "enabled": True}))
+print(loads(b'  -12  '))
+print(loads('"a"'))
+~~~
+
+`dumps` возвращает неизменяемые bytes, компактный JSON без
+пробелов между элементами. Допустимо одно позиционное выражение
+str, signed i128 int, bool или None либо inline отображение из
+0..64 различных литеральных Unicode строковых ключей (до 256 байт
+UTF-8 каждый, в том числе пустые) и таких скалярных значений.
+Вычисление выражений один раз слева направо перед сериализацией,
+порядок ключей сохраняется. Строки до 4096 байт UTF-8; Unicode
+без экранирования, кроме управляющих ASCII, кавычек, обратной
+косой черты; стандартный компактный JSON. Целые только
+[-2^63, 2^64-1], вне этого диапазона при выполнении точный
+текст TypeError: Integer exceeds 64-bit range с координатой Py2Rust.
+Динамические слишком длинные строки отвергаются при выполнении.
+
+`loads` только с одним литеральным str или bytes в строгом UTF-8
+до 4096 байт: корректный JSON-скаляр (строка с обычным JSON
+экранированием, включая валидную пару UTF-16 surrogate escapes,
+булево, null или целое в том же диапазоне). Стандартные пробел,
+TAB, LF, CR вокруг значения допустимы. Во время перевода
+проверяется допустимость и определяется тип, во время выполнения
+исходный JSON разбирается нативной функцией Rust. Некорректный
+или неподдерживаемый JSON отвергается при переводе, без заявления
+совместимости с JSONDecodeError. Не поддерживаются float, массивы,
+объекты в loads, динамический JSON, вложенные значения, дубликаты
+ключей, вычисляемые ключи, опции, произвольные словари, файлы,
+lone surrogates или другие API.
+
+Проверено на CPython 3.12.16 Linux x86_64 с официальным
+[orjson 3.13.0](https://pypi.org/project/orjson/3.13.0/),
+колесо `orjson-3.13.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl`,
+SHA-256 `bceadfd314bd238f584fc229a4bbaf0e573597e7a026dec5429fbf29fd66c641`.
+Колесо только для независимой проверки; скомпилированный Rust
+не использует Python, orjson или сторонние crates. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4253,6 +4295,7 @@ python3 tests/holidays_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/tzdata_conformance.py --reference /path/to/tzdata-2026.6-py2.py3-none-any.whl
 python3 tests/yaml_conformance.py --reference /path/to/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/ruamel_yaml_conformance.py --reference /path/to/ruamel_yaml-0.19.1-py3-none-any.whl
+python3 tests/orjson_conformance.py --reference /path/to/orjson-3.13.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/tomli_w_conformance.py --reference /path/to/tomli_w-1.2.0-py3-none-any.whl
 python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
 python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl

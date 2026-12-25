@@ -324,6 +324,7 @@ def main():
                 "itertools": ([], ["repeat", "islice"]),
                 "csv": ([], ["reader"]),
                 "json": ([], ["dumps"]),
+                "orjson": ([], ["dumps", "loads"]),
                 "simplejson": ([], ["dumps", "loads"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
                 "six": ([], ["iteritems"]),
@@ -672,6 +673,8 @@ def main():
                     expected["required_use"] = "for row in reader(inline list/tuple of str); default excel dialect only"
                 if name == "simplejson":
                     expected["required_use"] = 'dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False); loads(one positional valid JSON str literal <=4096 UTF-8 bytes: null/bool/i128/Unicode scalar str/flat int array); no other arguments, invalid documents, dynamic decoding or I/O'
+                if name == "orjson":
+                    expected["required_use"] = 'dumps(one positional str/int/bool/None or inline flat dict 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and scalar values), returns bytes; str <=4096 UTF-8 bytes, int [-2^63,2^64-1], left-to-right once, default compact UTF-8; loads(one literal str/UTF-8 bytes <=4096 bytes, valid JSON scalar only str/int/bool/null in same range); no floats, arrays, nested values, duplicate keys, dynamic loads, surrogate code points, kwargs or other API'
                 if name == "json":
                     expected["required_use"] = "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"
                 if name == "stringprep":
@@ -6430,6 +6433,58 @@ print(tw.dumps({"min":-170141183460469231731687303715884105728, "max":1701411834
             path.write_text(tk_header+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_tomlkit' not in b.stdout
         check('tomlkit: unused imports do not embed parser',tomlkit_inert)
+        oj = "import orjson as o\nfrom orjson import dumps as d,loads as l\n"
+        def orjson_native():
+            folder,path=case(oj+"""
+def first() -> str:
+    print("first")
+    return "a\\t\\n\\x7f🦀"
+def second() -> int:
+    print("second")
+    return -5
+print(d({"sp ace":first(),"x":second(),"é":"\\x01\\x80","":True,"null":None}))
+print(o.dumps({}))
+print(l('  "\\\\ud83e\\\\udd80\\\\t" \\n'))
+print(o.loads(b'-9223372036854775808'), l("18446744073709551615"), l('null'), l("true"))
+print(d(-9223372036854775808), d(18446744073709551615))
+""")
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_orjson' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            expected=("first\nsecond\n"+repr(b'{"sp ace":"a\\t\\n\x7f\xf0\x9f\xa6\x80","x":-5,"\xc3\xa9":"\\u0001\xc2\x80","":true,"null":null}')+"\n"
+                      +"b'{}'\n🦀\t\n-9223372036854775808 18446744073709551615 None True\nb'-9223372036854775808' b'18446744073709551615'\n")
+            assert got.returncode==0 and not got.stderr and got.stdout==expected.encode(),desc(got)
+        check('orjson: native compact bytes and scalar loads, exact escapes and evaluation order',orjson_native)
+        for n in ('-9223372036854775809','18446744073709551616'):
+            check('orjson: runtime integer range '+n,runtime_reject,oj+f'print(d({n}))\n',
+                  line=3,token=b'TypeError: Integer exceeds 64-bit range')
+        for statement in (
+            "d()", "d(1,2)", "d(obj=1)", "d(1,option=2)", "d(*[1])",
+            "d([])", "d(1.5)", "d(1j)", "d(b'x')", "d({'x':{}})", "d({'x':[]})",
+            "d({**{}})", "d({1:2})", "d({'x':1,'x':2})", "d({'x'+'y':1})",
+            "d({'x':'\\ud800'})","d({'\\ud800':1})",
+            "d("+repr({'x'*257:1})+")", "d("+repr({'x':'x'*4097})+")",
+            "d("+repr({str(n):n for n in range(65)})+")",
+            "l()", "l('1',2)", "l(obj='1')", "l('1',option=2)", "l(*['1'])", "l('1'+'2')",
+            "l('[]')", "l('{}')", "l('1.5')", "l('NaN')", "l('Infinity')",
+            "l('-9223372036854775809')", "l('18446744073709551616')", "l('01')", "l('+1')",
+            "l('true false')","l('')","l('\\ufeff1')","l(b'\\xff')",
+            'l(\'"\\\\ud800"\')', 'l(\'"\\\\udc00"\')', 'l(\'"\\ud800"\')',
+            "l(" + repr(' '*4096+'1') + ")",
+            "d(open('MUST_NOT_EXIST','w'))","l(open('MUST_NOT_EXIST','w'))",
+            "from orjson import *","from orjson import dump","import orjson as print",
+            "from orjson import dumps as __builtins__","o=1","d=2",
+        ):
+            check('orjson: atomic reject '+statement[:90],rejection,oj+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        def orjson_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(oj+'print(1)\n',encoding='utf-8');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_orjson' not in b.stdout
+        check('orjson: unused imports do not embed serializer',orjson_lazy)
         tl = "from tomllib import loads as parse\n"
         check("tomllib: look up typed root and table keys with alias", positive, tl + """
 x = parse('color="blue"\\n[room]\\nChecked=true\\nlevel=+1_000')

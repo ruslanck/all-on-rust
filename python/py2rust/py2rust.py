@@ -528,6 +528,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "xml": ModuleAdapter({}, {"fromstring": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "json": ModuleAdapter({}, {"dumps": 1}),
+    "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "simplejson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "math": ModuleAdapter(
         {
@@ -769,6 +770,7 @@ def capabilities() -> dict:
                 **({"required_use": GRAPHLIB_REQUIRED_USE} if name == "graphlib" else {}),
                 **({"required_use": 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'} if name == "toml" else {}),
                 **({"required_use": 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'} if name == "tomli" else {}),
+                **({"required_use": 'dumps(one positional str/int/bool/None or inline flat dict 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and scalar values), returns bytes; str <=4096 UTF-8 bytes, int [-2^63,2^64-1], left-to-right once, default compact UTF-8; loads(one literal str/UTF-8 bytes <=4096 bytes, valid JSON scalar only str/int/bool/null in same range); no floats, arrays, nested values, duplicate keys, dynamic loads, surrogate code points, kwargs or other API'} if name == "orjson" else {}),
                 **({"required_use": 'dumps(one positional inline dict display of 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and typed str/i128/bool values); each value evaluated once in order, str <=4096 UTF-8 bytes; default key quoting and escaping, no kwargs, duplicates, floats, unpacking, nested values, files or other API'} if name == "tomli_w" else {}),
                 **({"required_use": 'immediate dumps(parse(one positional ASCII TOML literal <=4096 bytes)); printable ASCII, LF/CRLF, comments, unique bare keys and one-level tables, canonical signed decimal i128/bool/restricted quoted str without escapes; unchanged source only, no stored documents or other grammar/API'} if name == "tomlkit" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
@@ -1065,6 +1067,7 @@ class Compiler:
         self.needs_struct = False
         self.used_byte_codecs: set[str] = set()
         self.needs_json = False
+        self.needs_orjson = False
         self.needs_simplejson_loads = False
         self.needs_pprint = False
         self.needs_a1 = False
@@ -1326,6 +1329,8 @@ class Compiler:
                 self.error(alias, "tomlkit imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "simplejson" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "simplejson imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "orjson" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "orjson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
@@ -2938,6 +2943,64 @@ class Compiler:
         # The static type decides the answer, not whether the input runs: keep
         # all native side effects and runtime errors, including those for False.
         return Value(Type.BOOL, f"{{ let _ = {value.text}; {result} }}")
+
+    def orjson_call(self, method: str, node: ast.Call, scope: Scope) -> Value:
+        if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+            self.error(node, f"orjson.{method} requires exactly one positional argument")
+        arg = node.args[0]
+        self.needs_orjson = self.needs_bytes = True
+        if method == "loads":
+            if not isinstance(arg, ast.Constant) or type(arg.value) not in (str, bytes):
+                self.error(arg, "orjson.loads requires one literal str or UTF-8 bytes")
+            try:
+                doc = arg.value.decode("utf-8") if isinstance(arg.value, bytes) else arg.value
+                encoded = doc.encode("utf-8")
+            except UnicodeError:
+                self.error(arg, "orjson.loads requires Unicode scalar UTF-8 text")
+            if len(encoded) > 4096:
+                self.error(arg, "orjson.loads literal must not exceed 4096 UTF-8 bytes")
+            # Validate and infer a scalar type, but do not embed the parsed
+            # value: the Rust binary independently parses the original JSON.
+            try:
+                value = json.loads(doc)
+            except (ValueError, RecursionError):
+                self.error(arg, "orjson.loads requires valid JSON in the supported scalar grammar")
+            if type(value) is int and -(1 << 63) <= value <= (1 << 64) - 1:
+                kind, decoder = Type.INT, "int"
+            elif type(value) is bool:
+                kind, decoder = Type.BOOL, "bool"
+            elif value is None:
+                kind, decoder = Type.NONE, "null"
+            elif type(value) is str and not any(0xd800 <= ord(c) <= 0xdfff for c in value):
+                kind, decoder = Type.STR, "str"
+            else:
+                self.error(arg, "orjson.loads supports only JSON string, bool, null, and integer in [-2^63,2^64-1]")
+            return Value(kind, f"py_orjson::loads_{decoder}({rust_string(doc)}, {self.location(node)})")
+        scalar = {Type.STR: "Str", Type.INT: "Int", Type.BOOL: "Bool", Type.NONE: "Null"}
+        def lower(expr: ast.expr) -> str:
+            val = self.expr(expr, scope)
+            constructor = scalar.get(val.kind)
+            if constructor is None:
+                self.error(expr, "orjson.dumps supports typed str, int, bool, and None scalars")
+            if isinstance(expr, ast.Constant) and type(expr.value) is str and len(expr.value.encode("utf-8")) > 4096:
+                self.error(expr, "orjson.dumps string exceeds 4096 UTF-8 bytes")
+            return f"py_orjson::Scalar::{constructor}({val.text})"
+        if isinstance(arg, ast.Dict):
+            if len(arg.keys) > 64 or any(k is None for k in arg.keys):
+                self.error(arg, "orjson.dumps requires 0..64 explicit inline dictionary pairs")
+            pairs = []
+            seen: set[str] = set()
+            for k, v in zip(arg.keys, arg.values):
+                if (not isinstance(k, ast.Constant) or type(k.value) is not str
+                        or any(0xd800 <= ord(c) <= 0xdfff for c in k.value)
+                        or len(k.value.encode("utf-8")) > 256):
+                    self.error(k, "orjson keys must be literal Unicode scalar strings of at most 256 UTF-8 bytes")
+                if k.value in seen:
+                    self.error(k, "orjson duplicate keys are outside the supported subset")
+                seen.add(k.value)
+                pairs.append(f"({rust_string(k.value)}, {lower(v)})")
+            return Value(Type.BYTES, f"py_orjson::dumps_map(vec![{', '.join(pairs)}], {self.location(node)})")
+        return Value(Type.BYTES, f"py_orjson::dumps({lower(arg)}, {self.location(node)})")
 
     def json_call(self, node: ast.Call, scope: Scope, module: str = "json") -> Value:
         if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
@@ -5155,6 +5218,8 @@ class Compiler:
             return self.simplejson_loads(node)
         if binding == ("simplejson", "dumps"):
             return self.json_call(node, scope, "simplejson")
+        if binding in (("orjson", "loads"), ("orjson", "dumps")):
+            return self.orjson_call(binding[1], node, scope)
         if binding == ("json", "dumps"):
             return self.json_call(node, scope)
         if binding == ("pprint", "pformat"):
@@ -5458,6 +5523,8 @@ class Compiler:
                 self.error(node, "module annotations with tomlkit require an unshadowed __annotations__")
             if any(mod == "simplejson" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with simplejson require an unshadowed __annotations__")
+            if any(mod == "orjson" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with orjson require an unshadowed __annotations__")
             if any(mod == "tomllib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
             if any(mod == "html" for mod, _ in self.imports.values()):
@@ -6413,6 +6480,7 @@ class Compiler:
                                          (self.needs_tomlkit, "py_tomlkit", "tomlkit.rs"),
                                          (self.needs_simplejson_loads, "py_simplejson", "simplejson.rs"),
                                          (self.needs_tomli_w, "py_tomli_w", "tomli_w.rs"),
+                                         (self.needs_orjson, "py_orjson", "orjson.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),
                                          (self.needs_email, "py_email", "email_datetime.rs"),
