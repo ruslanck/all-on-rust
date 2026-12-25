@@ -279,6 +279,7 @@ def main():
                 "addict": ([], ["Dict"]),
                 "pendulum": ([], ["date"]),
                 "isodate": ([], ["parse_date"]),
+                "iso8601": ([], ["parse_date"]),
                 "arrow": ([], ["get"]),
                 "wrapt": ([], ["ObjectProxy"]),
                 "structlog": ([], ["ReturnLogger"]),
@@ -354,6 +355,8 @@ def main():
                     expected["required_use"] = 'immediate date(year, month, day).add(days=n).isoformat(); four nonbool signed i128 int expressions, Gregorian years 0001..9999 and integer day arithmetic, constructor validation before evaluating days; no stored Date objects, other keywords, timezones or APIs'
                 if name == "isodate":
                     expected["required_use"] = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
+                if name == "iso8601":
+                    expected["required_use"] = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), Gregorian years 0001..9999 and ordinary time 00:00:00..23:59:59, canonical +00:00, six fractional digits only when nonzero, default Decimal context; no other parser forms, offsets, zones, stored datetime objects, parameters or APIs'
                 if name == "arrow":
                     expected["required_use"] = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
                 if name == "wrapt":
@@ -2757,6 +2760,94 @@ print(True or bool(G(timestamp("invalid")).isoformat()))
             path.write_text(arrow_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_arrow' not in b.stdout
         check('arrow: unused imports change no generated code',arrow_lazy)
+        iso8601_prefix='import iso8601 as I\nfrom iso8601 import parse_date as P\n'
+        def iso8601_native_smoke():
+            folder,path=case(iso8601_prefix+'''def timestamp(s: str) -> str:
+    print("seen", s)
+    return s
+print(P(timestamp("2024-02-29T23:59:59Z")).isoformat())
+print(I.parse_date("0001-01-01T00:00:00+00:00").isoformat())
+print(P("9999-12-31T23:59:59.999999Z").isoformat())
+print(P("2024-02-29T12:23:34.1Z").isoformat())
+print(P("2024-02-29T12:23:34.000000+00:00").isoformat())
+print(False and bool(P(timestamp("invalid")).isoformat()))
+print(True or bool(P(timestamp("invalid")).isoformat()))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_iso8601' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'seen 2024-02-29T23:59:59Z\n2024-02-29T23:59:59+00:00\n0001-01-01T00:00:00+00:00\n9999-12-31T23:59:59.999999+00:00\n2024-02-29T12:23:34.100000+00:00\n2024-02-29T12:23:34+00:00\nFalse\nTrue\n',desc(got)
+        check('iso8601: UTC timestamp native projection',iso8601_native_smoke)
+        for statement in (
+            'stored=P("2024-01-01T00:00:00Z")',
+            'print(P)',
+            'P()',
+            'P(1).isoformat()',
+            'P(True).isoformat()',
+            'P(b"2024").isoformat()',
+            'P("2024", None).isoformat()',
+            'P("2024",default_timezone=None).isoformat()',
+            'P(datestring="2024").isoformat()',
+            'P(*["2024"]).isoformat()',
+            'P("2024",**{}).isoformat()',
+            'P("2024").isoformat(" ")',
+            'P("2024").isoformat(timespec="seconds")',
+            'P("2024").strftime("%Y")',
+            'P("2024").year',
+            'P("2024").isoformat',
+            'I.is_iso8601("2024")',
+            'I.UTC',
+            'from iso8601 import *',
+            'from iso8601 import UTC',
+            'from iso8601.iso8601 import parse_date',
+            'import iso8601 as print',
+            'from iso8601 import parse_date as __annotations__',
+            'P=2',
+            'P(open("MUST_NOT_EXIST","w")).isoformat()',
+            'P(None).isoformat()',
+            'P("2024").isoformat(*[])',
+        ):
+            check('iso8601: atomic reject '+statement[:90],rejection,iso8601_prefix+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        for s,token in (
+            ('0000-00-00T99:99:99Z', b'ParseError: year 0 is out of range'),
+            ('2024-00-01T00:00:00Z', b'ParseError: month must be in 1..12'),
+            ('2024-13-01T00:00:00Z', b'ParseError: month must be in 1..12'),
+            ('2024-02-00T00:00:00Z', b'ParseError: day is out of range for month'),
+            ('2023-02-29T00:00:00Z', b'ParseError: day is out of range for month'),
+            ('1900-02-29T00:00:00Z', b'ParseError: day is out of range for month'),
+            ('2024-04-31T00:00:00Z', b'ParseError: day is out of range for month'),
+            ('2024-01-01T24:00:00Z', b'ParseError: hour must be in 0..23'),
+            ('9999-12-31T24:00:00+00:00', b'ParseError: hour must be in 0..23'),
+            ('2024-01-01T99:99:99Z', b'ParseError: hour must be in 0..23'),
+            ('2024-01-01T00:60:99Z', b'ParseError: minute must be in 0..59'),
+            ('2024-01-01T00:00:60Z', b'ParseError: second must be in 0..59'),
+            ('', b'in supported subset'),
+            ('2024-01-01', b'in supported subset'),
+            ('2024-01-01T00:00:00', b'in supported subset'),
+            ('2024-01-01T00:00:00+01:00', b'in supported subset'),
+            ('2024-01-01 00:00:00Z', b'in supported subset'),
+            ('2024-01-01T00:00:00.1234567Z', b'in supported subset'),
+            ('2024-01-01T00:00:00.Z', b'in supported subset'),
+            ('2024-01-01T00:00:00z', b'in supported subset'),
+            ('２０２４-01-01T00:00:00Z', b'in supported subset'),
+            ('2024-01-01T00:00:00Z\x00', b'in supported subset'),
+            ('2024-01-01T00:00:00Z\n', b'in supported subset'),
+            ('2024-01-01T00:00:00-00:00', b'in supported subset'),
+            ('2024-01-01T00:00:00+0000', b'in supported subset'),
+            ('2024-01-01T00:00:00,1Z', b'in supported subset'),
+            ('2024-1-01T00:00:00Z', b'in supported subset'),
+            ('2024-01-01T00:00:0Z', b'in supported subset'),
+        ):
+            check('iso8601: reject timestamp '+repr(s),runtime_reject,iso8601_prefix+f'print(P({s!r}).isoformat())\n',3,token)
+        def iso8601_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(iso8601_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_iso8601' not in b.stdout
+        check('iso8601: unused imports change no generated code',iso8601_lazy)
         wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
         def wrapt_native_smoke():
             folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:

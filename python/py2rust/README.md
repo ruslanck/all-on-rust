@@ -2431,6 +2431,37 @@ tzdata 2026.2 `bbe9af844f658da81a5f95019480da3a89415801f6cc966806612cc7169bffe7`
 Они используются только в эталонных синтетических тестах; Linux x86_64
 проверен, Windows нет.
 
+## iso8601: непосредственная проекция UTC timestamp
+
+~~~python
+from iso8601 import parse_date
+print(parse_date("2024-02-29T12:23:34.1Z").isoformat())  # 2024-02-29T12:23:34.100000+00:00
+print(parse_date("0001-01-01T00:00:00+00:00").isoformat())  # 0001-01-01T00:00:00+00:00
+~~~
+
+Только непосредственное `parse_date(str).isoformat()`, один позиционный
+строковый аргумент, без других аргументов у обоих вызовов.
+Точная ASCII-грамматика YYYY-MM-DDTHH:MM:SS, необязательная точка
+и 1–6 цифр дробной части секунд, затем строго `Z` или `+00:00`.
+Григорианская дата 0001–9999, часы 00–23, минуты и секунды 00–59.
+В отличие от arrow, 24:00:00 отклоняется. Результат с суффиксом
++00:00 и ровно шестью цифрами ненулевой дробной части; при нулевой
+дробной части точка и цифры отсутствуют. Строка вычисляется один раз;
+нативная проверка числовых полей даёт точные сообщения ParseError
+эталонной библиотеки. Предполагается стандартный контекст Decimal
+CPython (изменение контекста не поддерживается).
+
+Иные форматы, включая отсутствующий UTC-маркер, пробел вместо T,
+запятую, другие смещения и больше шести дробных цифр, хранимые datetime,
+иные параметры и API не поддерживаются. Для иных строк явная ошибка
+ограничения подмножества. Нет доступа к системному времени, зонам,
+данным tzdata и Python runtime в сгенерированном Rust.
+
+Эталонные синтетические проверки используют CPython 3.12.16 и чистое
+официальное колесо iso8601 2.1.0 SHA-256
+`aac4145c4dcb66ad8b648a02830f5e2ff6c24af20f4f482689be402db2429242`.
+Linux x86_64 проверен, Windows нет.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -3764,6 +3795,7 @@ python3 tests/munch_conformance.py --reference /path/to/munch-4.0.0-py2.py3-none
 python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-any.whl
 python3 tests/pendulum_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/isodate_conformance.py --reference /path/to/isodate-0.7.2-py3-none-any.whl
+python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/arrow_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/six_conformance.py --reference /path/to/six-1.17.0-py2.py3-none-any.whl
 python3 tests/boltons_conformance.py --reference /path/to/boltons-26.2.0-py3-none-any.whl
