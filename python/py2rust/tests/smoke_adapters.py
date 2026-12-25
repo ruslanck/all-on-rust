@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "inflection": ([], ["underscore", "camelize"]),
                 "inflect": ([], ["engine"]),
                 "slugify": ([], ["slugify"]),
                 "text_unidecode": ([], ["unidecode"]),
@@ -318,6 +319,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "inflection":
+                    expected["required_use"] = 'underscore(one positional str), camelize(one positional str) -> str; default options only; 1..4096 ASCII bytes, grammar [A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)* for underscore and only _ separators for camelize; acronym and lower/digit-to-upper boundaries, lowercase underscore; camelize uppercase segment first char, preserve remainder; no Unicode, namespace, leading digit, repeated/edge separators or other APIs'
                 if name == "inflect":
                     expected["required_use"] = 'immediate engine().plural(one positional str) -> str; zero-argument default engine; explicit 139 lowercase ASCII ordinary English nouns, <=16 bytes, regular s/es/y and listed irregular/same forms only; no other words, case variants, Unicode, whitespace, counts, engine state, mutation or other API'
                 if name == "slugify":
@@ -2079,6 +2082,58 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        inflection_prefix="import inflection as I\nfrom inflection import underscore as U, camelize as C\n"
+        def inflection_native_smoke():
+            folder,path=case(inflection_prefix+"""def seen(w: str)->str:
+    print(w)
+    return w
+word='myHTTP2Server'
+print(U(seen(word)), I.underscore('Foo-Bar'))
+print(C('api_v2_client'), I.camelize('a_2d'))
+print(C(U('XMLHttpRequest')), U('HTTP2XX'), C('HTTP_server'), U('a1B2'))
+""")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"myHTTP2Server\nmy_http2_server foo_bar\nApiV2Client A2d\nXmlHttpRequest http2_xx HTTPServer a1_b2\n",desc(actual)
+        check("inflection: bounded ASCII identifiers and aliases",inflection_native_smoke)
+        def inflection_capacity_smoke():
+            folder,path=case(inflection_prefix+"print(len(U("+repr("aB"*2048)+")),len(C("+repr("a_"*2047+"a1")+")))\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"6144 2049\n",desc(actual)
+        check("inflection: exact 4096-byte capacity",inflection_capacity_smoke)
+        for statement in (
+            "U()", "C()", "U('x','y')", "C('x',True)", "C('x',uppercase_first_letter=True)",
+            "C('x',uppercase_first_letter=False)", "U(word='x')", "C(string='x')",
+            "U(*['x'])", "C(**{})", "U(1)", "C(True)", "U(b'x')", "C(None)",
+            "f=U", "f=C", "I.pluralize('cat')", "from inflection import *", "from inflection import tableize",
+            "from inflection import underscore as print", "import inflection as __annotations__",
+        ):
+            check("inflection: atomic reject "+statement,rejection,inflection_prefix+statement+"\n",line=3)
+        check("inflection: annotation shadowing",rejection,inflection_prefix+"__annotations__=1\nx: str=U('cat')\n",line=4)
+        for data in ('','0foo','_foo','-foo','foo_','foo-','foo__bar','foo--bar','foo_-bar','foo bar','Foo::Bar','a/b','a.b','a\x00','кириллица','é','😀','a'*4097):
+            check("inflection: reject out-of-scope underscore",runtime_reject,inflection_prefix+'print(U('+repr(data)+'))\n',3,b"ValueError: outside supported inflection underscore ASCII identifier subset")
+        for data in ('','0foo','_foo','foo_','foo__bar','foo-bar','foo bar','Foo::Bar','a/b','a.b','a\x00','é','a'*4097):
+            check("inflection: reject out-of-scope camelize",runtime_reject,inflection_prefix+'print(C('+repr(data)+'))\n',3,b"ValueError: outside supported inflection camelize ASCII identifier subset")
+        def inflection_runtime_inclusion():
+            for source,used in (("print(7)",False),("import inflection\nprint(7)",False),(inflection_prefix+"print(U('cat'))",True),(inflection_prefix+"print(C('cat'))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_inflection" in out.stdout)==used,desc(out)
+        check("inflection: runtime included only on actual use",inflection_runtime_inclusion)
         inflect_prefix="import inflect as I\nfrom inflect import engine as E\n"
         def inflect_native_smoke():
             folder,path=case(inflect_prefix+"""def seen(w: str)->str:

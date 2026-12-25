@@ -133,6 +133,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [wcwidth](https://pypi.org/project/wcwidth/0.9.6/) | wcwidth(str), wcswidth(str), Unicode 18.0.0, стандартная узкая ширина неоднозначных символов. |
 | [Unidecode](https://pypi.org/project/Unidecode/1.4.0/) | unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
 | [text-unidecode](https://pypi.org/project/text-unidecode/1.3/) | text_unidecode.unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
+| [inflection](https://pypi.org/project/inflection/0.6.1/) | `underscore(str)` и `camelize(str)` для ограниченных ASCII-идентификаторов, стандартные параметры. |
 | [inflect](https://pypi.org/project/inflect/7.6.0/) | Только `engine().plural(str)` для списка из 139 английских существительных в нижнем регистре. |
 | [python-slugify](https://pypi.org/project/python-slugify/9.2.1/) | slugify(str) для ограниченных ASCII-имён, стандартный разделитель `-`. |
 | [random](https://docs.python.org/3.12/library/random.html) | Только непосредственный Random(неотрицательный int/i128).random() с первым результатом MT19937, без состояния генератора или иных API. |
@@ -1106,6 +1107,42 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## inflection: преобразование ASCII-идентификаторов
+
+~~~python
+import inflection
+from inflection import underscore, camelize
+print(underscore("myHTTP2Server"))  # my_http2_server
+print(inflection.underscore("Foo-Bar"))  # foo_bar
+print(camelize("api_v2_client"))  # ApiV2Client
+print(camelize("a_2d"))  # A2d
+~~~
+
+Один позиционный str, стандартные параметры, обычное выражение
+вычисляется один раз. Импорт модуля и отдельных функций с псевдонимами
+поддержан. Разрешены строки от 1 до 4096 ASCII-байт:
+
+- `underscore`: `[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*`.
+  Дефис преобразуется в подчёркивание, буквы становятся строчными,
+  перед прописной буквой после строчной или цифры добавляется граница;
+  в аббревиатуре перед последней прописной с последующей строчной также
+  добавляется граница. Существующие разделители сохраняются как один '_'.
+- `camelize`: `[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*`.
+  Начальная буква каждого сегмента становится прописной, остальные
+  символы сохраняются, подчёркивания убираются. Цифры в сегментах
+  сохраняются. Регистр остальных букв не нормализуется, поэтому
+  `camelize("HTTP_server")` даёт `HTTPServer`.
+
+Отвергаются пустая строка, начальная цифра, крайние и повторные разделители,
+пробелы, Unicode, namespace `::`, slash, прочие знаки и превышение лимита;
+дефис также отвергается в camelize. Другие аргументы (в том числе
+`uppercase_first_letter=True/False`), методы и API не поддержаны.
+За пределами этих грамматик Rust выдаёт ValueError, а не угадывает результат.
+Независимо написанные правила сверены с inflection 0.6.1 на CPython 3.12.16;
+официальное чистое Python-колесо проверяется по SHA-256 и используется
+только в локальных синтетических тестах, без установки или переноса
+исходного кода/данных в Rust. Windows не проверена.
 
 ## inflect: ограниченное множественное число
 
@@ -2860,6 +2897,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/inflection_conformance.py --reference /path/to/inflection-0.6.1-py3-none-any.whl
 python3 tests/inflect_conformance.py --reference-dir /path/to/verified-wheels
 python3 tests/slugify_conformance.py --reference /path/to/python_slugify-9.2.1-py3-none-any.whl --dependency /path/to/text_unidecode-1.3-py2.py3-none-any.whl
 python3 tests/text_unidecode_conformance.py --reference /path/to/text_unidecode-1.3-py2.py3-none-any.whl
