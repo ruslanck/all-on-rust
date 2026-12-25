@@ -370,6 +370,7 @@ CALENDAR_REQUIRED_USE = ("calendar.isleap(one positional int); calendar.monthran
                          "signed i128, Gregorian, CPython 3.12.16 tuple display and literal indexing")
 TIME_REQUIRED_USE = ("time.gmtime(one positional signed integer literal); UTC, POSIX seconds "
                      "[-62135596800, 253402300799], CPython 3.12.16 Linux struct_time")
+SHIM_REQUIRED_USE = "timezone('UTC').utcoffset(one positional None or inline datetime with signed i32 literals); immutable zero timedelta fields, display, truth, comparison and total_seconds; tzinfo absent, None or explicit UTC; no warnings for this API, no saved timezone, other zones, tzdata access, clock or APIs"
 ZONEINFO_REQUIRED_USE = ("ZoneInfo('UTC').utcoffset(one positional None or inline datetime with signed i32 literals); "
                          "zero timedelta; UTC only, no timezone database or clock")
 IPADDRESS_REQUIRED_USE = ("ipaddress.IPv4Address(one ASCII string literal <=65536 bytes, positional or address=).compressed; "
@@ -533,6 +534,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pprint": ModuleAdapter({}, {"pformat": 1}),
     "re": ModuleAdapter({}, {"fullmatch": 2}),
     "time": ModuleAdapter({}, {"gmtime": 1}),
+    "pytz_deprecation_shim": ModuleAdapter({}, {"timezone": 1}),
     "zoneinfo": ModuleAdapter({}, {"ZoneInfo": 1}),
     "uuid": ModuleAdapter({}, {"UUID": 1}),
     "ipaddress": ModuleAdapter({}, {"IPv4Address": 1}),
@@ -695,6 +697,7 @@ def capabilities() -> dict:
                 **({"required_use": DATEUTIL_REQUIRED_USE} if name == "dateutil" else {}),
                 **({"required_use": CALENDAR_REQUIRED_USE} if name == "calendar" else {}),
                 **({"required_use": TIME_REQUIRED_USE} if name == "time" else {}),
+                **({"required_use": SHIM_REQUIRED_USE} if name == "pytz_deprecation_shim" else {}),
                 **({"required_use": ZONEINFO_REQUIRED_USE} if name == "zoneinfo" else {}),
                 **({"required_use": UUID_REQUIRED_USE} if name == "uuid" else {}),
                 **({"required_use": IPADDRESS_REQUIRED_USE} if name == "ipaddress" else {}),
@@ -1256,7 +1259,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "pytz", "iso8601", "arrow", "isodate", "pendulum"}:
+            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "pytz", "iso8601", "arrow", "isodate", "pendulum"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -3430,6 +3433,37 @@ class Compiler:
         self.needs_zoneinfo = True
         return Value(Type.ZONE_OFFSET, f"py_zoneinfo::utcoffset({parts}, {self.location(dt)})")
 
+    def shim_utcoffset(self, node: ast.Call, constructor: ast.Call) -> Value:
+        assert isinstance(node.func, ast.Attribute)
+        if node.func.attr != "utcoffset":
+            self.error(node, "pytz_deprecation_shim.timezone exposes only immediate .utcoffset(...) for UTC")
+        if (len(constructor.args) != 1 or constructor.keywords
+                or not isinstance(constructor.args[0], ast.Constant)
+                or type(constructor.args[0].value) is not str or constructor.args[0].value != "UTC"):
+            self.error(constructor, "pytz_deprecation_shim.timezone requires the single positional literal 'UTC'")
+        if len(node.args) != 1 or node.keywords:
+            self.error(node, "UTC utcoffset requires one positional None or inline datetime")
+        dt = node.args[0]
+        if isinstance(dt, ast.Constant) and dt.value is None:
+            parts = "None"
+        else:
+            if not (isinstance(dt, ast.Call) and self.module_member(dt.func) == ("datetime", "datetime")):
+                self.error(dt, "UTC utcoffset requires None or a direct inline datetime(...) constructor")
+            fields = EMAIL_DATETIME_FIELDS
+            values = self.restricted_arguments(dt, fields + ("tzinfo", "fold"), len(fields), fields[:3], "datetime")
+            tz = values.get("tzinfo")
+            if tz is not None and not (
+                    isinstance(tz, ast.Constant) and tz.value is None
+                    or self.module_member(tz) == ("datetime", "UTC")
+                    or isinstance(tz, ast.Attribute) and tz.attr == "utc"
+                    and self.module_member(tz.value) == ("datetime", "timezone")):
+                self.error(tz, "UTC utcoffset datetime tzinfo must be None, datetime.UTC or datetime.timezone.utc")
+            fields = fields + ("fold",)
+            parts = "Some([" + ", ".join(str(self.email_i32(values[field], field) if field in values else 0)
+                                         for field in fields) + "])"
+        self.needs_zoneinfo = True
+        return Value(Type.ZONE_OFFSET, f"py_zoneinfo::utcoffset({parts}, {self.location(dt)})")
+
     def ast_parse(self, node: ast.Call) -> Value:
         if (len(node.args) != 1 or len(node.keywords) != 1
                 or node.keywords[0].arg != "mode"
@@ -4446,10 +4480,14 @@ class Compiler:
             self.error(node, "use ipaddress.IPv4Address(ASCII string literal).compressed immediately")
         if binding == ("uuid", "UUID"):
             self.error(node, "use uuid.UUID(ASCII string literal).hex immediately")
+        if binding == ("pytz_deprecation_shim", "timezone"):
+            self.error(node, "use pytz_deprecation_shim.timezone('UTC').utcoffset(...) immediately")
         if binding == ("zoneinfo", "ZoneInfo"):
             self.error(node, "use zoneinfo.ZoneInfo('UTC').utcoffset(...) immediately")
         if isinstance(node.func, ast.Attribute):
             receiver = node.func.value
+            if isinstance(receiver, ast.Call) and self.module_member(receiver.func) == ("pytz_deprecation_shim", "timezone"):
+                return self.shim_utcoffset(node, receiver)
             if isinstance(receiver, ast.Call) and self.module_member(receiver.func) == ("zoneinfo", "ZoneInfo"):
                 return self.zoneinfo_utcoffset(node, receiver)
             if node.func.attr == "total_seconds":

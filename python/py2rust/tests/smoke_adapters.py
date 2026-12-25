@@ -281,6 +281,7 @@ def main():
                 "isodate": ([], ["parse_date"]),
                 "iso8601": ([], ["parse_date"]),
                 "pytz": ([], ["timezone"]),
+                "pytz_deprecation_shim": ([], ["timezone"]),
                 "arrow": ([], ["get"]),
                 "wrapt": ([], ["ObjectProxy"]),
                 "structlog": ([], ["ReturnLogger"]),
@@ -360,6 +361,8 @@ def main():
                     expected["required_use"] = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), Gregorian years 0001..9999 and ordinary time 00:00:00..23:59:59, canonical +00:00, six fractional digits only when nonzero, default Decimal context; no other parser forms, offsets, zones, stored datetime objects, parameters or APIs'
                 if name == "pytz":
                     expected["required_use"] = "immediate timezone('UTC').localize(datetime(year,month,day[,hour,minute,second,microsecond])).isoformat(); UTC literal, 3..7 positional signed i32 nonbool integer literals, no keywords, Gregorian years 0001..9999, canonical +00:00, six fractional digits only when nonzero; no other zones, stored objects, timezone data, DST or APIs"
+                if name == "pytz_deprecation_shim":
+                    expected["required_use"] = "timezone('UTC').utcoffset(one positional None or inline datetime with signed i32 literals); immutable zero timedelta fields, display, truth, comparison and total_seconds; tzinfo absent, None or explicit UTC; no warnings for this API, no saved timezone, other zones, tzdata access, clock or APIs"
                 if name == "arrow":
                     expected["required_use"] = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
                 if name == "wrapt":
@@ -2926,6 +2929,65 @@ print(False and bool(T('UTC').localize(D(0,0,0)).isoformat()))
             path.write_text(pytz_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_pytz' not in b.stdout
         check('pytz: unused imports change no generated code',pytz_lazy)
+        shim_prefix='import pytz_deprecation_shim as S\nfrom datetime import datetime as D, UTC, timezone as TZ\n'
+        def shim_native_smoke():
+            folder,path=case(shim_prefix+'''from pytz_deprecation_shim import timezone as T
+a=S.timezone('UTC').utcoffset(None)
+b=T('UTC').utcoffset(D(2000,2,29,tzinfo=TZ.utc,fold=1))
+print(a, str(b), a.days, a.seconds, a.microseconds, a.total_seconds(), bool(a), not a, a==b, a!=b)
+print(T('UTC').utcoffset(D(1,1,1)))
+print(T('UTC').utcoffset(D(9999,12,31,23,59,59,999999,tzinfo=UTC)))
+print(False and bool(T('UTC').utcoffset(D(0,1,1))))
+print(True or bool(T('UTC').utcoffset(D(0,1,1))))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_zoneinfo' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'0:00:00 0:00:00 0 0 0 0.0 False True True False\n0:00:00\n0:00:00\nFalse\nTrue\n',desc(got)
+        check('pytz_deprecation_shim: zero UTC offset native projection',shim_native_smoke)
+        for expression, error in (
+            ('D(0,1,1)', b'ValueError: year 0 is out of range'),
+            ('D(2024,13,1)', b'ValueError: month must be in 1..12'),
+            ('D(1900,2,29)', b'ValueError: day is out of range for month'),
+            ('D(2024,1,1,24)', b'ValueError: hour must be in 0..23'),
+            ('D(2024,1,1,0,60)', b'ValueError: minute must be in 0..59'),
+            ('D(2024,1,1,0,0,60)', b'ValueError: second must be in 0..59'),
+            ('D(2024,1,1,0,0,0,1000000)', b'ValueError: microsecond must be in 0..999999'),
+            ('D(2024,1,1,fold=2)', b'ValueError: fold must be either 0 or 1'),
+        ):
+            check(f'pytz_deprecation_shim: runtime validation {expression}',runtime_reject,
+                  shim_prefix+f'print(S.timezone("UTC").utcoffset({expression}))\n',3,error)
+        for expression in (
+            "S.timezone('UTC')", "S.timezone()", "S.timezone(key='UTC').utcoffset(None)",
+            "S.timezone('GMT').utcoffset(None)", "S.timezone('Europe/Paris').utcoffset(None)",
+            "S.timezone('U'+'TC').utcoffset(None)", "S.timezone('UTC').utcoffset()",
+            "S.timezone('UTC').utcoffset(dt=None)", "S.timezone('UTC').utcoffset(3)",
+            "S.timezone('UTC').utcoffset(D(2024,2,True))",
+            "S.timezone('UTC').utcoffset(D(1,1,1,fold=1+0))",
+            "S.timezone('UTC').utcoffset(D(1,1,1,tzinfo=TZ))",
+            "S.timezone('UTC').utcoffset(D(1,1,1,0,0,0,0,UTC))",
+            "S.timezone('UTC').utcoffset(D(9999999999,1,1))",
+            "S.timezone('UTC').utcoffset(D(1,1,1,day=1))",
+            "S.timezone('UTC').utcoffset(D(1,1))",
+            "S.timezone('UTC').utcoffset(D(1,1,1,foo=0))",
+            "S.timezone('UTC').dst(None)", "S.timezone('UTC').key",
+            "S.timezone('UTC').utcoffset(None).total_seconds(0)",
+            "S.timezone('UTC').utcoffset(None).foo",
+            "S.timezone('UTC').utcoffset(None)[0]",
+            "S.timezone('UTC').utcoffset(None) + 1",
+        ):
+            check(f'pytz_deprecation_shim: reject {expression}',rejection,shim_prefix+f'print({expression})\n',line=3)
+        for statement in (
+            'from pytz_deprecation_shim import *','from pytz_deprecation_shim import UTC',
+            'from pytz_deprecation_shim import timezone as print','import pytz_deprecation_shim as __builtins__',
+        ):
+            check(f'pytz_deprecation_shim: reject import {statement}',rejection,statement+'\n',line=1)
+        check('pytz_deprecation_shim: reject replacement annotation mapping',rejection,
+              shim_prefix+"__annotations__=S.timezone('UTC').utcoffset(None)\n",line=3)
         wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
         def wrapt_native_smoke():
             folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:

@@ -2483,6 +2483,39 @@ print(timezone('UTC').localize(datetime(2024,2,29,1,2,3,4)).isoformat())  # 2024
 `7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3`.
 Linux x86_64 проверен; Windows нет.
 
+## pytz_deprecation_shim: нулевое смещение UTC
+
+~~~python
+from pytz_deprecation_shim import timezone
+from datetime import datetime
+offset = timezone("UTC").utcoffset(datetime(2024, 2, 29))
+print(offset, offset.total_seconds())  # 0:00:00 0.0
+~~~
+
+Только непосредственный вызов `timezone('UTC').utcoffset(dt)`:
+литеральная строка UTC как единственный позиционный аргумент,
+dt — позиционный None или прямой inline datetime.datetime(...) с полями
+signed i32 literals без bool. Принимаются поля year/month/day и необязательные
+hour/minute/second/microsecond, tzinfo (отсутствие, None, datetime.UTC
+или datetime.timezone.utc) и fold=0/1. Позиционных числовых полей до семи,
+именованные поля разрешены без дублирования. Григорианская календарная
+валидация с ошибками CPython 3.12.16 и нативный неизменяемый нулевой timedelta
+с отображением, str, truth, сравнением с такими же результатами, days,
+seconds, microseconds и total_seconds() используют уже проверенный
+Rust-адаптер UTC из zoneinfo; часовая зона не сохраняется.
+Для этого вызова эталонная библиотека не выдаёт предупреждений.
+Ошибочный datetime проверяется до получения смещения.
+Другие зоны, DST, localize, normalize, объекты часовых зон, динамические
+поля, иные параметры и API не поддерживаются. Нет базы данных зон,
+системного времени и Python runtime в результате.
+
+Эталонные синтетические проверки используют CPython 3.12.16 и чистые
+официальные колёса pytz-deprecation-shim 0.1.0.post0 SHA-256
+`8314c9692a636c8eb3bda879b9f119e350e93223ae83e70e80c31675a0fdc1a6`,
+tzdata 2026.6 SHA-256
+`0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec`.
+Linux x86_64 проверен; Windows нет.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -3816,6 +3849,7 @@ python3 tests/munch_conformance.py --reference /path/to/munch-4.0.0-py2.py3-none
 python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-any.whl
 python3 tests/pendulum_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/isodate_conformance.py --reference /path/to/isodate-0.7.2-py3-none-any.whl
+python3 tests/shim_conformance.py --reference-dir /path/to/two-pinned-wheels
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
 python3 tests/arrow_conformance.py --reference-dir /path/to/four-pinned-wheels
