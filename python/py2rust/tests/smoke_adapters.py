@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "colorama": (['Back.BLACK', 'Back.BLUE', 'Back.CYAN', 'Back.GREEN', 'Back.LIGHTBLACK_EX', 'Back.LIGHTBLUE_EX', 'Back.LIGHTCYAN_EX', 'Back.LIGHTGREEN_EX', 'Back.LIGHTMAGENTA_EX', 'Back.LIGHTRED_EX', 'Back.LIGHTWHITE_EX', 'Back.LIGHTYELLOW_EX', 'Back.MAGENTA', 'Back.RED', 'Back.RESET', 'Back.WHITE', 'Back.YELLOW', 'Fore.BLACK', 'Fore.BLUE', 'Fore.CYAN', 'Fore.GREEN', 'Fore.LIGHTBLACK_EX', 'Fore.LIGHTBLUE_EX', 'Fore.LIGHTCYAN_EX', 'Fore.LIGHTGREEN_EX', 'Fore.LIGHTMAGENTA_EX', 'Fore.LIGHTRED_EX', 'Fore.LIGHTWHITE_EX', 'Fore.LIGHTYELLOW_EX', 'Fore.MAGENTA', 'Fore.RED', 'Fore.RESET', 'Fore.WHITE', 'Fore.YELLOW', 'Style.BRIGHT', 'Style.DIM', 'Style.NORMAL', 'Style.RESET_ALL'], []),
                 "tabulate": ([], ["tabulate"]),
                 "humanize": ([], ["intcomma"]),
                 "inflection": ([], ["underscore", "camelize"]),
@@ -321,6 +322,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "colorama":
+                    expected["required_use"] = 'direct Fore/Back/Style.NAME string constants, from colorama import namespace or module aliases; 38 explicit ASCII ANSI SGR sequences (8 standard and 8 bright Fore/Back colors plus RESET, Style.BRIGHT/DIM/NORMAL/RESET_ALL); ordinary str values; no namespace values, mutation, reflection, init/deinit, terminal translation, options or other APIs'
                 if name == "tabulate":
                     expected["required_use"] = "tabulate(one positional literal list/tuple table, tablefmt='plain') -> str; rows literal list/tuple, rectangular 1..64 rows x 1..16 columns, cells literal str 1..128 bytes printable ASCII 0x20..0x7e first ASCII letter and no trailing space, exclude case-insensitive nan/inf/infinity; text columns left-aligned, max width plus 2 spaces, no last-column padding or final newline; no dynamic cells, numeric parsing, empty/multiline/ANSI/Unicode cells, headers, other options or APIs"
                 if name == "humanize":
@@ -2088,6 +2091,66 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        colorama_prefix="import colorama as C\nfrom colorama import Fore as F, Back as B, Style as S\n"
+        def colorama_native_smoke():
+            folder,path=case(colorama_prefix+"""text=F.RED+'Привет'+B.LIGHTWHITE_EX+S.RESET_ALL
+print(text)
+print(C.Fore.LIGHTCYAN_EX+'x'+C.Back.RESET+C.Style.NORMAL, len(F.RED), F.RED == C.Fore.RED)
+print(C.Fore.RESET+B.RED+S.BRIGHT+S.DIM)
+""")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            expected="\x1b[31mПривет\x1b[107m\x1b[0m\n\x1b[96mx\x1b[49m\x1b[22m 5 True\n\x1b[39m\x1b[41m\x1b[1m\x1b[2m\n".encode()
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==expected,desc(actual)
+        check("colorama: exact raw ANSI bytes and aliases",colorama_native_smoke)
+        def colorama_all_constants_smoke():
+            names=['BLACK','RED','GREEN','YELLOW','BLUE','MAGENTA','CYAN','WHITE']
+            cases=[]
+            for group,base,light in [('Fore',30,90),('Back',40,100)]:
+                cases.extend((group+'.'+name,base+i) for i,name in enumerate(names))
+                cases.extend((group+'.LIGHT'+name+'_EX',light+i) for i,name in enumerate(names))
+                cases.append((group+'.RESET',base+9))
+            cases.extend(('Style.'+name,code) for name,code in [('BRIGHT',1),('DIM',2),('NORMAL',22),('RESET_ALL',0)])
+            assert len(cases)==38
+            folder,path=case(colorama_prefix+''.join(f"print(C.{name},end='')\n" for name,_ in cases))
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            expected=''.join(f"\x1b[{code}m" for _,code in cases).encode()
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==expected,desc(actual)
+        check("colorama: all 38 standard SGR strings",colorama_all_constants_smoke)
+        for statement in (
+            "print(F)", "print(C.Fore)", "stored=B", "stored=C.Style", "F()", "C.Fore()", "F.RED()",
+            "C.Fore.RED()", "print(F.PURPLE)", "print(C.Style.UNKNOWN)", "print(B.LIGHTRED)",
+            "print(F.__dict__)", "print(C.Fore.__class__)", "print(C.Fore.RED.foo)",
+            "F.RED='bad'", "C.Back.BLUE='bad'", "F=1", "C=1",
+            "getattr(F,'RED')", "getattr(C.Fore,'RED')", "C.init()", "C.init(autoreset=True)",
+            "C.deinit()", "C.reinit()", "C.just_fix_windows_console()", "C.AnsiToWin32(None)",
+            "from colorama import init", "from colorama import *", "from colorama import Fore as print",
+            "import colorama as __annotations__", "from colorama.ansi import Fore", "import colorama.ansi",
+        ):
+            check("colorama: atomic reject "+statement,rejection,colorama_prefix+statement+"\n",line=3)
+        check("colorama: annotation shadowing",rejection,colorama_prefix+"__annotations__=1\nx: str=F.RED\n",line=4)
+        def colorama_lazy_constants():
+            folder,path=case("print(7)\n")
+            a=run([sys.executable,converter,path],folder)
+            assert a.returncode==0,desc(a)
+            path.write_text("import colorama\nprint(7)\n",encoding="utf-8")
+            b=run([sys.executable,converter,path],folder)
+            assert b.returncode==0,desc(b)
+            assert a.stdout==b.stdout, "unused colorama import emitted runtime or constants"
+        check("colorama: unused import changes no generated code",colorama_lazy_constants)
         tabulate_prefix="import tabulate as T\nfrom tabulate import tabulate as P\n"
         def tabulate_native_smoke():
             folder,path=case(tabulate_prefix+"""print(P([['Alice','A'],('Bob','Long name')],tablefmt='plain'))

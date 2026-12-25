@@ -271,6 +271,21 @@ class ModuleAdapter:
     classinfo: tuple[str, ...] = ()
 
 
+# Standard ANSI SGR code arithmetic; Colorama itself is never imported.
+# A namespace is a compile-time selector, not a stored Python object.
+_COLOR_NAMES = ("BLACK", "RED", "GREEN", "YELLOW", "BLUE", "MAGENTA", "CYAN", "WHITE")
+COLORAMA_CODES = {}
+for _group, _base, _light in (("Fore", 30, 90), ("Back", 40, 100)):
+    _palette = {name: _base + i for i, name in enumerate(_COLOR_NAMES)}
+    _palette.update({"LIGHT" + name + "_EX": _light + i for i, name in enumerate(_COLOR_NAMES)})
+    _palette["RESET"] = _base + 9
+    COLORAMA_CODES[_group] = _palette
+COLORAMA_CODES["Style"] = {"BRIGHT": 1, "DIM": 2, "NORMAL": 22, "RESET_ALL": 0}
+COLORAMA_CONSTANTS = {
+    f"{namespace}.{name}": Value(Type.STR, f"String::from({rust_string(chr(27) + '[' + str(code) + 'm')})")
+    for namespace, palette in COLORAMA_CODES.items() for name, code in palette.items()
+}
+
 XML_IMPORT = "xml.etree.ElementTree"
 XML_PACKAGE = ("xml", "<package>")
 XML_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,127}")
@@ -285,6 +300,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+COLORAMA_REQUIRED_USE = 'direct Fore/Back/Style.NAME string constants, from colorama import namespace or module aliases; 38 explicit ASCII ANSI SGR sequences (8 standard and 8 bright Fore/Back colors plus RESET, Style.BRIGHT/DIM/NORMAL/RESET_ALL); ordinary str values; no namespace values, mutation, reflection, init/deinit, terminal translation, options or other APIs'
 TABULATE_REQUIRED_USE = "tabulate(one positional literal list/tuple table, tablefmt='plain') -> str; rows literal list/tuple, rectangular 1..64 rows x 1..16 columns, cells literal str 1..128 bytes printable ASCII 0x20..0x7e first ASCII letter and no trailing space, exclude case-insensitive nan/inf/infinity; text columns left-aligned, max width plus 2 spaces, no last-column padding or final newline; no dynamic cells, numeric parsing, empty/multiline/ANSI/Unicode cells, headers, other options or APIs"
 HUMANIZE_REQUIRED_USE = 'intcomma(one positional int expression) -> str; nonnegative signed-i128 0..i128::MAX, default English locale decimal ASCII comma groups of three; evaluate argument once; no bool, negative, other numeric types, string/bytes, kwargs/options, localization or other APIs'
 INFLECTION_REQUIRED_USE = 'underscore(one positional str), camelize(one positional str) -> str; default options only; 1..4096 ASCII bytes, grammar [A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)* for underscore and only _ separators for camelize; acronym and lower/digit-to-upper boundaries, lowercase underscore; camelize uppercase segment first char, preserve remainder; no Unicode, namespace, leading digit, repeated/edge separators or other APIs'
@@ -410,6 +426,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "colorama": ModuleAdapter(COLORAMA_CONSTANTS, {}),
     "tabulate": ModuleAdapter({}, {"tabulate": 1}),
     "humanize": ModuleAdapter({}, {"intcomma": 1}),
     "inflection": ModuleAdapter({}, {"underscore": 1, "camelize": 1}),
@@ -581,6 +598,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": COLORAMA_REQUIRED_USE} if name == "colorama" else {}),
                 **({"required_use": TABULATE_REQUIRED_USE} if name == "tabulate" else {}),
                 **({"required_use": HUMANIZE_REQUIRED_USE} if name == "humanize" else {}),
                 **({"required_use": INFLECTION_REQUIRED_USE} if name == "inflection" else {}),
@@ -1064,6 +1082,11 @@ class Compiler:
                     if alias.name != "parse":
                         self.error(alias, "urllib exposes only the parse module in this subset")
                     bindings.append((alias, ("urllib", None)))
+            elif module == "colorama":
+                for alias in node.names:
+                    if alias.name not in COLORAMA_CODES:
+                        self.error(alias, "colorama exposes only Fore, Back and Style namespaces")
+                    bindings.append((alias, (module, alias.name)))
             elif module == "datetime":
                 for alias in node.names:
                     if alias.name != "date" and alias.name not in EMAIL_DATETIME_INPUTS:
@@ -1089,7 +1112,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -1381,6 +1404,12 @@ class Compiler:
             items = [self.require(self.expr(e, scope), Type.INT, e) for e in node.elts]
             return Value(Type.INT_LIST, f"py_rt::IntList::new(vec![{', '.join(items)}])")
         if isinstance(node, ast.Attribute):
+            namespace = self.module_member(node.value)
+            if namespace is not None and namespace[0] == "colorama" and namespace[1] in COLORAMA_CODES:
+                name = namespace[1] + "." + node.attr
+                if name not in COLORAMA_CONSTANTS:
+                    self.error(node, f"unsupported colorama constant {name!r}")
+                return COLORAMA_CONSTANTS[name]
             if (node.attr == "encoding" and isinstance(node.value, ast.Call)
                     and isinstance(node.value.func, ast.Attribute)
                     and node.value.func.attr == "best"
@@ -4283,6 +4312,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "colorama" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with colorama require an unshadowed __annotations__")
             if any(mod == "tabulate" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tabulate require an unshadowed __annotations__")
             if any(mod == "humanize" for mod, _ in self.imports.values()):

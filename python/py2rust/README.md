@@ -133,6 +133,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [wcwidth](https://pypi.org/project/wcwidth/0.9.6/) | wcwidth(str), wcswidth(str), Unicode 18.0.0, стандартная узкая ширина неоднозначных символов. |
 | [Unidecode](https://pypi.org/project/Unidecode/1.4.0/) | unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
 | [text-unidecode](https://pypi.org/project/text-unidecode/1.3/) | text_unidecode.unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
+| [colorama](https://pypi.org/project/colorama/0.4.6/) | 38 явных строковых ANSI SGR-констант Fore/Back/Style; без настройки терминала. |
 | [tabulate](https://pypi.org/project/tabulate/0.10.0/) | `tabulate(литеральная таблица, tablefmt='plain')` для ограниченных печатных ASCII-текстовых ячеек. |
 | [humanize](https://pypi.org/project/humanize/4.17.0/) | `intcomma(int)` для неотрицательных i128, стандартные английские группы разрядов. |
 | [inflection](https://pypi.org/project/inflection/0.6.1/) | `underscore(str)` и `camelize(str)` для ограниченных ASCII-идентификаторов, стандартные параметры. |
@@ -1109,6 +1110,43 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## colorama: строковые ANSI SGR-константы
+
+~~~python
+import colorama
+from colorama import Fore as F, Back, Style
+print(F.RED + "Text" + Style.RESET_ALL)
+print(colorama.Fore.LIGHTCYAN_EX + Back.BLACK + "Example" + Style.RESET_ALL)
+~~~
+
+Реализованы только непосредственные строковые константы
+`Fore.NAME`, `Back.NAME`, `Style.NAME`, включая импорт модуля и
+отдельных пространств имён с псевдонимами. Всего 38 констант:
+
+- Fore: BLACK, RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN, WHITE,
+  RESET; LIGHTBLACK_EX, LIGHTRED_EX, LIGHTGREEN_EX, LIGHTYELLOW_EX,
+  LIGHTBLUE_EX, LIGHTMAGENTA_EX, LIGHTCYAN_EX, LIGHTWHITE_EX.
+  Обычные коды SGR 30–37, яркие 90–97, сброс 39.
+- Back: те же названия, обычные коды 40–47, яркие 100–107, сброс 49.
+- Style: BRIGHT (1), DIM (2), NORMAL (22), RESET_ALL (0).
+
+Значения — обычные строки Rust с точными ASCII-байтами ESC, '[',
+десятичный код, 'm'. Конвертер независимо рассчитывает стандартные
+коды SGR, а не включает Python или извлечённые данные Colorama в Rust.
+Строки можно хранить, складывать, сравнивать и выводить обычными
+поддержанными строковыми операциями. Байты отправляются как есть,
+а отображение цветов зависит от терминала. `Fore`, `Back`, `Style`
+как самостоятельные значения, их хранение, вызовы, изменение полей,
+рефлексия и неизвестные имена отвергаются. Нет init/deinit/reinit,
+just_fix_windows_console, AnsiToWin32, настройки консоли, скрытия/разбора
+ANSI, автоматического сброса и других API. Windows-отображение
+не проверено.
+
+Все 38 значений и фактический вывод сверены с colorama 0.4.6 на CPython
+3.12.16 без вызова init. Официальное чистое Python-колесо проверяется
+по SHA-256, не устанавливается и используется только как локальный
+синтетический эталон.
 
 ## tabulate: простая текстовая таблица
 
@@ -2963,6 +3001,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/colorama_conformance.py --reference /path/to/colorama-0.4.6-py2.py3-none-any.whl
 python3 tests/tabulate_conformance.py --reference /path/to/tabulate-0.10.0-py3-none-any.whl
 python3 tests/humanize_conformance.py --reference /path/to/humanize-4.17.0-py3-none-any.whl
 python3 tests/inflection_conformance.py --reference /path/to/inflection-0.6.1-py3-none-any.whl
