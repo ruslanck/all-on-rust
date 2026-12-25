@@ -2758,6 +2758,47 @@ ASCII до 4096 байт. Пустые строки, пробелы, LF/CRLF и 
 Windows не проверен; нет Python или сторонних библиотек Rust в
 скомпилированной программе.
 
+## tomli: подмножество tomli 2.5.0
+
+~~~python
+from tomli import loads
+
+data = loads('title="Desk"\n[room]\ncapacity=12\nenabled=true')
+print(data["title"], data["room"]["capacity"], data["room"]["enabled"])  # Desk 12 True
+~~~
+
+Поддерживается только `loads` с одним позиционным строковым литералом
+ASCII до 4096 байт. Пустые строки, пробелы, LF/CRLF и ASCII-комментарии
+`#` допустимы; табуляция, отдельный CR и остальные управляющие символы
+не допускаются. Имена ключей и одноуровневых таблиц — 1..64 букв ASCII,
+цифр, дефисов или подчёркиваний, с учётом регистра. Ключи верхнего уровня
+перед первым заголовком таблицы; после заголовка параметры принадлежат
+этой таблице. Ключи в каждой таблице и имена таблиц/ключей верхнего уровня
+должны быть уникальны; коллизии и дубликаты отвергаются при переводе.
+Допустимые значения: `true`, `false`, десятичные целые signed i128
+с необязательным знаком, без ведущих нулей и разделителей, а также
+однострочные строки в одинарных/двойных кавычках без экранирования.
+Содержимое строк (в том числе пустое) ограничено ASCII-буквами, цифрами,
+пробелом и символами `_.,:/@+!?=#%&*(){}<>;-`.
+
+Для этого проверенного пересечения грамматик используется ранее
+реализованный нативный парсер `tomllib.rs` (выполняется в Rust во время
+запуска). Таблицы неизменяемы: известные буквальные ключи, длина,
+проверка пустоты, алиасы и переприсваивание той же схемы. Нельзя
+выводить, изменять, сравнивать или обходить таблицу целиком, читать
+файлы, использовать динамические ключи/строки, другие аргументы (включая parse_float),
+вложенные таблицы, массивы, числа с плавающей точкой, даты, Unicode,
+экранирования, `load`, `dump`, `dumps` и другие API.
+Не утверждается совместимость с ошибками TOMLDecodeError или полной
+грамматикой TOML: всё вне подмножества отвергается при переводе.
+Не помещайте секреты в литерал: текст конфигурации включается в
+сгенерированный Rust. Проверено на CPython 3.12.16 Linux x86_64 с
+официальным [tomli 2.5.0](https://pypi.org/project/tomli/2.5.0/),
+колесо `tomli-2.5.0-py3-none-any.whl`, SHA-256
+`32a7b79ac57a2e83670ce329ccf675798bc5a2094783a63676866b70503f2e2b`.
+Windows не проверен; нет Python или сторонних библиотек Rust в
+скомпилированной программе.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4098,6 +4139,7 @@ python3 tests/tzdata_conformance.py --reference /path/to/tzdata-2026.6-py2.py3-n
 python3 tests/yaml_conformance.py --reference /path/to/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/ruamel_yaml_conformance.py --reference /path/to/ruamel_yaml-0.19.1-py3-none-any.whl
 python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
+python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
