@@ -79,6 +79,7 @@ class Type(Enum):
     IMMUTABLE_MAP = ("immutables.Map[str, int]", "py_immutables::Map")
     BIDICT = ("bidict.bidict[str, str]", "py_bidict::Map")
     PVECTOR = ("pyrsistent.PVector[int]", "py_pyrsistent::PVector")
+    FROZEN_LIST = ("frozenlist.FrozenList[int]", "py_frozenlist::FrozenList")
     SORTED_LIST = ("sortedcontainers.SortedList[int]", "py_sorted::SortedList")
     LRU_CACHE = ("cachetools.LRUCache[str, int]", "py_cachetools::Cache")
     TOOLZ_GROUP = ("toolz integer tuple", "py_toolz::Group")
@@ -337,6 +338,7 @@ FROZENDICT_REQUIRED_USE = "frozendict() or one positional inline dict of 0..4096
 IMMUTABLES_REQUIRED_USE = "Map() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional set(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
 BIDICT_REQUIRED_USE = "bidict() or one positional inline dict of 0..4096 str pairs (each <=4096 UTF-8 bytes); last duplicate key wins before duplicate-value validation; read-only inverse, aliases, str lookup, len/truth; no object formatting, mutations, membership, comparisons or other APIs"
 PYRSISTENT_REQUIRED_USE = "pvector() or one positional inline list/tuple of 0..4096 exact nonbool int/i128 expressions; append(one positional int) returns a new immutable vector preserving old aliases; chaining, len/truth/index/display; max4096 elements, no slices, comparisons, membership, iteration, mutation or other APIs"
+FROZENLIST_REQUIRED_USE = "FrozenList() or one positional/items= inline int list/tuple or named list[int]; signed i128 nonbool, 0..4096 items, independent snapshot; named or immediate constructor freeze() and append(one positional int) return None; .frozen, len/truth/index/display, shared aliases; frozen append RuntimeError; no other mutation, comparisons, iteration or APIs"
 SORTED_REQUIRED_USE = "SortedList() or one positional/iterable= inline list/tuple of 0..4096 exact int/i128 expressions; named or immediate constructor .add and .bisect_left one positional/value= int; shared aliases, len/truth/index/display; max4096 elements; no keyed sorting, membership/comparisons, iteration or other APIs"
 CACHE_REQUIRED_USE = "LRUCache(int maxsize positional or maxsize=; 0..4096), str key <=4096 UTF-8 bytes, exact int/i128 values; single subscript assignment/read/del, membership without touch, len/truth/maxsize/currsize, named clear(), shared aliases; no general map or other APIs"
 TOOLZ_REQUIRED_USE = 'partition_all(int n, inline list/tuple of 0..4096 int/i128 expressions) in direct for; n within signed index-size range, n<=0 empty, n>4096 subset error; immutable int tuple groups, len/truth/index/eq-ne/display/iteration; no named source, saved iterator, kwargs or other APIs'
@@ -475,6 +477,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "immutables": ModuleAdapter({}, {"Map": 1}),
     "bidict": ModuleAdapter({}, {"bidict": 1}),
     "pyrsistent": ModuleAdapter({}, {"pvector": 1}),
+    "frozenlist": ModuleAdapter({}, {"FrozenList": 1}),
     "sortedcontainers": ModuleAdapter({}, {"SortedList": 1}),
     "dateutil": ModuleAdapter({}, {"relativedelta": 1}),
     "platformdirs": ModuleAdapter({}, {"user_cache_dir": 1}),
@@ -660,6 +663,7 @@ def capabilities() -> dict:
                 **({"required_use": IMMUTABLES_REQUIRED_USE} if name == "immutables" else {}),
                 **({"required_use": BIDICT_REQUIRED_USE} if name == "bidict" else {}),
                 **({"required_use": PYRSISTENT_REQUIRED_USE} if name == "pyrsistent" else {}),
+                **({"required_use": FROZENLIST_REQUIRED_USE} if name == "frozenlist" else {}),
                 **({"required_use": SORTED_REQUIRED_USE} if name == "sortedcontainers" else {}),
                 **({"required_use": TOOLZ_REQUIRED_USE} if name == "toolz" else {}),
                 **({"required_use": DATEUTIL_REQUIRED_USE} if name == "dateutil" else {}),
@@ -791,6 +795,8 @@ class Scope:
             self.compiler.error(name, "cannot use bidict as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.PVECTOR:
             self.compiler.error(name, "cannot use pvector as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.FROZEN_LIST:
+            self.compiler.error(name, "cannot use FrozenList as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.SORTED_LIST:
             self.compiler.error(name, "cannot use SortedList as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.TOOLZ_GROUP:
@@ -963,6 +969,7 @@ class Compiler:
         self.needs_immutables = False
         self.needs_bidict = False
         self.needs_pyrsistent = False
+        self.needs_frozenlist = False
         self.needs_sorted = False
         self.needs_dateutil = False
         self.needs_calendar = False
@@ -1195,6 +1202,8 @@ class Compiler:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
             name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
                     name in vars(builtins) or (name.startswith("__") and name.endswith("__"))):
                 # For example, binding __annotations__ would change the behavior
@@ -1612,6 +1621,10 @@ class Compiler:
                 if node.attr != "inverse":
                     self.error(node, "only bidict.inverse is supported")
                 return Value(Type.BIDICT, f"({obj.text}).inverse()")
+            if obj.kind == Type.FROZEN_LIST:
+                if node.attr != "frozen":
+                    self.error(node, "only FrozenList.frozen is supported")
+                return Value(Type.BOOL, f"({obj.text}).frozen()")
             if obj.kind == Type.LRU_CACHE:
                 if node.attr not in ("maxsize", "currsize"):
                     self.error(node, "only LRUCache maxsize and currsize attributes are supported")
@@ -1793,6 +1806,11 @@ class Compiler:
                     self.error(node, "pvector slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind == Type.FROZEN_LIST:
+                if isinstance(key, ast.Slice):
+                    self.error(node, "FrozenList slices are unsupported")
+                idx = self.require(self.expr(key, scope), Type.INT, key)
+                return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind in (Type.TOOLZ_GROUP, Type.SORTED_LIST):
                 if isinstance(key, ast.Slice):
                     self.error(node, "toolz group slices are not supported" if obj.kind == Type.TOOLZ_GROUP else "SortedList slices are not supported")
@@ -1896,6 +1914,8 @@ class Compiler:
             return f"({s}).truth()"
         if value.kind == Type.STR:
             return f"!({s}).is_empty()"
+        if value.kind == Type.FROZEN_LIST:
+            return f"({s}).len() != 0"
         if value.kind == Type.YARL_URL:
             return f"{{ let _ = {s}; true }}"
         if value.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
@@ -1920,6 +1940,8 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.BIDICT:
             self.error(node, "bidict object formatting is unsupported")
+        if value.kind == Type.FROZEN_LIST:
+            return f"({value.text}).to_string()"
         if value.kind == Type.LRU_CACHE:
             self.error(node, "LRUCache object formatting is unsupported")
         if value.kind in (Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS, Type.PACKAGING_VERSION):
@@ -2103,6 +2125,8 @@ class Compiler:
             self.error(node, "bidict comparison and membership are unsupported")
         if Type.PVECTOR in (left.kind, right.kind):
             self.error(node, "pvector comparison and membership are unsupported")
+        if Type.FROZEN_LIST in (left.kind, right.kind):
+            self.error(node, "FrozenList comparison and membership are unsupported")
         if Type.SORTED_LIST in (left.kind, right.kind):
             self.error(node, "SortedList comparison and membership are unsupported")
         if Type.LRU_CACHE in (left.kind, right.kind):
@@ -2566,6 +2590,8 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if arg.kind == Type.FROZEN_LIST:
+                return Value(Type.INT, f"({arg.text}).len()")
             if arg.kind == Type.TYPE_ARGS:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
@@ -3876,6 +3902,41 @@ class Compiler:
             arg = node.args[0]
             value = self.require(self.expr(arg, scope), Type.INT, arg)
             return Value(Type.PVECTOR, f"({receiver}).append({value}, {self.location(node)})")
+        if binding == ("frozenlist", "FrozenList"):
+            self.needs_frozenlist = True
+            if not node.args and not node.keywords:
+                return Value(Type.FROZEN_LIST, f"py_frozenlist::FrozenList::new(vec![], {self.location(node)})")
+            if len(node.args) == 1 and not node.keywords:
+                source = node.args[0]
+            elif not node.args and len(node.keywords) == 1 and node.keywords[0].arg == "items":
+                source = node.keywords[0].value
+            else:
+                self.error(node, "FrozenList requires zero arguments or one inline int list/tuple or named list[int]")
+            if isinstance(source, (ast.List, ast.Tuple)):
+                if len(source.elts) > 4096:
+                    self.error(source, "FrozenList requires 0..4096 integer elements")
+                items = [self.require(self.expr(item, scope), Type.INT, item) for item in source.elts]
+                return Value(Type.FROZEN_LIST, f"py_frozenlist::FrozenList::new(vec![{', '.join(items)}], {self.location(node)})")
+            if isinstance(source, ast.Name):
+                value = self.require(self.expr(source, scope), Type.INT_LIST, source)
+                return Value(Type.FROZEN_LIST, f"py_frozenlist::FrozenList::from_list({value}, {self.location(node)})")
+            self.error(source, "FrozenList source must be inline int list/tuple or named list[int]")
+        if (isinstance(node.func, ast.Attribute)
+                and ((isinstance(receiver_node := node.func.value, ast.Name)
+                      and receiver_node.id in scope.variables and scope.variables[receiver_node.id].kind == Type.FROZEN_LIST)
+                     or (isinstance(receiver_node, ast.Call)
+                         and self.module_member(receiver_node.func) == ("frozenlist", "FrozenList")))):
+            receiver = self.require(self.expr(receiver_node, scope), Type.FROZEN_LIST, receiver_node)
+            if node.func.attr == "freeze":
+                if node.args or node.keywords:
+                    self.error(node, "FrozenList.freeze requires zero arguments")
+                return Value(Type.NONE, f"({receiver}).freeze()")
+            if node.func.attr == "append":
+                if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+                    self.error(node, "FrozenList.append requires one positional integer")
+                value = self.require(self.expr(node.args[0], scope), Type.INT, node.args[0])
+                return Value(Type.NONE, f"({receiver}).append({value}, {self.location(node)})")
+            self.error(node, "FrozenList supports only freeze and append methods")
         if binding == ("sortedcontainers", "SortedList"):
             items = []
             if not node.args and not node.keywords:
@@ -4623,6 +4684,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "frozenlist" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with frozenlist require an unshadowed __annotations__")
             if any(mod == "wrapt" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with wrapt require an unshadowed __annotations__")
             if any(mod == "pyrsistent" for mod, _ in self.imports.values()):
@@ -5665,6 +5728,7 @@ class Compiler:
                                          (self.needs_immutables, "py_immutables", "immutables.rs"),
                                          (self.needs_bidict, "py_bidict", "bidict.rs"),
                                          (self.needs_pyrsistent, "py_pyrsistent", "pyrsistent.rs"),
+                                         (self.needs_frozenlist, "py_frozenlist", "frozenlist.rs"),
                                          (self.needs_sorted, "py_sorted", "sortedcontainers.rs"),
                                          (self.needs_dateutil, "py_dateutil", "dateutil.rs"),
                                          (self.needs_calendar, "py_calendar", "calendar.rs"),

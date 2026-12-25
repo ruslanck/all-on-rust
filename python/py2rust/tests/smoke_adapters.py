@@ -266,6 +266,7 @@ def main():
                 "toolz": ([], ["partition_all"]),
                 "cachetools": ([], ["LRUCache"]),
                 "pyrsistent": ([], ["pvector"]),
+                "frozenlist": ([], ["FrozenList"]),
                 "sortedcontainers": ([], ["SortedList"]),
                 "bidict": ([], ["bidict"]),
                 "immutables": ([], ["Map"]),
@@ -394,6 +395,8 @@ def main():
                     expected["required_use"] = "bidict() or one positional inline dict of 0..4096 str pairs (each <=4096 UTF-8 bytes); last duplicate key wins before duplicate-value validation; read-only inverse, aliases, str lookup, len/truth; no object formatting, mutations, membership, comparisons or other APIs"
                 if name == "pyrsistent":
                     expected["required_use"] = "pvector() or one positional inline list/tuple of 0..4096 exact nonbool int/i128 expressions; append(one positional int) returns a new immutable vector preserving old aliases; chaining, len/truth/index/display; max4096 elements, no slices, comparisons, membership, iteration, mutation or other APIs"
+                if name == "frozenlist":
+                    expected["required_use"] = "FrozenList() or one positional/items= inline int list/tuple or named list[int]; signed i128 nonbool, 0..4096 items, independent snapshot; named or immediate constructor freeze() and append(one positional int) return None; .frozen, len/truth/index/display, shared aliases; frozen append RuntimeError; no other mutation, comparisons, iteration or APIs"
                 if name == "sortedcontainers":
                     expected["required_use"] = "SortedList() or one positional/iterable= inline list/tuple of 0..4096 exact int/i128 expressions; named or immediate constructor .add and .bisect_left one positional/value= int; shared aliases, len/truth/index/display; max4096 elements; no keyed sorting, membership/comparisons, iteration or other APIs"
                 if name == "cachetools":
@@ -1547,6 +1550,65 @@ print(len(x),x[0],x[-1])
                 path.write_text(imp+'print(1)\n');b=run([sys.executable,converter,path],folder)
                 assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_pyrsistent' not in b.stdout
         check('pyrsistent: unused imports leave generated source unchanged',pvector_runtime_inclusion)
+        frozenlist_prefix='from frozenlist import FrozenList as F\nimport frozenlist as M\nfrom heapq import heappush\n'
+        def frozenlist_native_smoke():
+            folder,path=case(frozenlist_prefix+'''def val(n: int)->int:
+    print(n)
+    return n
+src=[val(1),val(2)]
+a=F(items=src)
+b=a
+heappush(src,0)
+print(a,b,src,a.frozen,len(a),bool(b))
+print(a.append(val(3)),b[-1],len(b))
+print(a,b.freeze(),a.frozen,a,b.freeze())
+print(M.FrozenList(), F((1,2)).append(3), F([1]).freeze())
+print(str(a),f'a={a}',not F([]))
+print(False and bool(b.append(1)))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_frozenlist' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            path.unlink();elapsed['native']+=1
+            got=run([binary],folder,run_env=native_env);assert got.returncode==0 and not got.stderr,desc(got)
+            want=b'1\n2\n<FrozenList(frozen=False, [1, 2])> <FrozenList(frozen=False, [1, 2])> [0, 2, 1] False 2 True\n3\nNone 3 3\n<FrozenList(frozen=True, [1, 2, 3])> None True <FrozenList(frozen=True, [1, 2, 3])> None\n<FrozenList(frozen=False, [])> None None\n<FrozenList(frozen=True, [1, 2, 3])> a=<FrozenList(frozen=True, [1, 2, 3])> True\nFalse\n'
+            assert got.stdout==want,desc(got)
+        check('frozenlist: snapshot, aliases, evaluation once, freeze and display',frozenlist_native_smoke)
+        def frozenlist_capacity_smoke():
+            folder,path=case(frozenlist_prefix+'''a=F()
+for i in range(4096):
+    a.append(i-2048)
+print(a[0],a[-1],len(a),a.frozen)
+a.freeze()
+print(a.frozen,a[-4096],a[4095],bool(a))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1;got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'-2048 2047 4096 False\nTrue -2048 2047 True\n',desc(got)
+        check('frozenlist: append capacity boundary', frozenlist_capacity_smoke)
+        for statement in ('F(1)','F(None)','F([True])','F([1.0])','F(["x"])','F([*[]])','F(other=[])','F(F())',
+                          'F(*[[1]])','F([1],[])','F([0] if True else [1])','F(open("MUST_NOT_EXIST","w"))',
+                          'a=F();a.freeze(1)','a=F();a.freeze(x=1)','a=F();a.append()','a=F();a.append(True)',
+                          'a=F();a.append(value=2)','a=F();a.append(*[1])','a=F();a.extend([1])','a=F();a.clear()',
+                          'a=F();print(a==a)','a=F();print(a is a)','a=F();print(1 in a)','a=F();print(a[True])',
+                          'a=F();print(a[:1])','a=F();a[0]=1','a=F();del a[0]','a=F();a.frozen=False',
+                          'a=F();print(a._items)','a=F();saved=a.freeze','a=F();(a if True else F()).freeze()',
+                          'from frozenlist import PyFrozenList','from frozenlist import *','from frozenlist import FrozenList as print',
+                          'from frozenlist import FrozenList as __builtins__','F=3','__annotations__=F()'):
+            check('frozenlist: atomic reject '+statement,rejection,frozenlist_prefix+statement+'\n',line=4,marker='MUST_NOT_EXIST')
+        check('frozenlist: frozen append error',runtime_reject,frozenlist_prefix+'a=F();b=a;b.freeze();a.append(1)\n',4,b'RuntimeError: Cannot modify frozen list.')
+        check('frozenlist: index error',runtime_reject,frozenlist_prefix+'print(F()[0])\n',4,b'IndexError: list index out of range')
+        check('frozenlist: oversized index error',runtime_reject,frozenlist_prefix+'print(F()[170141183460469231731687303715884105727])\n',4,b'IndexError: cannot fit')
+        check('frozenlist: append cap',runtime_reject,frozenlist_prefix+'a=F()\nfor i in range(4097):\n    a.append(i)\n',6,b'length exceeds subset limit 4096')
+        check('frozenlist: named list cap',runtime_reject,frozenlist_prefix+'a=[]\nfor i in range(4097):\n    heappush(a,i)\nprint(F(a))\n',7,b'length exceeds subset limit 4096')
+        def frozenlist_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(frozenlist_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_frozenlist' not in b.stdout
+        check('frozenlist: unused imports do not change output',frozenlist_lazy)
         sorted_prefix="from sortedcontainers import SortedList as S\n"
         def sorted_native_smoke():
             folder,path=case(sorted_prefix+"""

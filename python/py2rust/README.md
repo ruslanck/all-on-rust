@@ -120,6 +120,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [more-itertools](https://pypi.org/project/more-itertools/11.2.1/) | `chunked(items, n)` непосредственно в `for`: ограниченный ленивый итератор свежих списков `int`, последняя неполная группа. |
 | [toolz](https://pypi.org/project/toolz/1.2.0/) | `partition_all(n, seq)` непосредственно в `for`: ограниченный ленивый итератор неизменяемых кортежей `int`, последняя неполная группа. |
 | [cachetools](https://pypi.org/project/cachetools/8.0.5/) | `LRUCache(maxsize)` для str → int: чтение с обновлением LRU, membership без обновления, замена/вытеснение/удаление. |
+| [frozenlist](https://pypi.org/project/frozenlist/1.8.0/) | `FrozenList`, `freeze()`, `append(int)`: общий флаг, ошибки записи после заморозки, ограниченные len/truth/index/display. |
 | [sortedcontainers](https://pypi.org/project/sortedcontainers/2.4.0/) | `SortedList.add(int)`, `bisect_left(int)`: сортировка int, дубликаты, алиасы. |
 | [bidict](https://pypi.org/project/bidict/0.24.1/) | `bidict({str: str}).inverse`: двустороннее чтение, уникальные значения. |
 | [immutables](https://pypi.org/project/immutables/0.21/) | `Map({str: int}).set(str, int)`: неизменяемое отображение, сохраняет старые значения. |
@@ -2065,6 +2066,45 @@ CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
 `python3 tests/bidict_conformance.py --reference-wheel /path/to/bidict-0.24.1-py3-none-any.whl`
 использует проверенный wheel в PYTHONPATH только эталона (без установки).
 
+## frozenlist: ограниченный FrozenList[int]
+
+~~~python
+from frozenlist import FrozenList
+values = [1, 2]
+items = FrozenList(values)
+items.append(3)
+alias = items
+alias.freeze()
+print(items.frozen, len(items), items[-1])  # True 3 3
+# items.append(4)  # RuntimeError: Cannot modify frozen list.
+~~~
+
+`FrozenList()` или один позиционный аргумент/`items=`: inline list/tuple
+из выражений точного int (signed i128, не bool) или именованный `list[int]`.
+В конструкторе 0–4096 элементов, каждый вычисляется один раз слева направо.
+При чтении исходного именованного списка создаётся независимая копия;
+присваивание уже созданного FrozenList разделяет объект и флаг заморозки.
+
+Для именованного объекта или непосредственного вызова конструктора
+поддержаны `freeze()` без аргументов (идемпотентен) и `append(int)` с одним
+позиционным аргументом. Оба возвращают None. Аргумент append вычисляется
+до проверки флага; замороженный объект отклоняет запись с
+`RuntimeError: Cannot modify frozen list.`. Максимальная длина — 4096,
+превышение явно диагностируется (приоритет ошибки заморозки). Есть свойство
+`.frozen`, len/truth, индекс целого i128 (отрицательный индекс учитывает
+длину; вне диапазона индексного размера Linux x86_64 — отдельная ошибка
+как у CPython), точная строка `<FrozenList(frozen=True, [1, 2])>` / False,
+str и обычная интерполяция. Псевдонимы импортов — публичные ASCII-имена,
+без переопределения встроенных или специальных имён. Иные методы,
+запись/удаление элементов и атрибутов, сравнение/identity/membership,
+итерация, срезы, хеширование, произвольные типы и аргументы, вызов метода
+на произвольном выражении и другие API не поддержаны.
+
+Эталон: официальный pure-Python wheel frozenlist 1.8.0, SHA-256
+`0c18a16eab41e82c295618a77502e17b195883241c563b00f0aa5106fc4eaa0d`.
+Независимый Rust, эталон только для синтетической проверки CPython 3.12.16;
+Linux x86_64 проверен, Windows и скомпилированный C-extension не проверены.
+
 ## sortedcontainers: ограниченный SortedList[int]
 
 ```python
@@ -3532,6 +3572,7 @@ python3 tests/multidict_conformance.py --reference-wheel /path/to/multidict-7.3.
 python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.5.1-py3-none-any.whl
 python3 tests/immutables_conformance.py --reference-wheel /path/to/immutables-0.21-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/bidict_conformance.py --reference-wheel /path/to/bidict-0.24.1-py3-none-any.whl
+python3 tests/frozenlist_conformance.py --reference-wheel /path/to/frozenlist-1.8.0-py3-none-any.whl
 python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedcontainers-2.4.0-py2.py3-none-any.whl
 python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl
 python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl
