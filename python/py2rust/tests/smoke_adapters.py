@@ -241,6 +241,7 @@ def main():
                 "email": ([], ["format_datetime"]),
                 "urllib": ([], ["quote"]),
                 "http": ([], ["HTTPStatus"]),
+                "toml": ([], ["loads"]),
                 "tomllib": ([], ["loads"]),
                 "configparser": ([], ["ConfigParser"]),
                 "shlex": ([], ["split"]),
@@ -499,6 +500,8 @@ def main():
                     expected["required_use"] = (
                         "isinstance(int/bool/float/str value, imported Integral); no ABC registration"
                     )
+                if name == "toml":
+                    expected["required_use"] = 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'
                 if name == "tomllib":
                     expected["required_use"] = "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"
                 if name == "xml":
@@ -6242,6 +6245,52 @@ print(parse("<root><box><name>inside</name></box><name>direct</name></root>").fi
               "from html import escape as __annotations__\n", line=1)
         check("html: reject shadowed annotation mapping", rejection,
               "import html\n__annotations__ = False\ns: str = html.escape('ok')\n", line=3)
+        tl_legacy = "import toml as t\nfrom toml import loads as parse\n"
+        def toml_legacy_native():
+            folder,path=case(tl_legacy+"""
+x=t.loads('label="desk # 1"\\n[Room]\\nflag=true\\nsize=-12\\n[empty]')
+old=x
+room=x['Room']
+print(x['label'], room['flag'], room['size'], len(x), not x['empty'])
+x=parse('label="new"\\n[empty]\\n[Room]\\nsize=+0\\nflag=false')
+print(old['label'],x['label'],room['size'],x['Room']['size'],x['Room']['flag'])
+print(len(parse(' # comment')), bool(parse('')))
+print(parse('x=-170141183460469231731687303715884105728')['x'])
+print(parse('x=170141183460469231731687303715884105727')['x'])
+""")
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_toml' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'desk # 1 True -12 3 True\ndesk # 1 new -12 0 False\n0 False\n-170141183460469231731687303715884105728\n170141183460469231731687303715884105727\n',desc(got)
+        check('toml: bounded native literal mapping, alias and rebind',toml_legacy_native)
+        for doc in (
+            'a=1\na=2','[A]\n[A]','a=1\n[a]','[A]\nx=1\nx=2',
+            'a=1_000','a=01','a=0x40','a=1.5','a=2024-01-02','a=nan','a=True',
+            'a=[1]','a={b=1}','a.b=1','[a.b]','[[a]]','"a"=1','a=',
+            'a="\\n"',"a='\\u0041'",'a="é"','a="["','a=\t1','a=1\r# bad','#\x00',
+            'x=170141183460469231731687303715884105728','x=-170141183460469231731687303715884105729',
+            'a'*65+'=1','['+'a'*65+']','#'+'x'*4096,
+        ):
+            check('toml: reject outside literal grammar '+repr(doc)[:90],rejection,tl_legacy+f"parse({doc!r})\n",line=3)
+        for statement in (
+            "parse()", "parse('a=1',1)", "parse(s='a=1')", "parse('a=1',_dict=dict)",
+            "parse(*['a=1'])", "parse(b'a=1')", "parse('a='+'1')",
+            "print(parse('a=1'))", "print(parse('a=1')['missing'])", "print(parse('a=1')[0])",
+            "parse('a=1')['a']=2","print(parse('a=1').get('a'))",
+            "t.load('MUST_NOT_EXIST')","t.dumps('a')","t.TomlDecoder()",
+            "from toml import *","from toml import load","import toml as print",
+            "from toml import loads as __builtins__","t=1","parse=2",'parse(open("MUST_NOT_EXIST","w"))',
+        ):
+            check('toml: atomic reject '+statement,rejection,tl_legacy+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        def toml_legacy_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(tl_legacy+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_toml' not in b.stdout
+        check('toml: unused imports do not embed parser',toml_legacy_lazy)
         tl = "from tomllib import loads as parse\n"
         check("tomllib: look up typed root and table keys with alias", positive, tl + """
 x = parse('color="blue"\\n[room]\\nChecked=true\\nlevel=+1_000')

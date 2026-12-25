@@ -570,6 +570,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "tempfile": ModuleAdapter({}, {"TemporaryDirectory": 0}),
     "glob": ModuleAdapter({}, {"iglob": 1}),
     "sys": ModuleAdapter({"argv": Value(Type.SYS_ARGV, "")}, {}),
+    "toml": ModuleAdapter({}, {"loads": 1}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -762,6 +763,7 @@ def capabilities() -> dict:
                 **({"required_use": SYS_REQUIRED_USE} if name == "sys" else {}),
                 **({"required_use": COLORSYS_REQUIRED_USE} if name == "colorsys" else {}),
                 **({"required_use": GRAPHLIB_REQUIRED_USE} if name == "graphlib" else {}),
+                **({"required_use": 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'} if name == "toml" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1303,6 +1305,8 @@ class Compiler:
                 name = "ruamel"
             if binding == ("tzdata", "<importlib>"):
                 name = "importlib"
+            if binding[0] == "toml" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "toml imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
@@ -3128,6 +3132,50 @@ class Compiler:
         self.needs_fnmatch = True
         return Value(Type.BOOL, f"py_fnmatch::fnmatchcase(&({value}), &[{', '.join(atoms)}])")
 
+    def legacy_toml_loads(self, node: ast.Call) -> Value:
+        # toml 0.10.2 differs from tomllib outside this deliberately restricted,
+        # only-valid-documents grammar; never advertise equivalent error handling.
+        if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+            self.error(node, "toml.loads needs one positional ASCII TOML string literal")
+        arg = node.args[0]
+        if not isinstance(arg, ast.Constant) or type(arg.value) is not str:
+            self.error(arg, "toml.loads needs an ASCII TOML string literal, not a computed value")
+        doc = arg.value
+        if not doc.isascii() or len(doc) > 4096:
+            self.error(arg, "toml literal must be ASCII and at most 4096 bytes")
+        root_names: set[str] = set()
+        keys = root_names
+        name = r"[A-Za-z0-9_-]{1,64}"
+        tail = r" *(?:#.*)?"
+        text = r"[A-Za-z0-9 _.,:/@+!?=#%&*(){}<>;-]*"
+        pair = re.compile(rf" *(?P<key>{name}) *= *(?:true|false|(?P<num>[+-]?(?:0|[1-9][0-9]*))|\"{text}\"|'{text}'){tail}")
+        table = re.compile(rf" *\[ *({name}) *\]{tail}")
+        for line_no, line in enumerate(doc.replace("\r\n", "\n").split("\n"), 1):
+            if any(not " " <= c <= "~" for c in line):
+                self.error(arg, f"toml unsupported character on line {line_no}")
+            if re.fullmatch(tail, line):
+                continue
+            group = table.fullmatch(line)
+            if group is not None:
+                if group[1] in root_names:
+                    self.error(arg, f"toml duplicate table or scalar collision on line {line_no}")
+                root_names.add(group[1])
+                keys = set()
+                continue
+            field = pair.fullmatch(line)
+            if field is None:
+                self.error(arg, f"toml unsupported literal grammar on line {line_no}")
+            if field["key"] in keys:
+                self.error(arg, f"toml duplicate key on line {line_no}")
+            if field["num"] is not None:
+                raw = field["num"]
+                if len(raw) > 40 or not INT_MIN <= int(raw) <= INT_MAX:
+                    self.error(arg, f"toml integer outside signed i128 range on line {line_no}")
+            keys.add(field["key"])
+        # Actual parsing stays in the existing native parser. Its runtime
+        # diagnostic paths are unreachable for the validated overlapping grammar.
+        return self.toml_loads(node)
+
     def toml_loads(self, node: ast.Call) -> Value:
         if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
             self.error(node, "tomllib.loads needs one positional TOML string literal")
@@ -4783,6 +4831,8 @@ class Compiler:
             source = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
             self.needs_html = True
             return Value(Type.STR, f"py_html::escape(&({source}), {quoted})")
+        if binding == ("toml", "loads"):
+            return self.legacy_toml_loads(node)
         if binding == ("tomllib", "loads"):
             return self.toml_loads(node)
         if binding == ("configparser", "ConfigParser"):
@@ -5256,6 +5306,8 @@ class Compiler:
                 self.error(node, "module annotations with logging require an unshadowed __annotations__")
             if any(mod == "struct" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with struct require an unshadowed __annotations__")
+            if any(mod == "toml" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with toml require an unshadowed __annotations__")
             if any(mod == "tomllib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
             if any(mod == "html" for mod, _ in self.imports.values()):

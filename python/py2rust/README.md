@@ -2717,6 +2717,47 @@ Python YAML-парсером и не выполняет данные. Натив
 CPython 3.12.16 Linux x86_64 без опциональных C-расширений.
 Windows и другие версии не проверены.
 
+## toml: подмножество toml 0.10.2
+
+~~~python
+from toml import loads
+
+data = loads('title="Desk"\n[room]\ncapacity=12\nenabled=true')
+print(data["title"], data["room"]["capacity"], data["room"]["enabled"])  # Desk 12 True
+~~~
+
+Поддерживается только `loads` с одним позиционным строковым литералом
+ASCII до 4096 байт. Пустые строки, пробелы, LF/CRLF и ASCII-комментарии
+`#` допустимы; табуляция, отдельный CR и остальные управляющие символы
+не допускаются. Имена ключей и одноуровневых таблиц — 1..64 букв ASCII,
+цифр, дефисов или подчёркиваний, с учётом регистра. Ключи верхнего уровня
+перед первым заголовком таблицы; после заголовка параметры принадлежат
+этой таблице. Ключи в каждой таблице и имена таблиц/ключей верхнего уровня
+должны быть уникальны; коллизии и дубликаты отвергаются при переводе.
+Допустимые значения: `true`, `false`, десятичные целые signed i128
+с необязательным знаком, без ведущих нулей и разделителей, а также
+однострочные строки в одинарных/двойных кавычках без экранирования.
+Содержимое строк (в том числе пустое) ограничено ASCII-буквами, цифрами,
+пробелом и символами `_.,:/@+!?=#%&*(){}<>;-`.
+
+Для этого проверенного пересечения грамматик используется ранее
+реализованный нативный парсер `tomllib.rs` (выполняется в Rust во время
+запуска). Таблицы неизменяемы: известные буквальные ключи, длина,
+проверка пустоты, алиасы и переприсваивание той же схемы. Нельзя
+выводить, изменять, сравнивать или обходить таблицу целиком, читать
+файлы, использовать динамические ключи/строки, другие аргументы,
+вложенные таблицы, массивы, числа с плавающей точкой, даты, Unicode,
+экранирования, `load`, `dump`, `dumps` и другие API.
+Не утверждается совместимость с ошибками TOMLDecodeError или полной
+грамматикой TOML: всё вне подмножества отвергается при переводе.
+Не помещайте секреты в литерал: текст конфигурации включается в
+сгенерированный Rust. Проверено на CPython 3.12.16 Linux x86_64 с
+официальным [toml 0.10.2](https://pypi.org/project/toml/0.10.2/),
+колесо `toml-0.10.2-py2.py3-none-any.whl`, SHA-256
+`806143ae5bfb6a3c6e736a764057db0e6a0e05e338b5630894a5f779cabb4f9b`.
+Windows не проверен; нет Python или сторонних библиотек Rust в
+скомпилированной программе.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4056,6 +4097,7 @@ python3 tests/holidays_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/tzdata_conformance.py --reference /path/to/tzdata-2026.6-py2.py3-none-any.whl
 python3 tests/yaml_conformance.py --reference /path/to/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/ruamel_yaml_conformance.py --reference /path/to/ruamel_yaml-0.19.1-py3-none-any.whl
+python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
