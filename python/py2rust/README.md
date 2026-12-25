@@ -1114,6 +1114,48 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
 
+## colorlog: фиксированное форматирование INFO LogRecord
+
+~~~python
+from colorlog import ColoredFormatter
+from logging import INFO, LogRecord
+print(ColoredFormatter(force_color=True).format(LogRecord("service", INFO,
+      "app.py", 1, "Готово", (), None)))
+~~~
+
+Только непосредственный `ColoredFormatter(...).format(LogRecord(...))`.
+В конструкторе форматтера допустимы отсутствие fmt, один позиционный
+литерал формата либо один `fmt=`; `force_color=` необязательный литерал
+bool (по умолчанию False). Четыре точных %-шаблона:
+
+- `%(log_color)s%(levelname)s:%(name)s:%(message)s` (по умолчанию);
+- `%(log_color)s%(levelname)s: %(message)s`;
+- `%(log_color)s%(levelname)s:%(message)s`;
+- `%(log_color)s%(message)s`.
+
+Любой из этих шаблонов допускает один суффикс `%(reset)s`. Вызов
+`logging.LogRecord` имеет ровно семь позиционных аргументов: имя
+ASCII `[A-Za-z0-9_-]{1,64}`, литерал 20 либо `logging.INFO`
+(включая псевдонимы, обычная константа int со значением 20), литерал
+pathname из 0–4096 печатных ASCII-байт, целочисленный литерал lineno
+0–2147483647, вычисляемое один раз выражение str, `()`, `None`.
+Сообщение 0–65536 байт UTF-8; вне предела явная ошибка при выполнении.
+Сохраняются проценты, Unicode, NUL, ESC и прочие символы сообщения.
+
+На INFO используется зелёный SGR ESC[32m, в конце ESC[0m добавляется
+только если цвет включён и строка ещё не оканчивается им; явный
+`%(reset)s` при включённом цвете добавляется независимо от суффикса сообщения; при выключенном цвете он пуст. Цвет включён
+при `force_color=True` либо наличии переменной FORCE_COLOR (даже пустой),
+иначе выключен при наличии NO_COLOR (даже пустой), иначе включён.
+Никаких TTY-проверок, записи журнала или перехода к Python runtime;
+результат — обычный str. Не допускаются сохранение объектов форматтера
+или записи, другие уровни, общие форматы/поля, reset/no_color/log_colors,
+другие опции, форматирование аргументов, исключения либо иные API.
+Прежняя семантика logging.getLogger/StreamHandler/warning не меняется.
+Официальное чистое колесо colorlog 6.12.0 используется только как
+эталон CPython 3.12.16; SHA-256 в conformance-тесте. Linux x86_64
+проверен; Windows-отображение (colorama) не проверено.
+
 ## typer: статическая команда с одним обязательным str
 
 ~~~python
@@ -2835,6 +2877,8 @@ bool, str, bytes и существующий изменяемый list[int]. П�
 
 ## logging: предупреждения с обработчиком stderr
 
+Дополнительно `INFO` — обычный int 20, `LogRecord` доступен только в непосредственном вызове форматтера colorlog (см. выше).
+
 ~~~python
 import logging
 from logging import StreamHandler
@@ -3153,6 +3197,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/colorlog_conformance.py --reference /path/to/colorlog-6.12.0-py3-none-any.whl
 python3 tests/typer_conformance.py --reference-dir /path/to/pinned/official/wheels
 python3 tests/click_conformance.py --reference /path/to/click-8.5.1-py3-none-any.whl
 python3 tests/rich_conformance.py --reference-dir /path/to/pinned-wheels

@@ -301,6 +301,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+COLORLOG_REQUIRED_USE = 'immediate ColoredFormatter([literal fixed %-format], [force_color=literal bool]).format(logging.LogRecord(literal ASCII name, INFO or 20, literal ASCII pathname, literal nonnegative lineno, str, (), None)); message <=65536 UTF-8 bytes; four literal formats with optional %(reset)s suffix, default green INFO/reset and FORCE_COLOR/NO_COLOR presence; no stored formatter/record, other levels/options/fields or logging I/O'
 TYPER_REQUIRED_USE = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
 CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
 RICH_IMPORT = "rich.text"
@@ -379,7 +380,7 @@ _TOKENIZE_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*(?:0[xX]_?[0-
 AST_REQUIRED_USE = "parse(one positional ASCII str literal <=4096 bytes, mode='eval'); immutable expression AST, Name/unsigned int 0..i128::MAX, unary +/- and binary +,-,*,/,//,%,**, <=256 nodes (including operators/context), <=32 depth (root=1); dump(node[, include_attributes=literal bool]) and direct for node in walk(tree), native fields/byte coordinates and BFS; no evaluation, runtime parsing, direct field access, mutation or other API"
 INSPECT_REQUIRED_USE = 'str(inspect.signature(f)): direct name of a static typed top-level function; 0..64 required positional/positional-only parameters, ASCII identifier names 1..64 bytes and non-keywords, int/float/complex/bool/str/bytes annotations and None return, unshadowed annotation builtins; no defaults, decorators, varargs, keyword-only args, stored Signature, runtime reflection or other API'
 CONTEXTLIB_REQUIRED_USE = 'with nullcontext([one positional value]) [as ordinary_name]: single item; int/float/complex/bool/str/bytes/list[int], None or zero arguments without as; evaluate once, same-name scope and aliases retained; no context object storage, closing, exception interception, multiple items or other API'
-LOGGING_REQUIRED_USE = 'getLogger(one positional ASCII literal name [A-Za-z0-9_-]{1,64}, not root), StreamHandler(); standalone addHandler(handler), warning(str); aliases and shared per-name registry, identity deduplication, default stderr/lastResort, <=256 loggers and <=256 attached handlers per logger, <=65536 UTF-8 bytes per message; fresh process, UTF-8 writable stderr, no hierarchy, format arguments, root/global configuration, files or other API'
+LOGGING_REQUIRED_USE = 'INFO constant (20); LogRecord only as immediate colorlog formatter argument; getLogger(one positional ASCII literal name [A-Za-z0-9_-]{1,64}, not root), StreamHandler(); standalone addHandler(handler), warning(str); aliases and shared per-name registry, identity deduplication, default stderr/lastResort, <=256 loggers and <=256 attached handlers per logger, <=65536 UTF-8 bytes per message; fresh process, UTF-8 writable stderr, no hierarchy, format arguments, root/global configuration, files or other API'
 ARGPARSE_REQUIRED_USE = 'ArgumentParser() or ArgumentParser(prog=literal ASCII 1..24); standalone add_argument(literal public ASCII identifier 1..24) exactly once per parser, parse_args() on explicit startup argv, string field/Namespace repr/equality; default help and English usage, exit 0/2, POSIX basename, UTF-8 C locale 80 columns; no other options or APIs'
 SQLITE3_REQUIRED_USE = "connect(literal ':memory:').execute(literal 'SELECT ?, ...', inline tuple/list of int or bool expressions).fetchone(); connection binding/alias permitted, 1..16 anonymous positional projections, SQL <=1024 UTF-8 bytes with ASCII case-insensitive SELECT, whitespace space/tab/CR/LF and optional terminal semicolon, INTEGER signed 64-bit, immutable integer tuple; no cursors retained, tables, general SQL, filesystem, native SQLite library or other API"
 TARFILE_REQUIRED_USE = "open(fileobj=inline BytesIO(one positional bytes expression), mode='r:').getnames(); archive binding/alias permitted, read-only printable ASCII name list, uncompressed USTAR regular files/directories, unsigned header checksum and strict framing, input <=65536 bytes, <=126 members, 512-byte alignment; no links, GNU/PAX, compression, extraction or paths on disk"
@@ -411,7 +412,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "ast": ModuleAdapter({}, {"parse": 1, "dump": 1, "walk": 1}),
     "inspect": ModuleAdapter({}, {"signature": 1}),
     "contextlib": ModuleAdapter({}, {"nullcontext": 1}),
-    "logging": ModuleAdapter({}, {"getLogger": 1, "StreamHandler": 0}),
+    "logging": ModuleAdapter({"INFO": Value(Type.INT, "20i128")}, {"getLogger": 1, "StreamHandler": 0, "LogRecord": 7}),
     "argparse": ModuleAdapter({}, {"ArgumentParser": 0}),
     "array": ModuleAdapter({}, {"array": 1}),
     "base64": ModuleAdapter({}, {"b64encode": 1, "b64decode": 1}),
@@ -432,6 +433,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "colorlog": ModuleAdapter({}, {"ColoredFormatter": 0}),
     "typer": ModuleAdapter({}, {"Typer": 0}),
     "click": ModuleAdapter({}, {"echo": 1}),
     "rich": ModuleAdapter({}, {"Text": 1}),
@@ -608,6 +610,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": COLORLOG_REQUIRED_USE} if name == "colorlog" else {}),
                 **({"required_use": TYPER_REQUIRED_USE} if name == "typer" else {}),
                 **({"required_use": CLICK_REQUIRED_USE} if name == "click" else {}),
                 **({"required_use": RICH_REQUIRED_USE} if name == "rich" else {}),
@@ -899,6 +902,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_colorlog = False
         self.needs_typer = False
         self.typer_app: str | None = None
         self.typer_callback: str | None = None
@@ -1145,7 +1149,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -3314,7 +3318,66 @@ class Compiler:
             return isinstance(receiver, ast.Call) and self.module_member(receiver.func) == ("yarl", "URL")
         return False
 
+    def colorlog_format(self, node: ast.Call, constructor: ast.Call, scope: Scope) -> Value:
+        # All formatter/record fields are compile-time literals except the
+        # message. No generic logging.Formatter or user-defined format field.
+        fmt = "%(log_color)s%(levelname)s:%(name)s:%(message)s"
+        force = False
+        if len(constructor.args) > 1 or any(isinstance(arg, ast.Starred) for arg in constructor.args):
+            self.error(constructor, "colorlog formatter accepts one fixed literal format and optional force_color=literal bool")
+        keywords = {kw.arg: kw.value for kw in constructor.keywords}
+        if len(keywords) != len(constructor.keywords) or not set(keywords).issubset({"fmt", "force_color"}) or (constructor.args and "fmt" in keywords):
+            self.error(constructor, "colorlog formatter supports only fixed fmt and force_color=literal bool")
+        fmt_node = constructor.args[0] if constructor.args else keywords.get("fmt")
+        if fmt_node is not None:
+            if not isinstance(fmt_node, ast.Constant) or type(fmt_node.value) is not str:
+                self.error(fmt_node, "colorlog requires a fixed literal format")
+            fmt = fmt_node.value
+        if "force_color" in keywords:
+            flag = keywords["force_color"]
+            if not isinstance(flag, ast.Constant) or type(flag.value) is not bool:
+                self.error(flag, "colorlog force_color must be a literal bool")
+            force = flag.value
+        explicit_reset = fmt.endswith("%(reset)s")
+        if explicit_reset:
+            fmt = fmt[:-len("%(reset)s")]
+        formats = {
+            "%(log_color)s%(levelname)s:%(name)s:%(message)s": "Name",
+            "%(log_color)s%(levelname)s: %(message)s": "Space",
+            "%(log_color)s%(levelname)s:%(message)s": "Compact",
+            "%(log_color)s%(message)s": "Message",
+        }
+        if fmt not in formats:
+            self.error(constructor, "colorlog requires one of the four documented fixed literal formats")
+        if len(node.args) != 1 or node.keywords:
+            self.error(node, "colorlog.format requires one immediate INFO logging.LogRecord")
+        record = node.args[0]
+        if (not isinstance(record, ast.Call) or self.module_member(record.func) != ("logging", "LogRecord")
+                or len(record.args) != 7 or record.keywords or any(isinstance(arg, ast.Starred) for arg in record.args)):
+            self.error(record, "colorlog requires immediate logging.LogRecord(name, INFO, pathname, lineno, str, (), None)")
+        name, level, pathname, lineno, msg, args, exc = record.args
+        if (not isinstance(name, ast.Constant) or type(name.value) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name.value)):
+            self.error(name, "colorlog requires literal ASCII logger name 1..64 bytes")
+        if not (self.module_member(level) == ("logging", "INFO") or (isinstance(level, ast.Constant) and type(level.value) is int and level.value == 20)):
+            self.error(level, "colorlog supports only literal INFO level or 20")
+        if (not isinstance(pathname, ast.Constant) or type(pathname.value) is not str
+                or not re.fullmatch(r"[ -~]{0,4096}", pathname.value)):
+            self.error(pathname, "colorlog requires literal printable ASCII pathname 0..4096 bytes")
+        if not isinstance(lineno, ast.Constant) or type(lineno.value) is not int or not 0 <= lineno.value <= 2147483647:
+            self.error(lineno, "colorlog requires literal nonnegative lineno <=2147483647")
+        if not isinstance(args, ast.Tuple) or args.elts or not isinstance(exc, ast.Constant) or exc.value is not None:
+            self.error(record, "colorlog requires empty argument tuple and literal None exc_info")
+        value = self.require(self.expr(msg, scope), Type.STR, msg)
+        self.needs_colorlog = True
+        reset_flag = "true" if explicit_reset else "false"
+        force_flag = "true" if force else "false"
+        return Value(Type.STR, f"py_colorlog::format({rust_string(name.value)}, {value}, py_colorlog::Layout::{formats[fmt]}, {reset_flag}, {force_flag}, {self.location(node)})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Attribute) and node.func.attr == "format"
+                and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("colorlog", "ColoredFormatter")):
+            return self.colorlog_format(node, node.func.value, scope)
         name = node.func.id if isinstance(node.func, ast.Name) else None
         if ((name in scope.variables and scope.variables[name].kind == Type.WEAK_ARRAY_REF)
                 or (isinstance(node.func, ast.Call) and
@@ -3358,6 +3421,8 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding in (("colorlog", "ColoredFormatter"), ("logging", "LogRecord")):
+            self.error(node, "colorlog formatter and INFO LogRecord are supported only in immediate format call")
         if binding == ("typer", "Typer"):
             self.error(node, "Typer requires one static top-level app declaration and command")
         if binding == ("click", "echo"):
@@ -4400,6 +4465,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "colorlog" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with colorlog require an unshadowed __annotations__")
             if any(mod == "typer" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with typer require an unshadowed __annotations__")
             if any(mod == "click" for mod, _ in self.imports.values()):
@@ -5155,6 +5222,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_colorlog, "py_colorlog", "colorlog.rs"),
                                          (self.needs_typer, "py_typer", "typer.rs"),
                                          (self.needs_click, "py_click", "click.rs"),
                                          (self.needs_rich, "py_rich", "rich.rs"),

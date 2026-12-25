@@ -209,7 +209,7 @@ def main():
                 "tokenize": (["tok_name"], ["generate_tokens"]),
                 "inspect": ([], ["signature"]),
                 "contextlib": ([], ["nullcontext"]),
-                "logging": ([], ["StreamHandler", "getLogger"]),
+                "logging": (["INFO"], ["StreamHandler", "getLogger", "LogRecord"]),
                 "array": ([], ["array"]),
                 "calendar": ([], ["isleap", "monthrange"]),
                 "time": ([], ["gmtime"]),
@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "colorlog": ([], ["ColoredFormatter"]),
                 "typer": ([], ["Typer"]),
                 "click": ([], ["echo"]),
                 "rich": ([], ["Text"]),
@@ -326,6 +327,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "colorlog":
+                    expected["required_use"] = 'immediate ColoredFormatter([literal fixed %-format], [force_color=literal bool]).format(logging.LogRecord(literal ASCII name, INFO or 20, literal ASCII pathname, literal nonnegative lineno, str, (), None)); message <=65536 UTF-8 bytes; four literal formats with optional %(reset)s suffix, default green INFO/reset and FORCE_COLOR/NO_COLOR presence; no stored formatter/record, other levels/options/fields or logging I/O'
                 if name == "typer":
                     expected["required_use"] = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
                 if name == "click":
@@ -482,7 +485,7 @@ def main():
                 if name == "contextlib":
                     expected["required_use"] = 'with nullcontext([one positional value]) [as ordinary_name]: single item; int/float/complex/bool/str/bytes/list[int], None or zero arguments without as; evaluate once, same-name scope and aliases retained; no context object storage, closing, exception interception, multiple items or other API'
                 if name == "logging":
-                    expected["required_use"] = 'getLogger(one positional ASCII literal name [A-Za-z0-9_-]{1,64}, not root), StreamHandler(); standalone addHandler(handler), warning(str); aliases and shared per-name registry, identity deduplication, default stderr/lastResort, <=256 loggers and <=256 attached handlers per logger, <=65536 UTF-8 bytes per message; fresh process, UTF-8 writable stderr, no hierarchy, format arguments, root/global configuration, files or other API'
+                    expected["required_use"] = 'INFO constant (20); LogRecord only as immediate colorlog formatter argument; getLogger(one positional ASCII literal name [A-Za-z0-9_-]{1,64}, not root), StreamHandler(); standalone addHandler(handler), warning(str); aliases and shared per-name registry, identity deduplication, default stderr/lastResort, <=256 loggers and <=256 attached handlers per logger, <=65536 UTF-8 bytes per message; fresh process, UTF-8 writable stderr, no hierarchy, format arguments, root/global configuration, files or other API'
                 if name == "argparse":
                     expected["required_use"] = 'ArgumentParser() or ArgumentParser(prog=literal ASCII 1..24); standalone add_argument(literal public ASCII identifier 1..24) exactly once per parser, parse_args() on explicit startup argv, string field/Namespace repr/equality; default help and English usage, exit 0/2, POSIX basename, UTF-8 C locale 80 columns; no other options or APIs'
                 if name == "sqlite3":
@@ -2102,6 +2105,58 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        colorlog_prefix='import colorlog as C\nfrom colorlog import ColoredFormatter as F\nfrom logging import INFO as I, LogRecord as R\nimport logging as L\n'
+        def colorlog_native_smoke():
+            folder,path=case(colorlog_prefix+'''def seen(msg: str) -> str:
+    print('once')
+    return msg
+print(I, L.INFO)
+print(F().format(R('srv', I, 'main.py', 0, seen('hi'), (), None)))
+print(C.ColoredFormatter('%(log_color)s%(levelname)s: %(message)s',force_color=True).format(L.LogRecord('a',20,'',2147483647,'Привет 😀',(),None)))
+print(F(fmt='%(log_color)s%(message)s%(reset)s',force_color=True).format(R('x',I,'',1,'x\\x1b[0m',(),None)))
+print(F('%(log_color)s%(levelname)s:%(message)s',force_color=True).format(R('x',I,'',1,'\\x00\\x1b[0m',(),None)))
+print(False and bool(F().format(R('x', I, '', 0, OVER, (), None))))
+print(len(F(force_color=True).format(R('x',I,'',1,BOUND,(),None))))
+'''.replace('OVER',repr('a'*65537)).replace('BOUND',repr('z'*65536)))
+            rust=folder/'test.rs';binary=folder/'test'
+            translated=run([sys.executable,converter,path,'-o',rust],folder);assert translated.returncode==0,desc(translated)
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            path.unlink();elapsed['native']+=1
+            for no,force in ((None,None),('',None),('0',''),('','0')):
+                e=dict(native_env)
+                for key in ('NO_COLOR','FORCE_COLOR'):e.pop(key,None)
+                if no is not None:e['NO_COLOR']=no
+                if force is not None:e['FORCE_COLOR']=force
+                first='INFO:srv:hi' if no is not None and force is None else '\x1b[32mINFO:srv:hi\x1b[0m'
+                expected=('20 20\nonce\n'+first+'\n\x1b[32mINFO: Привет 😀\x1b[0m\n\x1b[32mx\x1b[0m\x1b[0m\n\x1b[32mINFO:\x00\x1b[0m\nFalse\n65552\n').encode()
+                got=run([binary],folder,run_env=e);assert got.returncode==0 and got.stdout==expected and not got.stderr,desc(got)
+        check('colorlog: fixed INFO, forced/default color, reset suffix, aliases and lazy bound',colorlog_native_smoke)
+        colorlog_rec='R("x", I, "", 0, "hi", (), None)'
+        for statement in (
+            'stored=F()', 'stored='+colorlog_rec, 'print(F)', 'print(R)',
+            'F().format()', 'F().format(20)', 'F().format(record='+colorlog_rec+')', 'F().format('+colorlog_rec+','+colorlog_rec+')',
+            'F().formatMessage('+colorlog_rec+')', 'F().format(R("x",10,"",0,"hi",(),None))',
+            'F().format(R("x",True,"",0,"hi",(),None))', 'F().format(R("x",20.0,"",0,"hi",(),None))',
+            'F().format(R("x.y",I,"",0,"hi",(),None))', 'F().format(R("",I,"",0,"hi",(),None))',
+            'F().format(R("x",I,"я",0,"hi",(),None))', 'F().format(R("x",I,"",-1,"hi",(),None))',
+            'F().format(R("x",I,"",2147483648,"hi",(),None))', 'F().format(R("x",I,"",0,1,(),None))',
+            'F().format(R("x",I,"",0,"hi",(1,),None))', 'F().format(R("x",I,"",0,"hi",[],None))',
+            'F().format(R("x",I,"",0,"hi",(),True))', 'F().format(R("x",I,"",0,"hi",(),None,None))',
+            'F().format(R("x",I,"",0,open("MUST_NOT_EXIST","w"),(),None))',
+            'F("%(message)s").format('+colorlog_rec+')', 'F("%(log_color)s%(asctime)s").format('+colorlog_rec+')',
+            'F(None).format('+colorlog_rec+')', 'F(force_color=1).format('+colorlog_rec+')',
+            'F(no_color=True).format('+colorlog_rec+')', 'F(reset=False).format('+colorlog_rec+')',
+            'F(log_colors={}).format('+colorlog_rec+')', 'F(stream=None).format('+colorlog_rec+')',
+            'F(**{}).format('+colorlog_rec+')', 'F("%(log_color)s%(message)s",fmt="%(log_color)s%(message)s").format('+colorlog_rec+')',
+            'from colorlog import LevelFormatter', 'from colorlog import *', 'from colorlog import ColoredFormatter as print',
+        ):
+            check('colorlog: atomic reject '+statement,rejection,colorlog_prefix+statement+'\n',line=5,marker='MUST_NOT_EXIST')
+        check('colorlog: byte cap runtime reject',runtime_reject,colorlog_prefix+'print(F().format(R("x", I, "", 0, '+repr('a'*65537)+', (), None)))\n',5,b'ValueError: outside supported colorlog 65536-byte message subset')
+        def colorlog_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(colorlog_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_colorlog' not in b.stdout
+        check('colorlog: unused imports change no generated code',colorlog_lazy)
         typer_source="""import typer as T
 app=T.Typer(add_completion=False)
 @app.command()
