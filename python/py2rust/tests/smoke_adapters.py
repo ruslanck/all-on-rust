@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "structlog": ([], ["ReturnLogger"]),
                 "loguru": ([], []),
                 "colorlog": ([], ["ColoredFormatter"]),
                 "typer": ([], ["Typer"]),
@@ -328,6 +329,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "structlog":
+                    expected["required_use"] = 'immediate ReturnLogger().info(one positional str expression) -> unchanged str; zero-argument constructor, 0..65536 UTF-8 bytes, evaluate once; top-level structlog imports/aliases only, no stored logger, other levels/types/arguments/options, testing submodule, processors or logging I/O'
                 if name == "loguru":
                     expected["required_use"] = 'standalone logger.remove(), add(one positional zero-argument io.StringIO buffer, format=one of five fixed literal formats), info(one positional str or literal format with one {} plus one positional str); remove default first, one active in-memory sink; Linux without LOGURU_ overrides; shared aliases/getvalue, preserve raw message and append LF; 0..65536 UTF-8 bytes message/record/stream; no real log I/O, background, other options or APIs'
                     expected["singleton_members"] = {"logger": ["remove", "add", "info"]}
@@ -2109,6 +2112,43 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        structlog_prefix='from structlog import ReturnLogger as R\nimport structlog as S\n'
+        def structlog_native_smoke():
+            folder,path=case(structlog_prefix+'''def seen(msg: str) -> str:
+    print("seen")
+    return msg
+v=R().info(seen("Привет😀\\x00\\x1b[31m{a}"))
+a=v
+print(a, len(a), a==v, bool(a))
+print(S.ReturnLogger().info(""))
+print(False and bool(R().info(OVER)))
+print(len(R().info(BOUND)))
+'''.replace('OVER',repr('a'*65537)).replace('BOUND',repr('Ж'*32768)))
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_structlog' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            got=run([binary],folder,run_env=native_env);assert got.returncode==0 and not got.stderr,desc(got)
+            value='Привет😀\x00\x1b[31m{a}';want=f'seen\n{value} {len(value)} True True\n\nFalse\n32768\n'.encode()
+            assert got.stdout==want,desc(got)
+        check('structlog: actual native unchanged string, aliases, evaluation once, lazy cap',structlog_native_smoke)
+        for statement in (
+            'saved=R()', 'print(R)', 'R()', 'R(1).info("x")', 'R(x="y").info("x")',
+            'R(*()).info("x")', 'R(**{}).info("x")', 'R().info()', 'R().info(1)', 'R().info(True)',
+            'R().info(b"x")', 'R().info(None)', 'R().info([1])', 'R().info("x","y")',
+            'R().info("x",key="y")', 'R().info(msg="x")', 'R().info(*("x",))',
+            'R().warning("x")', 'R().msg("x")', 'saved=R().info', 'R().info="x"',
+            'from structlog import *','from structlog import get_logger','from structlog import ReturnLogger as print',
+            'import structlog.testing','from structlog.testing import ReturnLogger', 'import structlog as __annotations__', 'R=2',
+        ):
+            check('structlog: atomic reject '+statement,rejection,structlog_prefix+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        check('structlog: byte cap runtime reject',runtime_reject,structlog_prefix+'print(R().info('+repr('a'*65537)+'))\n',3,b'65536-byte message subset')
+        def structlog_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(structlog_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_structlog' not in b.stdout
+        check('structlog: unused imports change no generated code',structlog_lazy)
         loguru_prefix='from loguru import logger as L\nimport loguru as G\nfrom io import StringIO as S\n'
         def loguru_native_smoke():
             folder,path=case(loguru_prefix+'''def seen(msg: str) -> str:

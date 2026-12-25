@@ -303,6 +303,7 @@ MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
 COLORLOG_REQUIRED_USE = 'immediate ColoredFormatter([literal fixed %-format], [force_color=literal bool]).format(logging.LogRecord(literal ASCII name, INFO or 20, literal ASCII pathname, literal nonnegative lineno, str, (), None)); message <=65536 UTF-8 bytes; four literal formats with optional %(reset)s suffix, default green INFO/reset and FORCE_COLOR/NO_COLOR presence; no stored formatter/record, other levels/options/fields or logging I/O'
 TYPER_REQUIRED_USE = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
+STRUCTLOG_REQUIRED_USE = 'immediate ReturnLogger().info(one positional str expression) -> unchanged str; zero-argument constructor, 0..65536 UTF-8 bytes, evaluate once; top-level structlog imports/aliases only, no stored logger, other levels/types/arguments/options, testing submodule, processors or logging I/O'
 LOGURU_REQUIRED_USE = 'standalone logger.remove(), add(one positional zero-argument io.StringIO buffer, format=one of five fixed literal formats), info(one positional str or literal format with one {} plus one positional str); remove default first, one active in-memory sink; Linux without LOGURU_ overrides; shared aliases/getvalue, preserve raw message and append LF; 0..65536 UTF-8 bytes message/record/stream; no real log I/O, background, other options or APIs'
 CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
 RICH_IMPORT = "rich.text"
@@ -436,6 +437,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
     "colorlog": ModuleAdapter({}, {"ColoredFormatter": 0}),
     "typer": ModuleAdapter({}, {"Typer": 0}),
+    "structlog": ModuleAdapter({}, {"ReturnLogger": 0}),
     "loguru": ModuleAdapter({}, {}),
     "click": ModuleAdapter({}, {"echo": 1}),
     "rich": ModuleAdapter({}, {"Text": 1}),
@@ -614,6 +616,7 @@ def capabilities() -> dict:
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
                 **({"required_use": COLORLOG_REQUIRED_USE} if name == "colorlog" else {}),
                 **({"required_use": TYPER_REQUIRED_USE} if name == "typer" else {}),
+                **({"required_use": STRUCTLOG_REQUIRED_USE} if name == "structlog" else {}),
                 **({"required_use": LOGURU_REQUIRED_USE, "singleton_members": {"logger": ["remove", "add", "info"]}} if name == "loguru" else {}),
                 **({"required_use": CLICK_REQUIRED_USE} if name == "click" else {}),
                 **({"required_use": RICH_REQUIRED_USE} if name == "rich" else {}),
@@ -910,6 +913,7 @@ class Compiler:
         self.typer_app: str | None = None
         self.typer_callback: str | None = None
         self.typer_invocation: ast.Call | None = None
+        self.needs_structlog = False
         self.needs_loguru = False
         self.needs_click = False
         self.needs_rich = False
@@ -1158,7 +1162,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -3383,6 +3387,16 @@ class Compiler:
         return Value(Type.STR, f"py_colorlog::format({rust_string(name.value)}, {value}, py_colorlog::Layout::{formats[fmt]}, {reset_flag}, {force_flag}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("structlog", "ReturnLogger")):
+            constructor = node.func.value
+            if node.func.attr != "info" or constructor.args or constructor.keywords:
+                self.error(node, "structlog supports only immediate zero-argument ReturnLogger().info(str)")
+            if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+                self.error(node, "structlog ReturnLogger().info requires exactly one positional str")
+            message = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+            self.needs_structlog = True
+            return Value(Type.STR, f"py_structlog::info({message}, {self.location(node)})")
         if (isinstance(node.func, ast.Attribute) and node.func.attr == "format"
                 and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func) == ("colorlog", "ColoredFormatter")):
@@ -3432,6 +3446,8 @@ class Compiler:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
         if binding in (("colorlog", "ColoredFormatter"), ("logging", "LogRecord")):
             self.error(node, "colorlog formatter and INFO LogRecord are supported only in immediate format call")
+        if binding == ("structlog", "ReturnLogger"):
+            self.error(node, "structlog ReturnLogger may be used only in immediate .info(str) call")
         if binding == ("typer", "Typer"):
             self.error(node, "Typer requires one static top-level app declaration and command")
         if (isinstance(node.func, ast.Attribute)
@@ -4479,6 +4495,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "structlog" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with structlog require an unshadowed __annotations__")
             if any(mod == "loguru" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with loguru require an unshadowed __annotations__")
             if any(mod == "colorlog" for mod, _ in self.imports.values()):
@@ -5287,6 +5305,7 @@ class Compiler:
                                          (self.needs_colorlog, "py_colorlog", "colorlog.rs"),
                                          (self.needs_typer, "py_typer", "typer.rs"),
                                          (self.needs_click, "py_click", "click.rs"),
+                                         (self.needs_structlog, "py_structlog", "structlog.rs"),
                                          (self.needs_loguru, "py_loguru", "loguru.rs"),
                                          (self.needs_rich, "py_rich", "rich.rs"),
                                          (self.needs_termcolor, "py_termcolor", "termcolor.rs"),

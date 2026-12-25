@@ -1114,6 +1114,34 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
 
+## structlog: ReturnLogger().info одной строки
+
+~~~python
+from structlog import ReturnLogger as R
+import structlog as S
+message = R().info("Привет")
+print(S.ReturnLogger().info(message))
+~~~
+
+Разрешены только непосредственное `ReturnLogger().info(выражение str)`
+при импорте из верхнеуровневого `structlog` либо `import structlog`,
+в том числе с псевдонимами. Конструктор без аргументов, ровно одна
+позиционная строка, без kwargs. В настоящем ReturnLogger эта форма
+возвращает исходный аргумент, а не пишет лог. Нативный Rust возвращает
+неизменённое содержимое строки, вычисляя аргумент один раз. Предел
+0–65536 UTF-8 байт; превышение явно отклоняется. Сохраняются Unicode,
+NUL, ESC, CR/LF, фигурные скобки и любые другие допустимые скалярные
+значения; никакого форматирования, интерполяции, чтения среды или I/O.
+Результат — обычный str, не runtime-объект логгера. Сохранение самого
+ReturnLogger, иные уровни/методы, типы аргумента, параметры, testing
+подмодуль, фабрики и цепочки процессоров не поддержаны.
+
+Независимая реализация без Python runtime и кода/данных structlog.
+Официальное чистое колесо structlog 26.1.0, SHA-256
+`e081a26d6c373e6d201eca24eede26d8ffab07f88f477822e679183428d3d91e`,
+использовано только в эталонных синтетических тестах CPython 3.12.16.
+Linux x86_64 проверен; Windows не проверялся.
+
 ## loguru: один явный StringIO sink и INFO
 
 ~~~python
@@ -3251,6 +3279,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/structlog_conformance.py --reference /path/to/structlog-26.1.0-py3-none-any.whl
 python3 tests/loguru_conformance.py --reference /path/to/loguru-0.8.0-py3-none-any.whl
 python3 tests/colorlog_conformance.py --reference /path/to/colorlog-6.12.0-py3-none-any.whl
 python3 tests/typer_conformance.py --reference-dir /path/to/pinned/official/wheels
