@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "typer": ([], ["Typer"]),
                 "click": ([], ["echo"]),
                 "rich": ([], ["Text"]),
                 "termcolor": ([], ["colored"]),
@@ -325,6 +326,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "typer":
+                    expected["required_use"] = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
                 if name == "click":
                     expected["required_use"] = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
                 if name == "rich":
@@ -2099,6 +2102,49 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        typer_source="""import typer as T
+app=T.Typer(add_completion=False)
+@app.command()
+def greet(name: str) -> None:
+    print(name)
+    print(len(name))
+if __name__ == '__main__':
+    app()
+"""
+        def typer_native_smoke():
+            folder,path=case(typer_source);rust=folder/'test.rs'; binary=folder/'test'
+            translated=run([sys.executable,converter,path,'-o',rust],folder);assert translated.returncode==0,desc(translated)
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            path.unlink();elapsed['native']+=1
+            for vals,value in [([''],''),(['-'],'-'),(['Привет 😀'],'Привет 😀'),(['--','--help'],'--help'),(['x'*4096],'x'*4096),(['a b\t\n'],'a b\t\n')]:
+                actual=run([binary,'command.py',*vals],folder,run_env=native_env)
+                assert actual.returncode==0 and not actual.stderr and actual.stdout==(value+'\n'+str(len(value))+'\n').encode(),desc(actual)
+            for vals in ([],['x','y'],['-v'],['--help'],['--'],['x'*4097]):
+                actual=run([binary,'command.py',*vals],folder,run_env=native_env)
+                assert actual.returncode!=0 and not actual.stdout and b'Typer subset requires one positional str' in actual.stderr and b'test input.py:8:' in actual.stderr,desc(actual)
+            actual=run([binary,'command.py','x'],folder,run_env={**native_env,'_COMMAND.PY_COMPLETE':'complete_bash'})
+            assert actual.returncode!=0 and not actual.stdout and b'no' in actual.stderr and b'shell completion' in actual.stderr,desc(actual)
+        check('typer: static callback, argv unicode and --, supported bound and explicit errors',typer_native_smoke)
+        for old,new,line in (
+            ('add_completion=False','add_completion=True',2),('add_completion=False','help="x"',2),('app=T.','app=other=T.',2),
+            ('@app.command()','@app.command',4),('@app.command()','@app.command("x")',4),('@app.command()','@other.command()',4),
+            ('name: str','name: int',4),('name: str','name: str="a"',4),('name: str','name: str,other: str',4),
+            ('name: str','*,name: str',4),('name: str','name: str,/',4),('name: str','*name: str',4),
+            ('-> None','-> int',4),('print(name)','print(app)',4),('if __name__ == \'__main__\':','if True:',7),
+            ('    app()','    app("x")',8),('    app()','    app(standalone_mode=False)',8),
+            ('    app()','    result=app()',8),('    app()','    app()\n    app()',7),('def greet','def len',4),
+            ('name: str','app: str',4),
+        ):
+            check('typer: atomic reject '+new,rejection,typer_source.replace(old,new),line=line,marker='MUST_NOT_EXIST')
+        check('typer: reject multiple top-level actions',rejection,typer_source+'app()\n',line=2)
+        check('typer: unsupported API',rejection,'from typer import run\nprint(1)\n',line=1)
+        check('typer: reject dynamic app objects',rejection,'import typer\nprint(typer.Typer())\n',line=2)
+        check('typer: never execute input',rejection,'import typer\napp=typer.Typer()\nopen("MUST_NOT_EXIST","w")\n',line=2,marker='MUST_NOT_EXIST')
+        def typer_lazy_module():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text('import typer\nprint(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_typer' not in b.stdout
+        check('typer: unused import changes no generated code',typer_lazy_module)
         click_prefix="import click as C\nfrom click import echo as E\nimport io as I\nfrom io import StringIO as S\n"
         def click_native_smoke():
             folder,path=case(click_prefix+"""def seen(text: str)->str:

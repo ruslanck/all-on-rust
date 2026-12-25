@@ -1114,6 +1114,53 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
 
+## typer: статическая команда с одним обязательным str
+
+~~~python
+import typer
+app = typer.Typer(add_completion=False)
+
+@app.command()
+def greet(name: str) -> None:
+    print("Hello", name)
+
+if __name__ == "__main__":
+    app()
+~~~
+
+Разрешена только указанная верхнеуровневая структура: импорты, прямое
+присваивание `app = typer.Typer()` или `Typer(add_completion=False)`
+(допускаются импорт с псевдонимом и `from typer import Typer`), одна
+обычная функция с единственным обязательным позиционным параметром
+`str` и `@app.command()` без параметров; возвращаемый тип `None`
+или отсутствие аннотации возврата. Тело функции ограничено обычным
+подмножеством py2rust, типизированные выражения и `print` работают
+как обычно. Последнее выражение `app()` непосредственно или под
+точной проверкой `if __name__ == "__main__":`. У объекта app нет
+runtime-значения; другая регистрация, callbacks, группы, type/default-
+опции, несколько команд, иные декораторы и API отклоняются.
+
+Linux: после компиляции запуск `./program greet.py "Привет"`; первый
+аргумент соответствует оригинальному Python argv[0], как в адаптере
+`sys.argv`. Поддерживается ASCII basename длиной 1–128 байт из `[A-Za-z0-9._-]`
+и ровно один str длиной 0–4096 байт UTF-8 (включая пустой, Unicode,
+пробелы), не начинающийся с `-` или одиночный `-`; для строк с
+дефисом — `./program greet.py -- '-value'`. Аргумент передаётся
+функции один раз, без преобразования, только после проверки.
+Нет help/flags/completion; при пропуске, лишних аргументах, длинной
+строке, переменной shell completion или другом платформенном
+режиме — явная диагностика подмножества и ненулевой exit, не
+эмуляция форматирования ошибок/код-статуса Rich/Click.
+
+Нативный Rust использует существующий read-only argv; ограниченный
+разбор этой команды реализован независимо, а не через полноценный
+динамический CLI Click. Никакого Python runtime, выполнения shell,
+установки completion или переноса кода PyPI. Эталон — Typer 0.29.5
+и закреплённые версии зависимостей только в приватном CPython-
+тесте (официальные колёса, проверка SHA-256, без установки;
+нативное колесо pydantic-core распаковывается только для эталона).
+Проверен Linux x86_64; Windows и другие платформы не заявлены.
+
 ## click: echo в явный поток StringIO в памяти
 
 ~~~python
@@ -3106,6 +3153,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/typer_conformance.py --reference-dir /path/to/pinned/official/wheels
 python3 tests/click_conformance.py --reference /path/to/click-8.5.1-py3-none-any.whl
 python3 tests/rich_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/termcolor_conformance.py --reference /path/to/termcolor-3.4.0-py3-none-any.whl

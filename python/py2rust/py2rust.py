@@ -301,6 +301,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+TYPER_REQUIRED_USE = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
 CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
 RICH_IMPORT = "rich.text"
 RICH_PACKAGE = ("rich", "<package>")
@@ -431,6 +432,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "typer": ModuleAdapter({}, {"Typer": 0}),
     "click": ModuleAdapter({}, {"echo": 1}),
     "rich": ModuleAdapter({}, {"Text": 1}),
     "termcolor": ModuleAdapter({}, {"colored": 2}),
@@ -606,6 +608,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": TYPER_REQUIRED_USE} if name == "typer" else {}),
                 **({"required_use": CLICK_REQUIRED_USE} if name == "click" else {}),
                 **({"required_use": RICH_REQUIRED_USE} if name == "rich" else {}),
                 **({"required_use": TERMCOLOR_REQUIRED_USE} if name == "termcolor" else {}),
@@ -896,6 +899,10 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_typer = False
+        self.typer_app: str | None = None
+        self.typer_callback: str | None = None
+        self.typer_invocation: ast.Call | None = None
         self.needs_click = False
         self.needs_rich = False
         self.needs_termcolor = False
@@ -988,7 +995,7 @@ class Compiler:
         return f"py_{tag}_{self.serial}" + (f"_{tail}" if tail else "")
 
     def declared(self, name: str) -> bool:
-        return name in self.functions or name in self.async_functions or name in self.imports or name in self.enums or name in self.records or name in self.pydantic_models
+        return name == self.typer_app or name in self.functions or name in self.async_functions or name in self.imports or name in self.enums or name in self.records or name in self.pydantic_models
 
     def check_bindable(self, node: ast.AST, name: str) -> None:
         if self.declared(name) or name in INTRINSICS or name == "__debug__":
@@ -1138,7 +1145,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -3351,6 +3358,8 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("typer", "Typer"):
+            self.error(node, "Typer requires one static top-level app declaration and command")
         if binding == ("click", "echo"):
             self.error(node, "click.echo requires a standalone statement with explicit file=StringIO buffer and nl=True")
         if binding == ("rich", "Text"):
@@ -4391,6 +4400,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "typer" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with typer require an unshadowed __annotations__")
             if any(mod == "click" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with click require an unshadowed __annotations__")
             if any(mod == "rich" for mod, _ in self.imports.values()):
@@ -4961,9 +4972,87 @@ class Compiler:
             "",
         ]
 
+    def prepare_typer(self, entries: list[ast.stmt]) -> list[ast.stmt]:
+        # Only the new Typer import enables this stricter, statically validated
+        # shape. Ordinary programs keep the original compiler path unchanged.
+        prefix = []
+        for entry in entries:
+            if not isinstance(entry, (ast.Import, ast.ImportFrom)):
+                break
+            prefix.append(entry)
+        for entry in prefix:
+            self.register_import(entry, after_code=False)
+        tail = entries[len(prefix):]
+        if not tail or not any(mod == "typer" for mod, _ in self.imports.values()):
+            return entries
+        first = tail[0]
+        if (not isinstance(first, ast.Assign) or not isinstance(first.value, ast.Call)
+                or self.module_member(first.value.func) != ("typer", "Typer")):
+            return entries
+        constructor = first.value
+        if (len(first.targets) != 1 or not isinstance(first.targets[0], ast.Name)
+                or constructor.args or len(constructor.keywords) > 1
+                or (constructor.keywords and (constructor.keywords[0].arg != "add_completion"
+                  or not isinstance(constructor.keywords[0].value, ast.Constant)
+                  or constructor.keywords[0].value.value is not False))):
+            self.error(first, "Typer app requires one direct name and Typer() or Typer(add_completion=False)")
+        app = first.targets[0].id
+        self.check_bindable(first, app)
+        if not self.public_ascii_name(app) or len(app) > 64 or app in vars(builtins):
+            self.error(first, "Typer application name must be a public ASCII non-builtin of 1..64 bytes")
+        if len(tail) != 3 or not isinstance(tail[1], ast.FunctionDef):
+            self.error(first, "Typer requires exactly one app declaration, decorated command and final invocation")
+        fn = tail[1]
+        d = fn.decorator_list[0] if len(fn.decorator_list) == 1 else None
+        if (not isinstance(d, ast.Call) or not isinstance(d.func, ast.Attribute)
+                or not isinstance(d.func.value, ast.Name) or d.func.value.id != app
+                or d.func.attr != "command" or d.args or d.keywords):
+            self.error(fn, "Typer requires exactly @app.command() without options or other decorators")
+        args = fn.args
+        if (len(args.args) != 1 or args.posonlyargs or args.kwonlyargs or args.vararg
+                or args.kwarg or args.defaults or args.kw_defaults or getattr(fn,"type_params",[])):
+            self.error(fn, "Typer command requires one required ordinary positional str argument")
+        arg = args.args[0]
+        if (not isinstance(arg.annotation, ast.Name) or arg.annotation.id != "str"
+                or (fn.returns is not None and not (isinstance(fn.returns, ast.Constant) and fn.returns.value is None))
+                or self.declared("str") or self.declared("__builtins__") or self.declared("__name__")):
+            self.error(fn, "Typer supports only unshadowed builtin str annotation and None/omitted return annotation")
+        for name in (fn.name, arg.arg):
+            if (not self.public_ascii_name(name) or len(name) > 64 or name in vars(builtins)
+                    or name == app):
+                self.error(fn, "Typer command and parameter need public ASCII non-builtin names of 1..64 bytes")
+        if any(isinstance(n, ast.Name) and n.id == app for stmt in fn.body for n in ast.walk(stmt)):
+            self.error(fn, "Typer app objects are not values, and commands cannot access or mutate the app")
+        invoke = tail[2]
+        if isinstance(invoke, ast.If):
+            test = invoke.test
+            if (len(invoke.body) != 1 or invoke.orelse or not isinstance(test, ast.Compare)
+                    or not isinstance(test.left, ast.Name) or test.left.id != "__name__"
+                    or len(test.ops) != 1 or not isinstance(test.ops[0], ast.Eq)
+                    or len(test.comparators) != 1 or not isinstance(test.comparators[0], ast.Constant)
+                    or test.comparators[0].value != "__main__"):
+                self.error(invoke, "Typer invocation guard must be exactly if __name__ == '__main__': app()")
+            invoke = invoke.body[0]
+        if (not isinstance(invoke, ast.Expr) or not isinstance(invoke.value, ast.Call)
+                or not isinstance(invoke.value.func, ast.Name) or invoke.value.func.id != app
+                or invoke.value.args or invoke.value.keywords):
+            self.error(invoke, "Typer command must end in one direct zero-argument app() invocation")
+        fields = {field:getattr(fn,field) for field in fn._fields}
+        fields["decorator_list"] = []
+        if fn.returns is None:
+            fields["returns"] = ast.copy_location(ast.Constant(value=None), fn)
+        lowered = ast.copy_location(ast.FunctionDef(**fields), fn)
+        self.typer_app, self.typer_callback, self.typer_invocation = app, fn.name, invoke.value
+        self.needs_typer = self.needs_sys = True
+        return [*prefix, lowered]
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
         main_nodes: list[ast.stmt] = []
-        for node in self.strip_docstring(tree.body):
+        entries = self.strip_docstring(tree.body)
+        if any((isinstance(n, ast.Import) and any(a.name == "typer" for a in n.names))
+               or (isinstance(n, ast.ImportFrom) and not n.level and n.module == "typer") for n in entries):
+            entries = self.prepare_typer(entries)
+        for node in entries:
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 self.register_import(node, after_code=bool(main_nodes))
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -5018,6 +5107,9 @@ class Compiler:
         funcs = [self.compile_function(fn) for fn in (*self.functions.values(), *self.async_functions.values())]
         scope = Scope(self)
         main_body = self.block(main_nodes, scope)
+        if self.typer_invocation is not None:
+            fn = self.functions[self.typer_callback]
+            main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
         # Keep file paths private and the result reproducible across directories.
         source_literal = rust_string(self.source_path.name.encode("utf-8", "backslashreplace").decode())
         a1_runtime: list[str] = []
@@ -5063,6 +5155,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_typer, "py_typer", "typer.rs"),
                                          (self.needs_click, "py_click", "click.rs"),
                                          (self.needs_rich, "py_rich", "rich.rs"),
                                          (self.needs_termcolor, "py_termcolor", "termcolor.rs"),
