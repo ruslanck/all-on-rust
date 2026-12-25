@@ -2342,6 +2342,39 @@ kwargs, хранение/изменение Dict, вложенные слова�
 3.12.16; независимый Rust, без кода/данных пакета и Python runtime.
 Linux x86_64 проверен; Windows нет.
 
+## arrow: непосредственное форматирование UTC timestamp
+
+~~~python
+from arrow import get
+print(get("2024-02-29T24:00:00Z").isoformat())  # 2024-03-01T00:00:00+00:00
+print(get("2024-02-29T12:23:34.1+00:00").isoformat())  # 2024-02-29T12:23:34.100000+00:00
+~~~
+
+Поддерживается только непосредственное `get(str).isoformat()`:
+один позиционный str, без других аргументов у обоих вызовов.
+Точная ASCII-грамматика: YYYY-MM-DDTHH:MM:SS, необязательная точка
+и 1–6 цифр дробной части секунд, затем строго `Z` или `+00:00`.
+Григорианская дата 0001–9999, полные часы/минуты/секунды;
+24:00:00 с нулевой дробной частью переносится на следующий день,
+с проверкой переполнения года. Остальные часы 00–23,
+минуты и секунды 00–59. Вывод всегда с суффиксом +00:00,
+дробная часть отсутствует при нуле, иначе ровно шесть цифр.
+Строка вычисляется один раз; проверка и форматирование выполняются
+в Rust, включая диагностические ошибки календаря и времени.
+Остальные форматы (включая пробел вместо T, отсутствующий UTC-маркер,
+ненулевые смещения, больше шести дробных цифр), часовые зоны,
+обращения к часам ОС, хранимые Arrow-объекты, иные параметры и API
+не поддерживаются. Для иных строк явная ошибка ограничения подмножества.
+Ни Python runtime, ни данные tzdata в сгенерированном Rust не нужны.
+
+Проверки использовали CPython 3.12.16 и официальные чистые колёса
+Arrow 1.4.0 SHA-256 `749f0769958ebdc79c173ff0b0670d59051a535fa26e8eba02953dc19eb43205`,
+python-dateutil 2.9.0.post0 `a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427`,
+six 1.17.0 `4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274`,
+tzdata 2026.2 `bbe9af844f658da81a5f95019480da3a89415801f6cc966806612cc7169bffe7`.
+Они используются только в эталонных синтетических тестах; Linux x86_64
+проверен, Windows нет.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -3673,6 +3706,7 @@ python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-no
 python3 tests/pyrsistent_conformance.py --reference /path/to/pyrsistent-0.20.0-py3-none-any.whl
 python3 tests/munch_conformance.py --reference /path/to/munch-4.0.0-py2.py3-none-any.whl
 python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-any.whl
+python3 tests/arrow_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/six_conformance.py --reference /path/to/six-1.17.0-py2.py3-none-any.whl
 python3 tests/boltons_conformance.py --reference /path/to/boltons-26.2.0-py3-none-any.whl
 python3 tests/more_itertools_conformance.py  # эталон more-itertools 11.2.1

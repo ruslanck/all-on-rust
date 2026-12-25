@@ -318,6 +318,7 @@ BOLTONS_IMPORT = "boltons.iterutils"
 BOLTONS_PACKAGE = ("boltons", "<package>")
 MUNCH_REQUIRED_USE = 'immediate Munch(one positional inline dict display).field; 0..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Munch method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins, missing field raises AttributeError; no dynamic keys, stored Munch, mutation, other options or APIs'
 ADDICT_REQUIRED_USE = 'immediate Dict(one positional inline dict display).existing_field; 1..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Dict method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins; no dynamic keys, missing/autovivification, stored Dict, mutation, other options or APIs'
+ARROW_REQUIRED_USE = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
 SIX_REQUIRED_USE = 'iteritems(inline str->int dict display) in direct for with two distinct simple name targets; 0..4096 pairs, keys <=4096 UTF-8 bytes, i128 nonbool values, first insertion order/last duplicate value, all inputs evaluated once left-to-right before loop; isinstance(supported str/int/bool/float/complex/bytes/None expression, imported string_types) with unshadowed builtin, evaluate once; no saved dict/iterator/type tuple, kwargs, unpacking dict, mutation, other types or APIs'
 BOLTONS_REQUIRED_USE = 'chunked(inline int list/tuple or named list[int], int size) in direct for; 0..4096 signed i128 integer items, size 1..4096, source then size evaluated once, eager snapshot after size, fresh mutable list[int] per group, final partial; no stored outer list, count/fill/other options or APIs'
 RICH_IMPORT = "rich.text"
@@ -450,6 +451,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
     "munch": ModuleAdapter({}, {"Munch": 1}),
     "addict": ModuleAdapter({}, {"Dict": 1}),
+    "arrow": ModuleAdapter({}, {"get": 1}),
     "six": ModuleAdapter({}, {"iteritems": 1}, classinfo=("string_types",)),
     "boltons": ModuleAdapter({}, {"chunked": 2}),
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
@@ -640,6 +642,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MUNCH_REQUIRED_USE} if name == "munch" else {}),
                 **({"required_use": ADDICT_REQUIRED_USE} if name == "addict" else {}),
+                **({"required_use": ARROW_REQUIRED_USE} if name == "arrow" else {}),
                 **({"required_use": SIX_REQUIRED_USE} if name == "six" else {}),
                 **({"required_use": BOLTONS_REQUIRED_USE} if name == "boltons" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
@@ -947,6 +950,7 @@ class Compiler:
         self.needs_date = False
         self.needs_munch = False
         self.needs_addict = False
+        self.needs_arrow = False
         self.needs_six = False
         self.needs_boltons = False
         self.needs_more_itertools = False
@@ -1236,7 +1240,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
+            if binding[0] in {"pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "arrow"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -3630,6 +3634,16 @@ class Compiler:
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("arrow", "get")):
+            inner = node.func.value
+            if (node.func.attr != "isoformat" or node.args or node.keywords
+                    or len(inner.args) != 1 or inner.keywords
+                    or isinstance(inner.args[0], ast.Starred)):
+                self.error(node, "arrow requires immediate get(one positional str).isoformat()")
+            value = self.require(self.expr(inner.args[0], scope), Type.STR, inner.args[0])
+            self.needs_arrow = True
+            return Value(Type.STR, f"py_arrow::isoformat({value}, {self.location(inner)})")
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func) == ("structlog", "ReturnLogger")):
             constructor = node.func.value
             if node.func.attr != "info" or constructor.args or constructor.keywords:
@@ -3690,6 +3704,8 @@ class Compiler:
             self.error(node, "colorlog formatter and INFO LogRecord are supported only in immediate format call")
         if binding == ("munch", "Munch"):
             self.error(node, "munch Munch is supported only in immediate public field reads")
+        if binding == ("arrow", "get"):
+            self.error(node, "arrow.get is supported only in immediate .isoformat() calls")
         if binding == ("addict", "Dict"):
             self.error(node, "addict Dict is supported only in immediate existing-field reads")
         if binding == ("wrapt", "ObjectProxy"):
@@ -5836,6 +5852,7 @@ class Compiler:
                                          (self.needs_date, "py_date", "date.rs"),
                                          (self.needs_munch, "py_munch", "munch.rs"),
                                          (self.needs_addict, "py_addict", "addict.rs"),
+                                         (self.needs_arrow, "py_arrow", "arrow.rs"),
                                          (self.needs_six, "py_six", "six.rs"),
                                          (self.needs_boltons, "py_boltons", "boltons.rs"),
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),

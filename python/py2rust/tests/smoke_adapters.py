@@ -277,6 +277,7 @@ def main():
                 "tqdm": ([], ["tqdm"]),
                 "munch": ([], ["Munch"]),
                 "addict": ([], ["Dict"]),
+                "arrow": ([], ["get"]),
                 "wrapt": ([], ["ObjectProxy"]),
                 "structlog": ([], ["ReturnLogger"]),
                 "loguru": ([], []),
@@ -347,6 +348,8 @@ def main():
                     expected["required_use"] = 'immediate Munch(one positional inline dict display).field; 0..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Munch method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins, missing field raises AttributeError; no dynamic keys, stored Munch, mutation, other options or APIs'
                 if name == "addict":
                     expected["required_use"] = 'immediate Dict(one positional inline dict display).existing_field; 1..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Dict method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins; no dynamic keys, missing/autovivification, stored Dict, mutation, other options or APIs'
+                if name == "arrow":
+                    expected["required_use"] = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
                 if name == "wrapt":
                     expected["required_use"] = 'immediate ObjectProxy(one positional int/i128, bool, str, or list[int] expression).__wrapped__; evaluate once and return original supported value, list aliases retained; 0..65536 UTF-8 bytes for str, 0..4096 list items; no stored proxy, forwarded attributes, proxy mutation, other types/options or APIs'
                 if name == "structlog":
@@ -2572,6 +2575,63 @@ print(True or bool(D({"a":1//0}).a))
             path.write_text(addict_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_addict' not in b.stdout
         check('addict: unused imports change no generated code',addict_lazy)
+        arrow_prefix='import arrow as A\nfrom arrow import get as G\n'
+        def arrow_native_smoke():
+            folder,path=case(arrow_prefix+'''def timestamp(s: str) -> str:
+    print("value", s)
+    return s
+print(G(timestamp("2024-02-29T24:00:00Z")).isoformat())
+print(A.get("0001-01-01T00:00:00+00:00").isoformat())
+print(G("9999-12-31T23:59:59.999999Z").isoformat())
+print(G("2024-02-29T12:23:34.1Z").isoformat())
+print(G("2024-02-29T12:23:34.000000+00:00").isoformat())
+print(False and bool(G(timestamp("invalid")).isoformat()))
+print(True or bool(G(timestamp("invalid")).isoformat()))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_arrow' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'value 2024-02-29T24:00:00Z\n2024-03-01T00:00:00+00:00\n0001-01-01T00:00:00+00:00\n9999-12-31T23:59:59.999999+00:00\n2024-02-29T12:23:34.100000+00:00\n2024-02-29T12:23:34+00:00\nFalse\nTrue\n',desc(got)
+        check('arrow: UTC timestamp native formatting and midnight rollover',arrow_native_smoke)
+        for statement in (
+            'stored=G("2024-01-01T00:00:00Z")','print(G)','G()','G(1).isoformat()',
+            'G(True).isoformat()','G(b"2024-01-01").isoformat()','G("2024", "YYYY").isoformat()',
+            'G("2024",tzinfo="UTC").isoformat()','G(*["2024"]).isoformat()','G("2024",**{}).isoformat()',
+            'G("2024").isoformat(" ")','G("2024").isoformat(timespec="seconds")','G("2024").format()',
+            'G("2024").datetime','G("2024").isoformat','A.now()','A.utcnow()',
+            'from arrow import *','from arrow import Arrow','from arrow.api import get',
+            'import arrow as print','from arrow import get as __annotations__',
+            'G=2','G(open("MUST_NOT_EXIST","w")).isoformat()',
+        ):
+            check('arrow: atomic reject '+statement[:90],rejection,arrow_prefix+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        for s,token in (
+            ('0000-01-01T00:00:00Z',b'ValueError: year 0 is out of range'),
+            ('2024-13-01T00:00:00Z',b'ValueError: month must be in 1..12'),
+            ('2023-02-29T00:00:00Z',b'ValueError: day is out of range for month'),
+            ('2024-01-01T25:00:00Z',b'ValueError: hour must be in 0..23'),
+            ('2024-01-01T00:60:00Z',b'ValueError: minute must be in 0..59'),
+            ('2024-01-01T00:00:60Z',b'ValueError: second must be in 0..59'),
+            ('2024-01-01T24:01:00Z',b'ParserError: Midnight at the end of day must not contain minutes'),
+            ('2024-01-01T24:00:01Z',b'ParserError: Midnight at the end of day must not contain seconds'),
+            ('2024-01-01T24:00:00.1Z',b'ParserError: Midnight at the end of day must not contain microseconds'),
+            ('9999-12-31T24:00:00Z',b'OverflowError: date value out of range'),
+            ('2024-01-01T00:00:00+01:00',b'in supported subset'),
+            ('2024-01-01T00:00:00.1234567Z',b'in supported subset'),
+            ('2024-01-01',b'in supported subset'),
+            ('2024-01-01 00:00:00Z',b'in supported subset'),
+            ('2024-01-01T00:00:00z',b'in supported subset'),
+            ('２０２４-01-01T00:00:00Z',b'in supported subset'),
+        ):
+            check('arrow: reject timestamp '+s,runtime_reject,arrow_prefix+f'print(G({s!r}).isoformat())\n',3,token)
+        def arrow_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(arrow_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_arrow' not in b.stdout
+        check('arrow: unused imports change no generated code',arrow_lazy)
         wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
         def wrapt_native_smoke():
             folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:
