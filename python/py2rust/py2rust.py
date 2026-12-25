@@ -573,6 +573,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "toml": ModuleAdapter({}, {"loads": 1}),
     "tomli": ModuleAdapter({}, {"loads": 1}),
     "tomli_w": ModuleAdapter({}, {"dumps": 1}),
+    "tomlkit": ModuleAdapter({}, {"parse": 1, "dumps": 1}),
     "tomllib": ModuleAdapter({}, {"loads": 1}),
     "configparser": ModuleAdapter({}, {"ConfigParser": 0}),
     "shlex": ModuleAdapter({}, {"split": 1}),
@@ -768,6 +769,7 @@ def capabilities() -> dict:
                 **({"required_use": 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'} if name == "toml" else {}),
                 **({"required_use": 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'} if name == "tomli" else {}),
                 **({"required_use": 'dumps(one positional inline dict display of 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and typed str/i128/bool values); each value evaluated once in order, str <=4096 UTF-8 bytes; default key quoting and escaping, no kwargs, duplicates, floats, unpacking, nested values, files or other API'} if name == "tomli_w" else {}),
+                **({"required_use": 'immediate dumps(parse(one positional ASCII TOML literal <=4096 bytes)); printable ASCII, LF/CRLF, comments, unique bare keys and one-level tables, canonical signed decimal i128/bool/restricted quoted str without escapes; unchanged source only, no stored documents or other grammar/API'} if name == "tomlkit" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1053,6 +1055,7 @@ class Compiler:
         self.needs_graphlib = False
         self.needs_colorsys = False
         self.needs_toml = False
+        self.needs_tomlkit = False
         self.needs_tomli_w = False
         self.needs_config = False
         self.needs_shlex = False
@@ -1316,6 +1319,8 @@ class Compiler:
                 self.error(alias, "tomli imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "tomli_w" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "tomli_w imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "tomlkit" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "tomlkit imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
@@ -3215,6 +3220,54 @@ class Compiler:
         self.needs_tomli_w = True
         return Value(Type.STR, f"py_tomli_w::dumps(vec![{', '.join(pairs)}], {self.location(node)})")
 
+    def tomlkit_roundtrip(self, node: ast.Call) -> Value:
+        # Only the immediate, unmodified parse/dumps composition is represented.
+        # The checked source is parsed again by the standalone Rust binary,
+        # then serialized by retaining its original lexemes and trivia.
+        if len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Call):
+            self.error(node, "tomlkit requires immediate dumps(parse(one positional literal str))")
+        parse = node.args[0]
+        if (self.module_member(parse.func) != ("tomlkit", "parse") or len(parse.args) != 1
+                or parse.keywords or not isinstance(parse.args[0], ast.Constant)
+                or type(parse.args[0].value) is not str):
+            self.error(parse, "tomlkit.parse needs one positional ASCII TOML string literal")
+        arg = parse.args[0]
+        doc = arg.value
+        if not doc.isascii() or len(doc) > 4096:
+            self.error(arg, "tomlkit literal must be ASCII and at most 4096 bytes")
+        root_names: set[str] = set()
+        keys = root_names
+        name = r"[A-Za-z0-9_-]{1,64}"
+        tail = r" *(?:#.*)?"
+        text = r"[A-Za-z0-9 _.,:/@+!?=#%&*(){}<>;-]*"
+        pair = re.compile(rf" *(?P<key>{name}) *= *(?:true|false|(?P<num>[+-]?(?:0|[1-9][0-9]*))|\"{text}\"|'{text}'){tail}")
+        table = re.compile(rf" *\[ *({name}) *\]{tail}")
+        for line_no, line in enumerate(doc.replace("\r\n", "\n").split("\n"), 1):
+            if any(not " " <= c <= "~" for c in line):
+                self.error(arg, f"tomlkit unsupported character on line {line_no}")
+            if re.fullmatch(tail, line):
+                continue
+            group = table.fullmatch(line)
+            if group is not None:
+                if group[1] in root_names:
+                    self.error(arg, f"tomlkit duplicate table or scalar collision on line {line_no}")
+                root_names.add(group[1])
+                keys = set()
+                continue
+            field = pair.fullmatch(line)
+            if field is None:
+                self.error(arg, f"tomlkit unsupported literal grammar on line {line_no}")
+            if field["key"] in keys:
+                self.error(arg, f"tomlkit duplicate key on line {line_no}")
+            if field["num"] is not None:
+                raw = field["num"]
+                if len(raw) > 40 or not INT_MIN <= int(raw) <= INT_MAX:
+                    self.error(arg, f"tomlkit integer outside signed i128 range on line {line_no}")
+            keys.add(field["key"])
+        self.needs_toml = True
+        self.needs_tomlkit = True
+        return Value(Type.STR, f"py_tomlkit::roundtrip({rust_string(doc)}, {self.location(node)})")
+
     def toml_loads(self, node: ast.Call) -> Value:
         if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
             self.error(node, "tomllib.loads needs one positional TOML string literal")
@@ -4876,6 +4929,10 @@ class Compiler:
             return self.legacy_toml_loads(node, "tomli")
         if binding == ("tomli_w", "dumps"):
             return self.tomli_w_dumps(node, scope)
+        if binding == ("tomlkit", "dumps"):
+            return self.tomlkit_roundtrip(node)
+        if binding == ("tomlkit", "parse"):
+            self.error(node, "use tomlkit.parse(literal) immediately within tomlkit.dumps")
         if binding == ("tomllib", "loads"):
             return self.toml_loads(node)
         if binding == ("configparser", "ConfigParser"):
@@ -5355,6 +5412,8 @@ class Compiler:
                 self.error(node, "module annotations with tomli require an unshadowed __annotations__")
             if any(mod == "tomli_w" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomli_w require an unshadowed __annotations__")
+            if any(mod == "tomlkit" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with tomlkit require an unshadowed __annotations__")
             if any(mod == "tomllib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
             if any(mod == "html" for mod, _ in self.imports.values()):
@@ -6307,6 +6366,7 @@ class Compiler:
                                          (self.needs_tempfile, "py_tempfile", "tempfile.rs"),
                                          (self.needs_glob, "py_glob", "glob.rs"),
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
+                                         (self.needs_tomlkit, "py_tomlkit", "tomlkit.rs"),
                                          (self.needs_tomli_w, "py_tomli_w", "tomli_w.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),

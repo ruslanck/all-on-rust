@@ -2832,6 +2832,45 @@ Python или сторонние crates. Нет поддержки произв�
 `188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90`.
 Windows не проверен.
 
+## tomlkit: подмножество tomlkit 0.15.3
+
+~~~python
+from tomlkit import parse, dumps
+
+print(dumps(parse('# desk\n[room]\ncapacity = +12 # people')))
+~~~
+
+Поддерживается только непосредственное `dumps(parse(...))` с одним
+позиционным строковым литералом ASCII до 4096 байт. Допустимы
+пробелы, пустые строки, LF/CRLF (включая смешанные), ASCII-комментарии
+`#`, уникальные bare-имена ключей и одноуровневых таблиц из 1..64
+букв ASCII, цифр, дефисов или подчёркиваний, целые signed i128
+со знаком или без него, без ведущих нулей/разделителей, `true`, `false`,
+однострочные строки в одинарных/двойных кавычках без экранирования.
+Содержимое строк (включая пустые) ограничено ASCII-буквами, цифрами,
+пробелом и символами `_.,:/@+!?=#%&*(){}<>;-`.
+Ключи верхнего уровня перед первым заголовком таблицы; имена таблиц
+уникальны и не совпадают с ключами верхнего уровня. Дубликаты
+ключей в рамках одной таблицы запрещены.
+
+В Rust вызывается ранее реализованный нативный парсер `tomllib.rs`;
+для неизменённого документа сериализация сохраняет исходные лексемы,
+порядок, пробелы, кавычки, комментарии и окончания строк побайтно.
+Это строго ограниченное проверенное пересечение форматов,
+не полная совместимость с парсером или ошибками tomlkit.
+Не поддерживаются хранение объекта документа, редактирование,
+доступ к его полям, иные аргументы/API, файлы, динамический ввод,
+Unicode, управляющие символы (кроме LF/CRLF), массивы, вложенные
+таблицы, числа с плавающей точкой и другие типы/синтаксис. Всё вне
+подмножества отвергается при переводе. Не помещайте секреты
+в литерал: он включается в сгенерированный Rust.
+Эталон: официальный [tomlkit 0.15.3](https://pypi.org/project/tomlkit/0.15.3/)
+на CPython 3.12.16 Linux x86_64, колесо
+`tomlkit-0.15.3-py3-none-any.whl`, SHA-256
+`a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1`.
+Windows не проверен; нет Python или сторонних библиотек Rust
+в скомпилированной программе.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4174,6 +4213,7 @@ python3 tests/ruamel_yaml_conformance.py --reference /path/to/ruamel_yaml-0.19.1
 python3 tests/tomli_w_conformance.py --reference /path/to/tomli_w-1.2.0-py3-none-any.whl
 python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
 python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl
+python3 tests/tomlkit_conformance.py --reference /path/to/tomlkit-0.15.3-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

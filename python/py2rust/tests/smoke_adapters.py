@@ -244,6 +244,7 @@ def main():
                 "toml": ([], ["loads"]),
                 "tomli": ([], ["loads"]),
                 "tomli_w": ([], ["dumps"]),
+                "tomlkit": ([], ["parse", "dumps"]),
                 "tomllib": ([], ["loads"]),
                 "configparser": ([], ["ConfigParser"]),
                 "shlex": ([], ["split"]),
@@ -508,6 +509,8 @@ def main():
                     expected["required_use"] = 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'
                 if name == "tomli_w":
                     expected["required_use"] = 'dumps(one positional inline dict display of 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and typed str/i128/bool values); each value evaluated once in order, str <=4096 UTF-8 bytes; default key quoting and escaping, no kwargs, duplicates, floats, unpacking, nested values, files or other API'
+                if name == "tomlkit":
+                    expected["required_use"] = 'immediate dumps(parse(one positional ASCII TOML literal <=4096 bytes)); printable ASCII, LF/CRLF, comments, unique bare keys and one-level tables, canonical signed decimal i128/bool/restricted quoted str without escapes; unchanged source only, no stored documents or other grammar/API'
                 if name == "tomllib":
                     expected["required_use"] = "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"
                 if name == "xml":
@@ -6387,6 +6390,43 @@ print(tw.dumps({"min":-170141183460469231731687303715884105728, "max":1701411834
             path.write_text(tw+'print(1)\n',encoding='utf-8');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_tomli_w' not in b.stdout
         check('tomli_w: unused imports do not embed serializer',tomli_w_lazy)
+        tk_header = "import tomlkit as tk\nfrom tomlkit import parse as p, dumps as d\n"
+        def tomlkit_native():
+            docs=('', '  # note\r\n\n', 'x=+0', 'a= "desk # 1"  # note\r\n[Room]\nflag=true\r\nsize=-12\n[empty]', 'a = -170141183460469231731687303715884105728\n[0]\nR=false', "  v=' spaces  '\n", '#'+'x'*4095)
+            folder,path=case(tk_header+''.join(f"print({a}({b}({doc!r})))\n" for doc,(a,b) in zip(docs,(('tk.dumps','p'),('d','tk.parse'),('d','p'),('tk.dumps','tk.parse'),('d','p'),('d','tk.parse'),('tk.dumps','p')))))
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_tomlkit' in rust.read_bytes() and b'mod py_toml {' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==('\n'.join(docs)+'\n').encode(),desc(got)
+        check('tomlkit: unchanged native roundtrip preserves trivia',tomlkit_native)
+        for doc in (
+            'a=1\na=2','[A]\n[A]','a=1\n[a]','[A]\nx=1\nx=2',
+            'a=1_000','a=01','a=0x40','a=1.5','a=2024-01-02','a=nan','a=True',
+            'a=[1]','a={b=1}','a.b=1','[a.b]','[[a]]','"a"=1','a=',
+            'a="\\n"',"a='\\u0041'",'a="é"','a="["','a=\t1','a=1\r# bad','#\x00',
+            'x=170141183460469231731687303715884105728','x=-170141183460469231731687303715884105729',
+            'a'*65+'=1','['+'a'*65+']','#'+'x'*4096,
+        ):
+            check('tomlkit: reject outside literal grammar '+repr(doc)[:90],rejection,tk_header+f"d(p({doc!r}))\n",line=3)
+        for statement in (
+            "p()", "p('a=1')", "d(p('a=1'),1)", "d(p(s='a=1'))", "d(p('a=1',1))",
+            "d(*[p('a=1')])", "d(p(*['a=1']))", "d(p(b'a=1'))", "d(p('a='+'1'))",
+            "d('a=1')", "d(p('a=1').get('a'))",
+            "x=p('a=1')","d({'a':1})", "tk.load('MUST_NOT_EXIST')",
+            "tk.dump('a')","tk.document()","from tomlkit import *",
+            "from tomlkit import load","import tomlkit as print",
+            "from tomlkit import parse as __builtins__","tk=1","p=2",'d(p(open("MUST_NOT_EXIST","w")))',
+        ):
+            check('tomlkit: atomic reject '+statement,rejection,tk_header+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        def tomlkit_inert():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(tk_header+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_tomlkit' not in b.stdout
+        check('tomlkit: unused imports do not embed parser',tomlkit_inert)
         tl = "from tomllib import loads as parse\n"
         check("tomllib: look up typed root and table keys with alias", positive, tl + """
 x = parse('color="blue"\\n[room]\\nChecked=true\\nlevel=+1_000')
