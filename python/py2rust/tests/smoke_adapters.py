@@ -278,6 +278,7 @@ def main():
                 "munch": ([], ["Munch"]),
                 "addict": ([], ["Dict"]),
                 "pendulum": ([], ["date"]),
+                "dateparser": ([], ["parse"]),
                 "isodate": ([], ["parse_date"]),
                 "iso8601": ([], ["parse_date"]),
                 "pytz": ([], ["timezone"]),
@@ -357,6 +358,8 @@ def main():
                     expected["required_use"] = 'immediate Dict(one positional inline dict display).existing_field; 1..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Dict method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins; no dynamic keys, missing/autovivification, stored Dict, mutation, other options or APIs'
                 if name == "pendulum":
                     expected["required_use"] = 'immediate date(year, month, day).add(days=n).isoformat(); four nonbool signed i128 int expressions, Gregorian years 0001..9999 and integer day arithmetic, constructor validation before evaluating days; no stored Date objects, other keywords, timezones or APIs'
+                if name == "dateparser":
+                    expected["required_use"] = "immediate parse(one positional str, languages=['en']).isoformat(); exact valid Gregorian ASCII YYYY-MM-DD, years 0001..9999; naive midnight ISO timestamp; no invalid dates, other parser forms, languages, arguments, stored datetime objects or APIs"
                 if name == "isodate":
                     expected["required_use"] = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
                 if name == "iso8601":
@@ -2662,6 +2665,54 @@ print(True or bool(D(value(0),1,1).add(days=1).isoformat()))
             path.write_text(pendulum_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_pendulum' not in b.stdout
         check('pendulum: unused imports change no generated code',pendulum_lazy)
+        dateparser_prefix='import dateparser as DP\nfrom dateparser import parse as D\n'
+        def dateparser_native_smoke():
+            folder,path=case(dateparser_prefix+'''def date(s: str)->str:
+    print("value",s)
+    return s
+print(D(date("2024-02-29"), languages=["en"]).isoformat())
+print(DP.parse("0001-01-01", languages=["en"]).isoformat())
+print(D("9999-12-31", languages=["en"]).isoformat())
+print(D("2000-02-29", languages=["en"]).isoformat())
+print(False and bool(D(date("invalid"), languages=["en"]).isoformat()))
+print(True or bool(D(date("invalid"), languages=["en"]).isoformat()))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_dateparser' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'value 2024-02-29\n2024-02-29T00:00:00\n0001-01-01T00:00:00\n9999-12-31T00:00:00\n2000-02-29T00:00:00\nFalse\nTrue\n',desc(got)
+        check('dateparser: native valid Gregorian complete dates',dateparser_native_smoke)
+        for statement in (
+            'stored=D("2024-01-01",languages=["en"])','print(D)','D()',
+            'D(1,languages=["en"]).isoformat()','D(True,languages=["en"]).isoformat()',
+            'D(b"2024-01-01",languages=["en"]).isoformat()','D("2024-01-02").isoformat()',
+            'D("2024-01-02",languages=["ru"]).isoformat()','D("2024-01-02",languages=["en","es"]).isoformat()',
+            'D("2024-01-02",languages=("en",)).isoformat()','D("2024-01-02",languages="en").isoformat()',
+            'D("2024-01-02",languages=[]).isoformat()','D("2024-01-02",languages=["en"],settings={}).isoformat()',
+            'D("2024-01-02",languages=["en"],date_formats=["%Y-%m-%d"]).isoformat()',
+            'D(*["2024-01-02"],languages=["en"]).isoformat()','D("2024-01-02",**{"languages":["en"]}).isoformat()',
+            'D("2024-01-02",languages=["en"]).isoformat(" ")',
+            'D("2024-01-02",languages=["en"]).strftime("%Y")','D("2024-01-02",languages=["en"]).year',
+            'D("2024-01-02",languages=["en"]).isoformat','from dateparser import *',
+            'from dateparser import DateDataParser','from dateparser.search import search_dates',
+            'import dateparser as print','from dateparser import parse as __annotations__',
+            'D=2','D(open("MUST_NOT_EXIST","w"),languages=["en"]).isoformat()',
+        ):
+            check('dateparser: atomic reject '+statement[:90],rejection,dateparser_prefix+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        for s in ('0000-01-01','2024-00-01','2024-13-01','2024-01-00','2023-02-29',
+                  '1900-02-29','2024-04-31','2024-12-32','20240101','2024-01',
+                  '2024-W01-1','2024-001','2024','２０２４-01-01','2024-01-01\x00',
+                  '2024-01-01\n','yesterday'):
+            check('dateparser: reject date '+repr(s),runtime_reject,dateparser_prefix+f'print(D({s!r},languages=["en"]).isoformat())\n',3,b'in supported subset')
+        def dateparser_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(dateparser_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_dateparser' not in b.stdout
+        check('dateparser: unused imports change no generated code',dateparser_lazy)
         isodate_prefix='import isodate as I\nfrom isodate import parse_date as D\n'
         def isodate_native_smoke():
             folder,path=case(isodate_prefix+'''def date(s: str)->str:

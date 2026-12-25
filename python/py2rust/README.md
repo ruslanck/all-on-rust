@@ -2371,6 +2371,35 @@ six 1.17.0 `4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274`,
 tzdata 2026.2 `bbe9af844f658da81a5f95019480da3a89415801f6cc966806612cc7169bffe7`.
 Linux x86_64 проверен; Windows нет.
 
+## dateparser: непосредственное форматирование абсолютной даты
+
+~~~python
+from dateparser import parse
+print(parse("2024-01-02", languages=["en"]).isoformat())  # 2024-01-02T00:00:00
+print(parse("2000-02-29", languages=["en"]).isoformat())  # 2000-02-29T00:00:00
+~~~
+
+Поддерживается только `parse(str, languages=['en']).isoformat()`:
+одна позиционная строка и один именованный параметр languages
+со строго литеральным списком из одной строки en, без аргументов
+у isoformat(). Валидная календарная дата точной ASCII-грамматики
+YYYY-MM-DD, годы 0001–9999, григорианская проверка високосных лет
+и дней месяца; результат — строка ISO без часового пояса,
+с временем 00:00:00. Строковое выражение вычисляется один раз.
+Невалидная дата или другая грамматика явно отклоняется в Rust;
+например, эвристическое распознавание 2024-13-01 из dateparser
+не входит в подмножество. Не поддерживаются None, другие языки,
+иные настройки, относительные даты, хранение datetime и иные API.
+Ни системные часы, ни локаль, ни Python runtime или внешние данные
+в сгенерированном Rust не используются.
+
+Эталонные синтетические проверки: CPython 3.12.16 Linux x86_64,
+dateparser 1.5.1, python-dateutil 2.9.0.post0, six 1.17.0, pytz 2026.6,
+tzdata 2026.6, regex 2026.1.15 (CPython 3.12 manylinux x86_64)
+и tzlocal 5.3.1, SHA-256 всех семи официальных колёс закреплены
+в tests/dateparser_conformance.py. Только эталонная сторона
+использует эти колёса без установки; Windows не проверен.
+
 ## isodate: непосредственное форматирование полной даты
 
 ~~~python
@@ -3916,6 +3945,7 @@ python3 tests/pyrsistent_conformance.py --reference /path/to/pyrsistent-0.20.0-p
 python3 tests/munch_conformance.py --reference /path/to/munch-4.0.0-py2.py3-none-any.whl
 python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-any.whl
 python3 tests/pendulum_conformance.py --reference-dir /path/to/four-pinned-wheels
+python3 tests/dateparser_conformance.py --reference-dir /path/to/seven-pinned-wheels
 python3 tests/isodate_conformance.py --reference /path/to/isodate-0.7.2-py3-none-any.whl
 python3 tests/shim_conformance.py --reference-dir /path/to/two-pinned-wheels
 python3 tests/holidays_conformance.py --reference-dir /path/to/pinned-wheels
