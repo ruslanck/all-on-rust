@@ -304,6 +304,7 @@ def main():
                 "csv": ([], ["reader"]),
                 "json": ([], ["dumps"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
+                "six": ([], ["iteritems"]),
                 "numbers": ([], []),
                 "operator": ([], [
                     "abs", "add", "concat", "contains", "eq", "floordiv", "ge", "gt", "index",
@@ -439,6 +440,9 @@ def main():
                     )
                 if name == "itertools":
                     expected["required_use"] = "for loop header (possibly inside islice)"
+                if name == "six":
+                    expected["classinfo"] = ["string_types"]
+                    expected["required_use"] = 'iteritems(inline str->int dict display) in direct for with two distinct simple name targets; 0..4096 pairs, keys <=4096 UTF-8 bytes, i128 nonbool values, first insertion order/last duplicate value, all inputs evaluated once left-to-right before loop; isinstance(supported str/int/bool/float/complex/bytes/None expression, imported string_types) with unshadowed builtin, evaluate once; no saved dict/iterator/type tuple, kwargs, unpacking dict, mutation, other types or APIs'
                 if name == "numbers":
                     expected["classinfo"] = ["Integral"]
                     expected["required_use"] = (
@@ -6613,6 +6617,64 @@ print(old[0])
                 ("dunder alias", "from copy import copy as __name__", 2),
                 ("builtin alias", "import copy as bytes", 2)]:
             check(f"copy.copy: rejects {label} without producing Rust", rejection, head + src, line=line)
+        six_prefix = 'import six as S\nfrom six import iteritems as I, string_types as T\n'
+        def six_native_smoke():
+            folder,path=case(six_prefix+'''def key(x: int) -> str:
+    print("key",x)
+    return str(x)
+def val(x: int) -> int:
+    print("val",x)
+    return x
+k="old"
+v=99
+for k,v in I({key(1):val(10),key(2):val(20),key(1):val(30),"🌎":val(40)}):
+    print(k,v)
+print(k,v)
+for [k,v] in S.iteritems({}):
+    print("bad")
+print(k,v)
+for k,v in I({"a":2,"b":3,"c":4}):
+    print(k,v)
+    if v==2:
+        continue
+    break
+print(k,v)
+print(isinstance("a",T),isinstance(7,S.string_types),isinstance(b"a",T),isinstance(None,T),isinstance(1j,T),isinstance(1.0,T),isinstance(False,T))
+print(isinstance(isinstance(str(val(2)),T),T),False and isinstance(val(3),T),isinstance(val(4),T))
+''')
+            rust=folder/'test.rs';binary=folder/'test';t=run([sys.executable,converter,path,'-o',rust],folder);assert t.returncode==0,desc(t)
+            assert b'mod py_six' in rust.read_bytes()
+            b=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert b.returncode==0,desc(b);path.unlink();elapsed['native']+=1
+            got=run([binary],folder,run_env=native_env)
+            expected='key 1\nval 10\nkey 2\nval 20\nkey 1\nval 30\nval 40\n1 30\n2 20\n🌎 40\n🌎 40\n🌎 40\na 2\nb 3\nb 3\nTrue False False False False False False\nval 2\nval 4\nFalse False False\n'.encode()
+            assert got.returncode==0 and got.stdout==expected and not got.stderr,desc(got)
+        check('six: native insertion order, duplicate, type selector, evaluation once and lazy',six_native_smoke)
+        for statement in (
+                'v=I({"a":1})','print(I({"a":1}))','for k in I({"a":1}):\n    print(k)',
+                'for k,k in I({}):\n    print(k)','for k,v,w in I({}):\n    print(k)',
+                'for k,*v in I({}):\n    print(k)','for k,v in I():\n    print(k)',
+                'for k,v in I({},{}):\n    print(k)','for k,v in I(d={}):\n    print(k)',
+                'for k,v in I(*[{}]):\n    print(k)','for k,v in I({**{}}):\n    print(k)',
+                'for k,v in I({1:2}):\n    print(k)','for k,v in I({"a":True}):\n    print(k)',
+                'for k,v in I({"a":"b"}):\n    print(k)','for k,v in I([1]):\n    print(k)',
+                'for k,v in I(open("MUST_NOT_EXIST","w")):\n    print(k)',
+                'for k,v in I({}):\n    pass\nelse:\n    pass',
+                'for k,v in I({'+','.join(['"a":1']*4097)+'}):\n    print(k)',
+                'print(T)','print(S.string_types)','x=T','T()','print(isinstance([1],T))',
+                'print(isinstance(1,T, T))','print(isinstance(1,classinfo=T))',
+                'print(isinstance(*[1],T))','print(isinstance(1,(T,)))',
+                'from six import *','from six import PY3','from six.moves import range',
+                'import six as print','from six import string_types as __builtins__',
+                'T=1','I=1','S=1'):
+            check('six: atomic reject '+statement[:140],rejection,six_prefix+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        check('six: key cap runtime reject',runtime_reject,six_prefix+'for k,v in I({'+repr('я'*2049)+':2}):\n    print(k)',3,b'key exceeds 4096 UTF-8 bytes')
+        check('six: string check preserves argument failure',runtime_reject,six_prefix+'print(isinstance(1//0,T))',3,b'division by zero')
+        def six_runtime_inclusion():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            for imp in ('import six\n','import six as S\n','from six import iteritems as I\n','from six import string_types as T\n'):
+                path.write_text(imp+'print(1)\n');b=run([sys.executable,converter,path],folder)
+                assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_six' not in b.stdout
+        check('six: unused imports leave generated source unchanged',six_runtime_inclusion)
         check("numbers.Integral: four scalar types, aliases and i128 endpoints", positive, """
             import numbers
             import numbers as ns

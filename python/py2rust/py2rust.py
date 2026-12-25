@@ -311,6 +311,7 @@ LOGURU_REQUIRED_USE = 'standalone logger.remove(), add(one positional zero-argum
 CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
 BOLTONS_IMPORT = "boltons.iterutils"
 BOLTONS_PACKAGE = ("boltons", "<package>")
+SIX_REQUIRED_USE = 'iteritems(inline str->int dict display) in direct for with two distinct simple name targets; 0..4096 pairs, keys <=4096 UTF-8 bytes, i128 nonbool values, first insertion order/last duplicate value, all inputs evaluated once left-to-right before loop; isinstance(supported str/int/bool/float/complex/bytes/None expression, imported string_types) with unshadowed builtin, evaluate once; no saved dict/iterator/type tuple, kwargs, unpacking dict, mutation, other types or APIs'
 BOLTONS_REQUIRED_USE = 'chunked(inline int list/tuple or named list[int], int size) in direct for; 0..4096 signed i128 integer items, size 1..4096, source then size evaluated once, eager snapshot after size, fresh mutable list[int] per group, final partial; no stored outer list, count/fill/other options or APIs'
 RICH_IMPORT = "rich.text"
 RICH_PACKAGE = ("rich", "<package>")
@@ -438,6 +439,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pydantic": ModuleAdapter({}, {}, class_bases=("BaseModel",)),
     "annotated_types": ModuleAdapter({}, {"Gt": 1, "MinLen": 1}),
     "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
+    "six": ModuleAdapter({}, {"iteritems": 1}, classinfo=("string_types",)),
     "boltons": ModuleAdapter({}, {"chunked": 2}),
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
@@ -622,6 +624,7 @@ def capabilities() -> dict:
                 **({"required_use": URLLIB_REQUIRED_USE} if name == "urllib" else {}),
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
+                **({"required_use": SIX_REQUIRED_USE} if name == "six" else {}),
                 **({"required_use": BOLTONS_REQUIRED_USE} if name == "boltons" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
@@ -919,6 +922,7 @@ class Compiler:
         self.needs_urllib = False
         self.needs_http = False
         self.needs_date = False
+        self.needs_six = False
         self.needs_boltons = False
         self.needs_more_itertools = False
         self.needs_toolz = False
@@ -1192,7 +1196,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"wrapt", "boltons", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
+            if binding[0] in {"six", "wrapt", "boltons", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -2582,6 +2586,27 @@ class Compiler:
             return Value(Type.STR, self.stringify(arg, node.args[0]))
         self.error(node, f"unsupported function {name!r}")
         raise AssertionError("unreachable")
+
+    def six_string_test(self, node: ast.Call, scope: Scope) -> Value:
+        if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores):
+            self.error(node, "six.string_types requires unshadowed builtin isinstance")
+        nested = False
+        while True:
+            if (node.keywords or len(node.args) != 2 or any(isinstance(a, ast.Starred) for a in node.args)
+                    or self.module_member(node.args[1]) != ("six", "string_types")):
+                self.error(node, "six.string_types requires exactly two positional arguments")
+            value_node = node.args[0]
+            if not (isinstance(value_node, ast.Call) and isinstance(value_node.func, ast.Name)
+                    and value_node.func.id == "isinstance" and len(value_node.args) == 2
+                    and self.module_member(value_node.args[1]) == ("six", "string_types")):
+                break
+            nested, node = True, value_node
+        value = self.expr(value_node, scope)
+        if value.kind not in (Type.STR, Type.INT, Type.BOOL, Type.FLOAT, Type.COMPLEX, Type.BYTES, Type.NONE):
+            self.error(value_node, "six.string_types supports only str/int/bool/float/complex/bytes/None")
+        result = "true" if not nested and value.kind == Type.STR else "false"
+        return Value(Type.BOOL, f"{{ let _ = {value.text}; {result} }}")
 
     def integral_test(self, node: ast.Call, scope: Scope) -> Value:
         # A chain of Integral tests only evaluates one source expression. Every
@@ -4107,6 +4132,8 @@ class Compiler:
             self.error(node, "use tqdm directly in a for loop with literal disable=True")
         if binding == ("toolz", "partition_all"):
             self.error(node, "use toolz.partition_all directly in a for loop")
+        if binding == ("six", "iteritems"):
+            self.error(node, "use six.iteritems directly in a two-name for loop")
         if binding == ("boltons", "chunked"):
             self.error(node, "use boltons.iterutils.chunked directly in a for loop")
         if binding == ("more_itertools", "chunked"):
@@ -4461,6 +4488,8 @@ class Compiler:
             if (self.shadowed_builtin(name, scope) or self.declared("__builtins__")
                     or (scope.signature and "__builtins__" in self.main_builtin_stores)):
                 self.error(node, "a shadowed isinstance is not the supported builtin")
+            if len(node.args) == 2 and self.module_member(node.args[1]) == ("six", "string_types"):
+                return self.six_string_test(node, scope)
             return self.integral_test(node, scope)
         if name == "complex":
             # Named user functions / explicitly imported functions won above.
@@ -4549,6 +4578,8 @@ class Compiler:
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
             if any(mod == "wrapt" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with wrapt require an unshadowed __annotations__")
+            if any(mod == "six" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with six require an unshadowed __annotations__")
             if any(mod == "structlog" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with structlog require an unshadowed __annotations__")
             if any(mod == "tqdm" for mod, _ in self.imports.values()):
@@ -4732,9 +4763,52 @@ class Compiler:
                 i += 1
         return True
 
+    def six_items_loop(self, node: ast.For, call: ast.Call, scope: Scope) -> list[str]:
+        if (not isinstance(node.target, (ast.List, ast.Tuple)) or len(node.target.elts) != 2
+                or any(not isinstance(t, ast.Name) for t in node.target.elts)
+                or node.target.elts[0].id == node.target.elts[1].id):
+            self.error(node.target, "six.iteritems requires exactly two distinct simple name targets")
+        if len(call.args) != 1 or call.keywords or isinstance(call.args[0], ast.Starred):
+            self.error(call, "six.iteritems requires exactly one positional inline dict display")
+        source = call.args[0]
+        if (not isinstance(source, ast.Dict) or len(source.keys) > 4096
+                or any(key is None for key in source.keys)):
+            self.error(source, "six.iteritems requires an inline str-to-int dict display of 0..4096 explicit pairs")
+        pairs = []
+        all_literal = all(isinstance(k, ast.Constant) and type(k.value) is str for k in source.keys) and all(
+            (isinstance(v, ast.Constant) and type(v.value) is int)
+            or (isinstance(v, ast.UnaryOp) and isinstance(v.op, (ast.UAdd, ast.USub))
+                and isinstance(v.operand, ast.Constant) and type(v.operand.value) is int)
+            for v in source.values)
+        for key, value in zip(source.keys, source.values):
+            k = self.require(self.expr(key, scope), Type.STR, key)
+            v = self.require(self.expr(value, scope), Type.INT, value)
+            if all_literal:
+                # Large literal displays become static data; the checked
+                # expressions above still validate scalar and i128 bounds.
+                num = value.value if isinstance(value, ast.Constant) else (
+                    -value.operand.value if isinstance(value.op, ast.USub) else value.operand.value)
+                pairs.append(f"({rust_string(key.value)}, {num}_i128)")
+            else:
+                pairs.append(f"({k}, {v})")
+        self.needs_six = True
+        iterator = (f"py_six::items_literals(&[{', '.join(pairs)}], {self.location(call)})" if all_literal
+                    else f"py_six::items(vec![{', '.join(pairs)}], {self.location(call)})")
+        k_var = scope.bind(node.target.elts[0], Type.STR)
+        v_var = scope.bind(node.target.elts[1], Type.INT)
+        k_item, v_item = self.ident("key"), self.ident("value")
+        scope.loop_depth += 1
+        body = self.block(node.body, scope)
+        scope.loop_depth -= 1
+        return [f"for ({k_item}, {v_item}) in {iterator} {{",
+                *self.indent([f"{k_var.rust_name} = Some({k_item});",
+                              f"{v_var.rust_name} = Some({v_item});", *body]), "}"]
+
     def for_loop(self, node: ast.For, scope: Scope) -> list[str]:
         if node.orelse:
             self.error(node, "for/else is not supported")
+        if isinstance(node.iter, ast.Call) and self.module_member(node.iter.func) == ("six", "iteritems"):
+            return self.six_items_loop(node, node.iter, scope)
         if not isinstance(node.target, ast.Name):
             self.error(node.target, "loop target must be a simple variable name")
         call = node.iter
@@ -5510,6 +5584,7 @@ class Compiler:
                                          (self.needs_urllib, "py_urllib", "urllib_quote.rs"),
                                          (self.needs_http, "py_http", "http_status.rs"),
                                          (self.needs_date, "py_date", "date.rs"),
+                                         (self.needs_six, "py_six", "six.rs"),
                                          (self.needs_boltons, "py_boltons", "boltons.rs"),
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),

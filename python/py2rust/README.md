@@ -2178,6 +2178,47 @@ CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
 `python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl`
 загружает проверенный wheel только через PYTHONPATH эталона (без установки).
 
+## six: Python 3, ограниченные iteritems и string_types
+
+~~~python
+import six
+from six import iteritems, string_types
+for key, value in iteritems({"first": 1, "second": 2, "first": 3}):
+    print(key, value)
+print(isinstance("текст", six.string_types))  # True
+print(isinstance(123, string_types))        # False
+~~~
+
+Разрешён только прямой `for key, value in six.iteritems({...})` (включая
+`for [key, value] ...`); цели — два различных простых имени. Единственный
+позиционный аргумент — inline отображение из 0–4096 явно перечисленных
+пар str→int/i128 (не bool). Ключи до 4096 байт UTF-8 каждый, любые
+допустимые Unicode-скаляры, включая пустую строку и NUL. Вычисление
+всех пар слева направо один раз до входа в цикл; после вычисления
+дубликат ключа заменяет только значение, не его первую позицию. Порядок
+вставки, пустой источник, break/continue и последняя присвоенная пара
+сохраняются. Превышение лимита строки явно отклоняется после вычисления
+пар, до тела цикла. Нет общего типа dict, именованного словаря,
+распаковки **, сохранённой пары/итератора, произвольных iterable,
+других типов ключа/значения, мутаций словаря или kwargs.
+
+`isinstance(value, six.string_types)` разрешён только с непереопределённой
+встроенной функцией и непосредственно импортированным селектором
+string_types. Для поддерживаемых строк возвращает True, для
+int/bool/float/complex/bytes/None — False. Значение вычисляется один раз,
+включая побочные эффекты и ошибки; ленивые ветки остаются ленивыми.
+Однородные вложенные проверки string_types поддерживаются; нет общего
+кортежа типов, classinfo-сочетаний или объектов типов. Псевдонимы
+`import six as S`, `from six import iteritems as I, string_types as T`
+поддержаны для публичных ASCII-имён без shadowing встроенных и специальных
+имён. Другие API явно отклоняются.
+
+Официальное чистое колесо six 1.17.0, SHA-256
+`4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274`,
+использовано только в синтетических эталонных проверках CPython 3.12.16.
+Независимый Rust, без кода/данных пакета и Python runtime. Linux x86_64
+проверен; Windows нет.
+
 ## boltons.iterutils: группы целых с остатком
 
 ~~~python
@@ -3463,6 +3504,7 @@ python3 tests/bidict_conformance.py --reference-wheel /path/to/bidict-0.24.1-py3
 python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedcontainers-2.4.0-py2.py3-none-any.whl
 python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl
 python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl
+python3 tests/six_conformance.py --reference /path/to/six-1.17.0-py2.py3-none-any.whl
 python3 tests/boltons_conformance.py --reference /path/to/boltons-26.2.0-py3-none-any.whl
 python3 tests/more_itertools_conformance.py  # эталон more-itertools 11.2.1
 python3 tests/dateutil_conformance.py         # эталон python-dateutil 4.0.0
