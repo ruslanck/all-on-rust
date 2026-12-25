@@ -2371,6 +2371,33 @@ six 1.17.0 `4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274`,
 tzdata 2026.2 `bbe9af844f658da81a5f95019480da3a89415801f6cc966806612cc7169bffe7`.
 Linux x86_64 проверен; Windows нет.
 
+## isodate: непосредственное форматирование полной даты
+
+~~~python
+from isodate import parse_date
+print(parse_date("2024-02-29").isoformat())  # 2024-02-29
+print(parse_date("2024-00-31").isoformat())  # 2024-01-31
+~~~
+
+Поддерживается только непосредственное `parse_date(str).isoformat()`:
+одна позиционная строка, без других аргументов у обоих вызовов.
+Точная ASCII-грамматика YYYY-MM-DD, григорианская дата 0001–9999,
+с проверкой високосного года и границ дней месяца.
+В соответствии с isodate 0.7.2 числовой месяц 00 использует месяц
+по умолчанию (январь); остальные допустимые месяцы 01–12.
+Строка вычисляется один раз; проверка и форматирование выполняются
+в Rust, включая диагностические ошибки календаря. Иные форматы
+(сокращённые, базовые, порядковые и недельные даты, знаки,
+пробелы), параметры yeardigits/expanded/defaultmonth/defaultday,
+хранимые date-объекты и другие API не поддерживаются.
+Для иных строк явная ошибка ограничения подмножества.
+Ни Python runtime, ни внешние данные в сгенерированном Rust не нужны.
+
+Проверки использовали CPython 3.12.16 и официальное чистое колесо
+isodate 0.7.2 SHA-256 `28009937d8031054830160fce6d409ed342816b543597cece116d966c6d99e15`.
+Колесо используется только в эталонных синтетических тестах;
+Linux x86_64 проверен, Windows нет.
+
 ## arrow: непосредственное форматирование UTC timestamp
 
 ~~~python
@@ -3736,6 +3763,7 @@ python3 tests/pyrsistent_conformance.py --reference /path/to/pyrsistent-0.20.0-p
 python3 tests/munch_conformance.py --reference /path/to/munch-4.0.0-py2.py3-none-any.whl
 python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-any.whl
 python3 tests/pendulum_conformance.py --reference-dir /path/to/four-pinned-wheels
+python3 tests/isodate_conformance.py --reference /path/to/isodate-0.7.2-py3-none-any.whl
 python3 tests/arrow_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/six_conformance.py --reference /path/to/six-1.17.0-py2.py3-none-any.whl
 python3 tests/boltons_conformance.py --reference /path/to/boltons-26.2.0-py3-none-any.whl

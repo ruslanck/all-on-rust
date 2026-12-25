@@ -278,6 +278,7 @@ def main():
                 "munch": ([], ["Munch"]),
                 "addict": ([], ["Dict"]),
                 "pendulum": ([], ["date"]),
+                "isodate": ([], ["parse_date"]),
                 "arrow": ([], ["get"]),
                 "wrapt": ([], ["ObjectProxy"]),
                 "structlog": ([], ["ReturnLogger"]),
@@ -351,6 +352,8 @@ def main():
                     expected["required_use"] = 'immediate Dict(one positional inline dict display).existing_field; 1..4096 pairs, literal public ASCII keys 1..64 bytes excluding Python keywords and dict/Dict method names, nonbool signed i128 value expressions; evaluate all values once left-to-right, last duplicate wins; no dynamic keys, missing/autovivification, stored Dict, mutation, other options or APIs'
                 if name == "pendulum":
                     expected["required_use"] = 'immediate date(year, month, day).add(days=n).isoformat(); four nonbool signed i128 int expressions, Gregorian years 0001..9999 and integer day arithmetic, constructor validation before evaluating days; no stored Date objects, other keywords, timezones or APIs'
+                if name == "isodate":
+                    expected["required_use"] = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
                 if name == "arrow":
                     expected["required_use"] = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
                 if name == "wrapt":
@@ -2644,6 +2647,59 @@ print(True or bool(D(value(0),1,1).add(days=1).isoformat()))
             path.write_text(pendulum_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_pendulum' not in b.stdout
         check('pendulum: unused imports change no generated code',pendulum_lazy)
+        isodate_prefix='import isodate as I\nfrom isodate import parse_date as D\n'
+        def isodate_native_smoke():
+            folder,path=case(isodate_prefix+'''def date(s: str)->str:
+    print("value",s)
+    return s
+print(D(date("2024-02-29")).isoformat())
+print(I.parse_date("0001-01-01").isoformat())
+print(D("9999-12-31").isoformat())
+print(D("2024-00-31").isoformat())
+print(D("2000-02-29").isoformat())
+print(False and bool(D(date("invalid")).isoformat()))
+print(True or bool(D(date("invalid")).isoformat()))
+''')
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_isodate' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'value 2024-02-29\n2024-02-29\n0001-01-01\n9999-12-31\n2024-01-31\n2000-02-29\nFalse\nTrue\n',desc(got)
+        check('isodate: native complete date parsing and default January',isodate_native_smoke)
+        for statement in (
+            'stored=D("2024-01-01")','print(D)','D()','D(1).isoformat()',
+            'D(True).isoformat()','D(b"2024-01-01").isoformat()','D("2024", 4).isoformat()',
+            'D("2024", defaultmonth=1).isoformat()','D(*["2024"]).isoformat()','D("2024",**{}).isoformat()',
+            'D("2024").isoformat(" ")','D("2024").isoformat(timespec="seconds")','D("2024").strftime("%Y")',
+            'D("2024").year','D("2024").isoformat','I.parse_datetime("2024-01-01T00:00:00Z")',
+            'from isodate import *','from isodate import date_isoformat','from isodate.isodates import parse_date',
+            'import isodate as print','from isodate import parse_date as __annotations__',
+            'D=2','D(open("MUST_NOT_EXIST","w")).isoformat()',
+        ):
+            check('isodate: atomic reject '+statement[:90],rejection,isodate_prefix+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        for s,token in (
+            ('0000-01-01',b'ValueError: year 0 is out of range'),
+            ('0000-99-00',b'ValueError: year 0 is out of range'),
+            ('2024-13-01',b'ValueError: month must be in 1..12'),
+            ('2024-99-00',b'ValueError: month must be in 1..12'),
+            ('2024-01-00',b'ValueError: day is out of range for month'),
+            ('2024-00-00',b'ValueError: day is out of range for month'),
+            ('2023-02-29',b'ValueError: day is out of range for month'),
+            ('1900-02-29',b'ValueError: day is out of range for month'),
+            ('2024-04-31',b'ValueError: day is out of range for month'),
+            ('20240101',b'in supported subset'),('2024-W01-1',b'in supported subset'),
+            ('2024-001',b'in supported subset'),('2024',b'in supported subset'),
+            ('２０２４-01-01',b'in supported subset'),('2024-01-01\x00',b'in supported subset'),
+        ):
+            check('isodate: reject date '+repr(s),runtime_reject,isodate_prefix+f'print(D({s!r}).isoformat())\n',3,token)
+        def isodate_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(isodate_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_isodate' not in b.stdout
+        check('isodate: unused imports change no generated code',isodate_lazy)
         arrow_prefix='import arrow as A\nfrom arrow import get as G\n'
         def arrow_native_smoke():
             folder,path=case(arrow_prefix+'''def timestamp(s: str) -> str:
