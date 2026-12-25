@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "humanize": ([], ["intcomma"]),
                 "inflection": ([], ["underscore", "camelize"]),
                 "inflect": ([], ["engine"]),
                 "slugify": ([], ["slugify"]),
@@ -319,6 +320,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "humanize":
+                    expected["required_use"] = 'intcomma(one positional int expression) -> str; nonnegative signed-i128 0..i128::MAX, default English locale decimal ASCII comma groups of three; evaluate argument once; no bool, negative, other numeric types, string/bytes, kwargs/options, localization or other APIs'
                 if name == "inflection":
                     expected["required_use"] = 'underscore(one positional str), camelize(one positional str) -> str; default options only; 1..4096 ASCII bytes, grammar [A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)* for underscore and only _ separators for camelize; acronym and lower/digit-to-upper boundaries, lowercase underscore; camelize uppercase segment first char, preserve remainder; no Unicode, namespace, leading digit, repeated/edge separators or other APIs'
                 if name == "inflect":
@@ -2082,6 +2085,48 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        humanize_prefix="import humanize as H\nfrom humanize import intcomma as I\n"
+        def humanize_native_smoke():
+            folder,path=case(humanize_prefix+"""def seen(n: int)->int:
+    print(n)
+    return n
+n=1234567
+print(I(seen(n)),H.intcomma(0),I(999),I(1000),I(170141183460469231731687303715884105727))
+print('число: '+I(1000000+23), len(I(170141183460469231731687303715884105727)))
+for i in range(3):
+    print(I(1000+i))
+""")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            expected="1234567\n1,234,567 0 999 1,000 170,141,183,460,469,231,731,687,303,715,884,105,727\nчисло: 1,000,023 51\n1,000\n1,001\n1,002\n".encode()
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==expected,desc(actual)
+        check("humanize: bounded intcomma groups and aliases",humanize_native_smoke)
+        for statement in (
+            "I()", "I(1,2)", "I(1,ndigits=0)",
+            "I(value=1)", "I(*[1])", "I(**{})", "I(True)", "I(False)", "I(1.0)",
+            "I('1234')", "I(b'1234')", "I(None)", "I([1])", "I(1j)",
+            "I(170141183460469231731687303715884105728)",
+            "I(-170141183460469231731687303715884105729)",
+            "f=I", "H.naturalsize(1000)", "from humanize import *", "from humanize import intword",
+            "from humanize import intcomma as print", "import humanize as __annotations__",
+        ):
+            check("humanize: atomic reject "+statement,rejection,humanize_prefix+statement+"\n",line=3)
+        check("humanize: annotation shadowing",rejection,humanize_prefix+"__annotations__=1\nx: str=I(2)\n",line=4)
+        for statement in ("print(I(-1))", "print(I(-1000))", "n=5; print(I(n-6))", "print(I(-170141183460469231731687303715884105728))"):
+            check("humanize: reject negative int",runtime_reject,humanize_prefix+statement+"\n",3,b"ValueError: outside supported humanize nonnegative intcomma subset")
+        def humanize_runtime_inclusion():
+            for source,used in (("print(7)",False),("import humanize\nprint(7)",False),(humanize_prefix+"print(I(0))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_humanize" in out.stdout)==used,desc(out)
+        check("humanize: runtime included only on actual use",humanize_runtime_inclusion)
         inflection_prefix="import inflection as I\nfrom inflection import underscore as U, camelize as C\n"
         def inflection_native_smoke():
             folder,path=case(inflection_prefix+"""def seen(w: str)->str:

@@ -133,6 +133,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [wcwidth](https://pypi.org/project/wcwidth/0.9.6/) | wcwidth(str), wcswidth(str), Unicode 18.0.0, стандартная узкая ширина неоднозначных символов. |
 | [Unidecode](https://pypi.org/project/Unidecode/1.4.0/) | unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
 | [text-unidecode](https://pypi.org/project/text-unidecode/1.3/) | text_unidecode.unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
+| [humanize](https://pypi.org/project/humanize/4.17.0/) | `intcomma(int)` для неотрицательных i128, стандартные английские группы разрядов. |
 | [inflection](https://pypi.org/project/inflection/0.6.1/) | `underscore(str)` и `camelize(str)` для ограниченных ASCII-идентификаторов, стандартные параметры. |
 | [inflect](https://pypi.org/project/inflect/7.6.0/) | Только `engine().plural(str)` для списка из 139 английских существительных в нижнем регистре. |
 | [python-slugify](https://pypi.org/project/python-slugify/9.2.1/) | slugify(str) для ограниченных ASCII-имён, стандартный разделитель `-`. |
@@ -1107,6 +1108,33 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## humanize: разделение разрядов целого числа
+
+~~~python
+import humanize
+from humanize import intcomma
+print(intcomma(1234567))  # 1,234,567
+print(humanize.intcomma(0))  # 0
+~~~
+
+Только `intcomma(одно позиционное целочисленное выражение)`, включая
+явные import/from и псевдонимы. Аргумент вычисляется один раз.
+Разрешены неотрицательные целые в диапазоне 0…2¹²⁷−1 (включая 0);
+возвращается обычная строка. Десятичные цифры группируются по три справа
+налево, разделитель — ASCII-запятая стандартной английской локали,
+без ведущих нулей. Для i128::MAX результат имеет 51 символ.
+Отрицательный int отвергается при выполнении Rust с ValueError;
+за пределами диапазона действует общий контроль i128.
+bool, float, str, bytes и остальные типы, дополнительные позиционные
+и именованные параметры (в том числе `ndigits`), другие функции,
+смена локали и произвольная локализация не поддерживаются.
+Это независимо написанная группировка, а не реализация всего humanize.
+
+Сверено с humanize 4.17.0 на CPython 3.12.16 в стандартной локали.
+Официальное чистое Python-колесо проверяется по SHA-256, не устанавливается,
+не используется для генерации или копирования Rust-кода и служит
+только локальным синтетическим эталоном. Windows не проверена.
 
 ## inflection: преобразование ASCII-идентификаторов
 
@@ -2897,6 +2925,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/humanize_conformance.py --reference /path/to/humanize-4.17.0-py3-none-any.whl
 python3 tests/inflection_conformance.py --reference /path/to/inflection-0.6.1-py3-none-any.whl
 python3 tests/inflect_conformance.py --reference-dir /path/to/verified-wheels
 python3 tests/slugify_conformance.py --reference /path/to/python_slugify-9.2.1-py3-none-any.whl --dependency /path/to/text_unidecode-1.3-py2.py3-none-any.whl
