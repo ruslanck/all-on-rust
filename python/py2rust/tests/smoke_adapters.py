@@ -261,6 +261,7 @@ def main():
                 "packaging": ([], ["Version"]),
                 "platformdirs": ([], ["user_cache_dir"]),
                 "dateutil": ([], ["relativedelta"]),
+                "boltons": ([], ["chunked"]),
                 "more_itertools": ([], ["chunked"]),
                 "toolz": ([], ["partition_all"]),
                 "cachetools": ([], ["LRUCache"]),
@@ -389,6 +390,8 @@ def main():
                     expected["required_use"] = "LRUCache(int maxsize positional or maxsize=; 0..4096), str key <=4096 UTF-8 bytes, exact int/i128 values; single subscript assignment/read/del, membership without touch, len/truth/maxsize/currsize, named clear(), shared aliases; no general map or other APIs"
                 if name == "toolz":
                     expected["required_use"] = 'partition_all(int n, inline list/tuple of 0..4096 int/i128 expressions) in direct for; n within signed index-size range, n<=0 empty, n>4096 subset error; immutable int tuple groups, len/truth/index/eq-ne/display/iteration; no named source, saved iterator, kwargs or other APIs'
+                if name == "boltons":
+                    expected["required_use"] = 'chunked(inline int list/tuple or named list[int], int size) in direct for; 0..4096 signed i128 integer items, size 1..4096, source then size evaluated once, eager snapshot after size, fresh mutable list[int] per group, final partial; no stored outer list, count/fill/other options or APIs'
                 if name == "more_itertools":
                     expected["required_use"] = 'chunked(inline list/tuple of 0..4096 int/i128 expressions, int n) in direct for; 0<=n<=4096, fresh mutable list[int] per lazy group, last partial; no named source, saved iterator, strict/other keywords or other APIs'
                 if name == "dateutil":
@@ -1263,6 +1266,61 @@ print(False and bool((D.fromisoformat("0000-01-01")+R(months=1)).isoformat()))
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_dateutil {" in out.stdout)==used
         check("dateutil: runtime included only on actual use",dateutil_runtime_inclusion)
+        boltons_prefix='import boltons.iterutils\nimport boltons.iterutils as B\nfrom boltons import iterutils as U\nfrom boltons.iterutils import chunked as C\nfrom heapq import heappush, heappop\n'
+        def boltons_native_smoke():
+            folder,path=case(boltons_prefix+'''def seen(i: int) -> int:
+    print(i)
+    return i
+old=[7]
+for g in C([seen(1),seen(2),seen(3)],seen(2)):
+    alias=g
+    heappush(alias,-1)
+    print(old,g,alias)
+    old=g
+for g in U.chunked([],1):
+    print(999)
+for g in B.chunked((8,9),4096):
+    print(g)
+src=[2,3,4,5,6]
+other=src
+for g in boltons.iterutils.chunked(src,heappop(other)):
+    heappush(src,-1)
+    print(g)
+print(len(src),src==other)
+for g in C([1,2,3],2):
+    print(g)
+    break
+print(g)
+if False:
+    for g in C([1],0):
+        print(g)
+''')
+            rust=folder/'test.rs';binary=folder/'test';t=run([sys.executable,converter,path,'-o',rust],folder);assert t.returncode==0,desc(t)
+            b=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert b.returncode==0,desc(b);path.unlink();elapsed['native']+=1
+            got=run([binary],folder,run_env=native_env)
+            expected=b'1\n2\n3\n2\n[7] [-1, 2, 1] [-1, 2, 1]\n[-1, 2, 1] [-1, 3] [-1, 3]\n[8, 9]\n[3, 5]\n[4, 6]\n6 True\n[1, 2]\n[1, 2]\n'
+            assert got.returncode==0 and got.stdout==expected and not got.stderr,desc(got)
+        check('boltons: fresh eager groups, remainder, named source snapshot, aliases and order',boltons_native_smoke)
+        for statement in ('C([1],1)','g=C([1],1)','for g in C([1]):\n    print(g)',
+                          'for g in C([1],1,2):\n    print(g)','for g in C([1],size=1):\n    print(g)',
+                          'for g in C([True],1):\n    print(g)','for g in C([1],True):\n    print(g)',
+                          'for g in C([1],1.0):\n    print(g)','for g in C([1],1,fill=0):\n    print(g)',
+                          'for g in C([1],1,count=2):\n    print(g)','for g in C((1,*[2]),1):\n    print(g)',
+                          'for g in C("abc",1):\n    print(g)','for g in C(range(3),1):\n    print(g)',
+                          'for g in C(b"abc",1):\n    print(g)','for g in C(open("MUST_NOT_EXIST","w"),1):\n    print(g)',
+                          'from boltons.iterutils import chunked_iter','from boltons.iterutils import *',
+                          'from boltons.iterutils import chunked as print','from boltons import other','import boltons',
+                          'import boltons.iterutils as __annotations__','C=1'):
+            check('boltons: atomic reject '+statement,rejection,boltons_prefix+statement+'\n',line=6,marker='MUST_NOT_EXIST')
+        check('boltons: display cap rejects',rejection,boltons_prefix+'for g in C(['+','.join(['1']*4097)+'],1):\n    print(g)\n',line=6)
+        check('boltons: zero size even empty',runtime_reject,boltons_prefix+'for g in C([],0):\n    print(g)\n',6,b'ValueError: expected a positive integer chunk size')
+        check('boltons: negative size',runtime_reject,boltons_prefix+'for g in C([1],-1):\n    print(g)\n',6,b'ValueError: expected a positive integer chunk size')
+        check('boltons: size subset limit',runtime_reject,boltons_prefix+'for g in C([1],4097):\n    print(g)\n',6,b'size exceeds subset limit 4096')
+        check('boltons: named source runtime cap',runtime_reject,boltons_prefix+'a=[]\nfor i in range(4097):\n    heappush(a,i)\nfor g in C(a,1):\n    print(g)\n',9,b'source exceeds subset limit 4096')
+        def boltons_runtime_inclusion():
+            for source,used in (('print(1)',False),(boltons_prefix+'print(1)',False),(boltons_prefix+'for g in C([1],1):\n    print(g)',True)):
+                folder,path=case(source);out=run([sys.executable,converter,path],folder);assert out.returncode==0,desc(out);assert (b'mod py_boltons {' in out.stdout)==used
+        check('boltons: runtime included only on actual use',boltons_runtime_inclusion)
         chunk_prefix="from more_itertools import chunked as C\n"
         check("more_itertools: chunked aliases, final group, empty zero and evaluation order", positive, chunk_prefix+"""
 import more_itertools as M

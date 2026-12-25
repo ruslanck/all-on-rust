@@ -2095,6 +2095,41 @@ CPython 3.12.16; Rust 1.96 на Linux x86_64, Windows не проверялся.
 `python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl`
 загружает проверенный wheel только через PYTHONPATH эталона (без установки).
 
+## boltons.iterutils: группы целых с остатком
+
+~~~python
+from boltons.iterutils import chunked
+for group in chunked([1, 2, 3, 4, 5], 2):
+    print(group)
+~~~
+
+Разрешён только прямой заголовок `for group in chunked(source, size)`
+с двумя позиционными аргументами. Источник — явно записанный список
+или кортеж из 0–4096 выражений int/i128 (не bool) либо имя существующего
+`list[int]` до 4096 элементов. Размер — вычисляемый int/i128 (не bool),
+1–4096; ноль и отрицательные размеры отвергаются при выполнении даже
+на пустом источнике (`ValueError: expected a positive integer chunk size`).
+Размер больше 4096 или именованный источник больше 4096 элементов
+явно отклоняется как выход за пределы подмножества.
+
+Сначала вычисляется источник, затем размер, оба однократно; для
+именованного списка снимок берётся после вычисления размера. Все группы
+строятся сразу до начала цикла, что соответствует eager-списку boltons;
+последняя группа может быть короче. Каждая группа — новый изменяемый
+поддерживаемый `list[int]`, обычные псевдонимы и мутации сохраняются;
+изменение исходного списка в теле цикла не влияет на уже построенные
+группы. Поддержаны прямой `import boltons.iterutils`, его псевдоним,
+`from boltons import iterutils` и `from boltons.iterutils import chunked`
+с публичными ASCII-псевдонимами `[A-Za-z][A-Za-z0-9_]*`, не совпадающими
+с builtin или ключевым словом. Другие типы последовательностей, сохранённый внешний список групп,
+`range`, параметры count/fill,
+другие ключевые аргументы и API явно отклоняются. Не поддерживается
+сохранение результата `chunked` вне прямого заголовка цикла.
+
+Официальное чистое колесо boltons 26.2.0 используется только как эталон
+CPython 3.12.16; SHA-256 в conformance-тесте. Нативный Rust не включает
+код пакета или Python runtime. Linux x86_64 проверен; Windows нет.
+
 ## more-itertools: группы целых чисел
 
 ```python
@@ -3343,6 +3378,7 @@ python3 tests/bidict_conformance.py --reference-wheel /path/to/bidict-0.24.1-py3
 python3 tests/sortedcontainers_conformance.py --reference-wheel /path/to/sortedcontainers-2.4.0-py2.py3-none-any.whl
 python3 tests/cachetools_conformance.py --reference-wheel /path/to/cachetools-8.0.5-py3-none-any.whl
 python3 tests/toolz_conformance.py --reference-wheel /path/to/toolz-1.2.0-py3-none-any.whl
+python3 tests/boltons_conformance.py --reference /path/to/boltons-26.2.0-py3-none-any.whl
 python3 tests/more_itertools_conformance.py  # эталон more-itertools 11.2.1
 python3 tests/dateutil_conformance.py         # эталон python-dateutil 4.0.0
 python3 tests/platformdirs_conformance.py     # эталон platformdirs 4.16.0 (см. --reference-wheel)

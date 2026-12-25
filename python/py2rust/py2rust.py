@@ -307,6 +307,9 @@ STRUCTLOG_REQUIRED_USE = 'immediate ReturnLogger().info(one positional str expre
 TQDM_REQUIRED_USE = 'immediate for over tqdm(one positional inline list/tuple display of 0..4096 int/i128 expressions, disable=True literal) or tqdm(range(1..3 positional int/i128 expressions), disable=True literal); range length <=4096, nonzero step, unshadowed builtin; evaluate inputs once in order, yield ints lazily with no progress output; no TQDM_ environment overrides, named sources, stored wrappers, options, enabled rendering or other APIs'
 LOGURU_REQUIRED_USE = 'standalone logger.remove(), add(one positional zero-argument io.StringIO buffer, format=one of five fixed literal formats), info(one positional str or literal format with one {} plus one positional str); remove default first, one active in-memory sink; Linux without LOGURU_ overrides; shared aliases/getvalue, preserve raw message and append LF; 0..65536 UTF-8 bytes message/record/stream; no real log I/O, background, other options or APIs'
 CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
+BOLTONS_IMPORT = "boltons.iterutils"
+BOLTONS_PACKAGE = ("boltons", "<package>")
+BOLTONS_REQUIRED_USE = 'chunked(inline int list/tuple or named list[int], int size) in direct for; 0..4096 signed i128 integer items, size 1..4096, source then size evaluated once, eager snapshot after size, fresh mutable list[int] per group, final partial; no stored outer list, count/fill/other options or APIs'
 RICH_IMPORT = "rich.text"
 RICH_PACKAGE = ("rich", "<package>")
 RICH_REQUIRED_USE = 'immediate rich.text.Text(one positional str expression).plain -> str; 0..4096 UTF-8 bytes before filtering; remove exactly U+0007 U+0008 U+000B U+000C U+000D, preserve all other Unicode scalar values; evaluate once; no stored Text, styles, markup, spans, rendering, options or other APIs'
@@ -433,6 +436,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pydantic": ModuleAdapter({}, {}, class_bases=("BaseModel",)),
     "annotated_types": ModuleAdapter({}, {"Gt": 1, "MinLen": 1}),
     "typing_extensions": ModuleAdapter({}, {"get_origin": 1, "get_args": 1}),
+    "boltons": ModuleAdapter({}, {"chunked": 2}),
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
@@ -614,6 +618,7 @@ def capabilities() -> dict:
                 **({"required_use": URLLIB_REQUIRED_USE} if name == "urllib" else {}),
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
+                **({"required_use": BOLTONS_REQUIRED_USE} if name == "boltons" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
                 **({"required_use": COLORLOG_REQUIRED_USE} if name == "colorlog" else {}),
@@ -908,6 +913,7 @@ class Compiler:
         self.needs_urllib = False
         self.needs_http = False
         self.needs_date = False
+        self.needs_boltons = False
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
@@ -1047,6 +1053,11 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name == BOLTONS_IMPORT:
+                    bindings.append((alias, ("boltons", None) if alias.asname else BOLTONS_PACKAGE))
+                    continue
+                if alias.name == "boltons":
+                    self.error(alias, "import the supported boltons.iterutils module explicitly")
                 if alias.name == RICH_IMPORT:
                     bindings.append((alias, ("rich", None) if alias.asname else RICH_PACKAGE))
                     continue
@@ -1096,6 +1107,11 @@ class Compiler:
                     if alias.name != "logger":
                         self.error(alias, "loguru exposes only the logger singleton in this subset")
                     bindings.append((alias, ("loguru", "logger")))
+            elif module == "boltons":
+                for alias in node.names:
+                    if alias.name != "iterutils":
+                        self.error(alias, "boltons exposes only the iterutils module in this subset")
+                    bindings.append((alias, ("boltons", None)))
             elif module == "rich":
                 for alias in node.names:
                     if alias.name != "text":
@@ -1149,7 +1165,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1160,7 +1176,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding[0] == "typing" and (
                     name in vars(builtins) or (name.startswith("__") and name.endswith("__"))):
                 # For example, binding __annotations__ would change the behavior
@@ -1169,7 +1185,7 @@ class Compiler:
             if binding[0] in {"tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
+            if binding[0] in {"boltons", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -1395,7 +1411,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1408,6 +1424,10 @@ class Compiler:
                     and isinstance(receiver.value.value, ast.Name)
                     and self.imports.get(receiver.value.value.id) == XML_PACKAGE):
                 return "xml", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "iterutils"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == BOLTONS_PACKAGE):
+                return "boltons", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "text"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == RICH_PACKAGE):
@@ -4063,6 +4083,8 @@ class Compiler:
             self.error(node, "use tqdm directly in a for loop with literal disable=True")
         if binding == ("toolz", "partition_all"):
             self.error(node, "use toolz.partition_all directly in a for loop")
+        if binding == ("boltons", "chunked"):
+            self.error(node, "use boltons.iterutils.chunked directly in a for loop")
         if binding == ("more_itertools", "chunked"):
             self.error(node, "use more_itertools.chunked directly in a for loop")
         if binding == ("dateutil", "relativedelta"):
@@ -4821,6 +4843,24 @@ class Compiler:
             kind = Type.TOOLZ_GROUP
         elif isinstance(call, ast.Name) and call.id in scope.variables and scope.variables[call.id].kind == Type.TOOLZ_GROUP:
             iterator = f"({self.read_variable(call, scope).text}).cells()"
+        elif binding == ("boltons", "chunked"):
+            if (len(call.args) != 2 or call.keywords
+                    or any(isinstance(arg, ast.Starred) for arg in call.args)):
+                self.error(call, "boltons.chunked requires two positional arguments")
+            source, bound = call.args
+            if isinstance(source, (ast.List, ast.Tuple)):
+                if len(source.elts) > 4096 or any(isinstance(e, ast.Starred) for e in source.elts):
+                    self.error(source, "boltons.chunked source display supports 0..4096 int items")
+                items = [self.require(self.expr(e, scope), Type.INT, e) for e in source.elts]
+                stream = f"py_rt::IntList::new(vec![{', '.join(items)}])"
+            elif isinstance(source, ast.Name) and source.id in scope.variables and scope.variables[source.id].kind == Type.INT_LIST:
+                stream = self.require(self.expr(source, scope), Type.INT_LIST, source)
+            else:
+                self.error(source, "boltons.chunked requires inline int list/tuple or named list[int]")
+            count = self.require(self.expr(bound, scope), Type.INT, bound)
+            self.needs_boltons = True
+            iterator = f"py_boltons::chunked({stream}, {count}, {self.location(call)})"
+            kind = Type.INT_LIST
         elif binding == ("more_itertools", "chunked"):
             if (len(call.args) != 2 or call.keywords
                     or any(isinstance(arg, ast.Starred) for arg in call.args)):
@@ -5337,6 +5377,7 @@ class Compiler:
                                          (self.needs_urllib, "py_urllib", "urllib_quote.rs"),
                                          (self.needs_http, "py_http", "http_status.rs"),
                                          (self.needs_date, "py_date", "date.rs"),
+                                         (self.needs_boltons, "py_boltons", "boltons.rs"),
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
