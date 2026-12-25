@@ -133,6 +133,7 @@ rustc --edition=2021 report.rs -o report.exe
 | [wcwidth](https://pypi.org/project/wcwidth/0.9.6/) | wcwidth(str), wcswidth(str), Unicode 18.0.0, стандартная узкая ширина неоднозначных символов. |
 | [Unidecode](https://pypi.org/project/Unidecode/1.4.0/) | unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
 | [text-unidecode](https://pypi.org/project/text-unidecode/1.3/) | text_unidecode.unidecode(str) для ASCII и 54 явно выбранных кириллических букв. |
+| [termcolor](https://pypi.org/project/termcolor/3.4.0/) | colored(str, 'red', force_color=True): точные ANSI SGR строки, только красный цвет. |
 | [colorama](https://pypi.org/project/colorama/0.4.6/) | 38 явных строковых ANSI SGR-констант Fore/Back/Style; без настройки терминала. |
 | [tabulate](https://pypi.org/project/tabulate/0.10.0/) | `tabulate(литеральная таблица, tablefmt='plain')` для ограниченных печатных ASCII-текстовых ячеек. |
 | [humanize](https://pypi.org/project/humanize/4.17.0/) | `intcomma(int)` для неотрицательных i128, стандартные английские группы разрядов. |
@@ -1110,6 +1111,35 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 Для эталонной проверки используется установленный attrs 26.1.0 и CPython
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
+
+## termcolor: принудительная красная ANSI SGR-обёртка
+
+~~~python
+import termcolor
+from termcolor import colored as red
+print(red("Привет", "red", force_color=True))
+print(termcolor.colored("Текст", color="red", force_color=True))
+~~~
+
+Поддерживается только `colored(выражение str, "red", force_color=True)`
+или `colored(выражение str, color="red", force_color=True)` (порядок
+двух ключевых аргументов произвольный). Первый аргумент вычисляется
+один раз; цвет и флаг должны быть указанными литералами. Длина
+текста 0–4096 байт UTF-8. Строка Rust сохраняет все байты текста,
+включая пустую строку, Unicode, NUL и ESC, а точные коды SGR
+`ESC[31m` и `ESC[0m` добавляются слева и справа. Другие цвета,
+типы, позиционные/ключевые формы и опции (в том числе no_color,
+on_color, attrs), cprint, fg/bg, настройки терминала и другие API
+отвергаются. При большем размере — явная диагностика ValueError
+подмножества с координатой вызова. Принудительный цвет не зависит
+от NO_COLOR, FORCE_COLOR, ANSI_COLORS_DISABLED, TERM и TTY;
+формируются только байты, отображение цветов зависит от терминала.
+Отображение в консоли Windows не проверено.
+
+Реализация независимая, без Python runtime и кода/данных пакета
+termcolor в Rust. Официальное чистое колесо termcolor 3.4.0
+проверяется по SHA-256 и используется только как эталон CPython
+3.12.16 в синтетических тестах.
 
 ## colorama: строковые ANSI SGR-константы
 
@@ -3001,6 +3031,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/termcolor_conformance.py --reference /path/to/termcolor-3.4.0-py3-none-any.whl
 python3 tests/colorama_conformance.py --reference /path/to/colorama-0.4.6-py2.py3-none-any.whl
 python3 tests/tabulate_conformance.py --reference /path/to/tabulate-0.10.0-py3-none-any.whl
 python3 tests/humanize_conformance.py --reference /path/to/humanize-4.17.0-py3-none-any.whl

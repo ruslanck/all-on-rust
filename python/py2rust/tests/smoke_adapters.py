@@ -270,6 +270,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "termcolor": ([], ["colored"]),
                 "colorama": (['Back.BLACK', 'Back.BLUE', 'Back.CYAN', 'Back.GREEN', 'Back.LIGHTBLACK_EX', 'Back.LIGHTBLUE_EX', 'Back.LIGHTCYAN_EX', 'Back.LIGHTGREEN_EX', 'Back.LIGHTMAGENTA_EX', 'Back.LIGHTRED_EX', 'Back.LIGHTWHITE_EX', 'Back.LIGHTYELLOW_EX', 'Back.MAGENTA', 'Back.RED', 'Back.RESET', 'Back.WHITE', 'Back.YELLOW', 'Fore.BLACK', 'Fore.BLUE', 'Fore.CYAN', 'Fore.GREEN', 'Fore.LIGHTBLACK_EX', 'Fore.LIGHTBLUE_EX', 'Fore.LIGHTCYAN_EX', 'Fore.LIGHTGREEN_EX', 'Fore.LIGHTMAGENTA_EX', 'Fore.LIGHTRED_EX', 'Fore.LIGHTWHITE_EX', 'Fore.LIGHTYELLOW_EX', 'Fore.MAGENTA', 'Fore.RED', 'Fore.RESET', 'Fore.WHITE', 'Fore.YELLOW', 'Style.BRIGHT', 'Style.DIM', 'Style.NORMAL', 'Style.RESET_ALL'], []),
                 "tabulate": ([], ["tabulate"]),
                 "humanize": ([], ["intcomma"]),
@@ -322,6 +323,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "termcolor":
+                    expected["required_use"] = "colored(one positional str expression, literal 'red' positional or color='red', force_color=True) -> str; 0..4096 UTF-8 bytes, ANSI SGR red prefix ESC[31m and reset ESC[0m, preserve text exactly, evaluate once, ignore terminal and environment; no other types, colors, options, terminal configuration or other APIs"
                 if name == "colorama":
                     expected["required_use"] = 'direct Fore/Back/Style.NAME string constants, from colorama import namespace or module aliases; 38 explicit ASCII ANSI SGR sequences (8 standard and 8 bright Fore/Back colors plus RESET, Style.BRIGHT/DIM/NORMAL/RESET_ALL); ordinary str values; no namespace values, mutation, reflection, init/deinit, terminal translation, options or other APIs'
                 if name == "tabulate":
@@ -2091,6 +2094,54 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        termcolor_prefix="import termcolor as T\nfrom termcolor import colored as C\n"
+        def termcolor_native_smoke():
+            folder,path=case(termcolor_prefix+"""def seen(text: str)->str:
+    print('once')
+    return text
+text='Привет\x00\x1b[0m'
+print(C(seen(text), 'red', force_color=True))
+print(T.colored('', color='red', force_color=True))
+print(C('😀', force_color=True, color='red'))
+print(len(C(BOUND,'red',force_color=True)))
+""".replace("BOUND",repr("x"*4096)).replace(chr(0),r"\x00").replace(chr(27),r"\x1b"))
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            for overrides in ({},{"NO_COLOR":"1","FORCE_COLOR":"0","ANSI_COLORS_DISABLED":"1","TERM":"dumb"}):
+                actual=run([binary],folder,run_env=native_env|overrides)
+                elapsed["native"]+=1
+                expected="once\n\x1b[31mПривет\x00\x1b[0m\x1b[0m\n\x1b[31m\x1b[0m\n\x1b[31m😀\x1b[0m\n4105\n".encode()
+                assert actual.returncode==0 and not actual.stderr and actual.stdout==expected,desc(actual)
+        check("termcolor: forced red exact bytes, aliases and environment invariance",termcolor_native_smoke)
+        for statement in (
+            "C()", "C('a')", "C('a','red')", "C('a','red',force_color=False)", "C('a','red',force_color=1)",
+            "C('a','blue',force_color=True)", "C('a','red','on_black',force_color=True)",
+            "C('a','red',force_color=True,no_color=False)", "C('a','red',force_color=True,attrs=[])",
+            "C('a','red',force_color=True,on_color=None)", "C('a','red',force_color=True,**{})",
+            "C(*['a','red'],force_color=True)", "C(text='a',color='red',force_color=True)",
+            "C('a','red',color='red',force_color=True)", "C('a','r'+'ed',force_color=True)",
+            "C('a','red',force_color=2==2)", "C(1,'red',force_color=True)", "C(True,'red',force_color=True)",
+            "C(b'a','red',force_color=True)", "C(None,'red',force_color=True)",
+            "stored=C", "T.cprint('a','red',force_color=True)", "T.can_colorize(force_color=True)",
+            "from termcolor import *", "from termcolor import fg", "from termcolor import colored as print",
+            "import termcolor as __annotations__", "C(open('MUST_NOT_EXIST','w'),'red',force_color=True)",
+        ):
+            check("termcolor: atomic reject "+statement,rejection,termcolor_prefix+statement+"\n",line=3,marker="MUST_NOT_EXIST")
+        check("termcolor: annotation shadowing",rejection,termcolor_prefix+"__annotations__=1\nx: str=C('x','red',force_color=True)\n",line=4)
+        check("termcolor: byte bound",runtime_reject,termcolor_prefix+"print(C("+repr("Ж"*2049)+",'red',force_color=True))\n",3,b"ValueError: outside supported termcolor 4096-byte text subset")
+        def termcolor_lazy_module():
+            folder,path=case("print(1)\n")
+            a=run([sys.executable,converter,path],folder)
+            assert a.returncode==0,desc(a)
+            path.write_text("import termcolor\nprint(1)\n",encoding="utf-8")
+            b=run([sys.executable,converter,path],folder)
+            assert b.returncode==0,desc(b)
+            assert a.stdout==b.stdout and b"mod py_termcolor {" not in b.stdout
+        check("termcolor: unused import changes no generated code",termcolor_lazy_module)
         colorama_prefix="import colorama as C\nfrom colorama import Fore as F, Back as B, Style as S\n"
         def colorama_native_smoke():
             folder,path=case(colorama_prefix+"""text=F.RED+'Привет'+B.LIGHTWHITE_EX+S.RESET_ALL

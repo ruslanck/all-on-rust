@@ -300,6 +300,7 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+TERMCOLOR_REQUIRED_USE = "colored(one positional str expression, literal 'red' positional or color='red', force_color=True) -> str; 0..4096 UTF-8 bytes, ANSI SGR red prefix ESC[31m and reset ESC[0m, preserve text exactly, evaluate once, ignore terminal and environment; no other types, colors, options, terminal configuration or other APIs"
 COLORAMA_REQUIRED_USE = 'direct Fore/Back/Style.NAME string constants, from colorama import namespace or module aliases; 38 explicit ASCII ANSI SGR sequences (8 standard and 8 bright Fore/Back colors plus RESET, Style.BRIGHT/DIM/NORMAL/RESET_ALL); ordinary str values; no namespace values, mutation, reflection, init/deinit, terminal translation, options or other APIs'
 TABULATE_REQUIRED_USE = "tabulate(one positional literal list/tuple table, tablefmt='plain') -> str; rows literal list/tuple, rectangular 1..64 rows x 1..16 columns, cells literal str 1..128 bytes printable ASCII 0x20..0x7e first ASCII letter and no trailing space, exclude case-insensitive nan/inf/infinity; text columns left-aligned, max width plus 2 spaces, no last-column padding or final newline; no dynamic cells, numeric parsing, empty/multiline/ANSI/Unicode cells, headers, other options or APIs"
 HUMANIZE_REQUIRED_USE = 'intcomma(one positional int expression) -> str; nonnegative signed-i128 0..i128::MAX, default English locale decimal ASCII comma groups of three; evaluate argument once; no bool, negative, other numeric types, string/bytes, kwargs/options, localization or other APIs'
@@ -426,6 +427,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "more_itertools": ModuleAdapter({}, {"chunked": 2}),
     "toolz": ModuleAdapter({}, {"partition_all": 2}),
     "cachetools": ModuleAdapter({}, {"LRUCache": 1}),
+    "termcolor": ModuleAdapter({}, {"colored": 2}),
     "colorama": ModuleAdapter(COLORAMA_CONSTANTS, {}),
     "tabulate": ModuleAdapter({}, {"tabulate": 1}),
     "humanize": ModuleAdapter({}, {"intcomma": 1}),
@@ -598,6 +600,7 @@ def capabilities() -> dict:
                 **({"required_use": DATE_REQUIRED_USE} if name == "datetime" else {}),
                 **({"required_use": MORE_ITERTOOLS_REQUIRED_USE} if name == "more_itertools" else {}),
                 **({"required_use": CACHE_REQUIRED_USE} if name == "cachetools" else {}),
+                **({"required_use": TERMCOLOR_REQUIRED_USE} if name == "termcolor" else {}),
                 **({"required_use": COLORAMA_REQUIRED_USE} if name == "colorama" else {}),
                 **({"required_use": TABULATE_REQUIRED_USE} if name == "tabulate" else {}),
                 **({"required_use": HUMANIZE_REQUIRED_USE} if name == "humanize" else {}),
@@ -883,6 +886,7 @@ class Compiler:
         self.needs_more_itertools = False
         self.needs_toolz = False
         self.needs_cachetools = False
+        self.needs_termcolor = False
         self.needs_tabulate = False
         self.needs_humanize = False
         self.needs_inflection = False
@@ -1112,7 +1116,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -3308,6 +3312,27 @@ class Compiler:
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
         if name in self.async_functions:
             self.error(node, "coroutine calls require immediate module-level asyncio.run")
+        if binding == ("termcolor", "colored"):
+            if (len(node.args) not in (1, 2)
+                    or any(isinstance(arg, ast.Starred) for arg in node.args)):
+                self.error(node, "termcolor.colored requires one positional str, literal red and force_color=True")
+            keywords = {kw.arg: kw.value for kw in node.keywords}
+            if len(keywords) != len(node.keywords):
+                self.error(node, "termcolor.colored duplicate keywords are unsupported")
+            if len(node.args) == 2 and set(keywords) == {"force_color"}:
+                color = node.args[1]
+            elif len(node.args) == 1 and set(keywords) == {"color", "force_color"}:
+                color = keywords["color"]
+            else:
+                self.error(node, "termcolor.colored requires literal red and force_color=True only")
+            force = keywords["force_color"]
+            if (not isinstance(color, ast.Constant) or type(color.value) is not str
+                    or color.value != "red" or not isinstance(force, ast.Constant)
+                    or force.value is not True):
+                self.error(node, "termcolor.colored requires literal 'red' and force_color=True")
+            value = self.require(self.expr(node.args[0], scope), Type.STR, node.args[0])
+            self.needs_termcolor = True
+            return Value(Type.STR, f"py_termcolor::red({value}, {self.location(node)})")
         if binding == ("tabulate", "tabulate"):
             if (len(node.args) != 1 or len(node.keywords) != 1
                     or node.keywords[0].arg != "tablefmt"
@@ -4312,6 +4337,8 @@ class Compiler:
             # it is not safe to erase it if e.g. a decoded integer replaced the map.
             if isinstance(node.annotation, ast.Name) and node.annotation.id == "bytes":
                 self.error(node, "a module-level bytes annotation requires an unshadowed __annotations__")
+            if any(mod == "termcolor" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with termcolor require an unshadowed __annotations__")
             if any(mod == "colorama" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with colorama require an unshadowed __annotations__")
             if any(mod == "tabulate" for mod, _ in self.imports.values()):
@@ -4968,6 +4995,7 @@ class Compiler:
                                          (self.needs_more_itertools, "py_more_itertools", "more_itertools.rs"),
                                          (self.needs_toolz, "py_toolz", "toolz.rs"),
                                          (self.needs_cachetools, "py_cachetools", "cachetools.rs"),
+                                         (self.needs_termcolor, "py_termcolor", "termcolor.rs"),
                                          (self.needs_tabulate, "py_tabulate", "tabulate.rs"),
                                          (self.needs_humanize, "py_humanize", "humanize.rs"),
                                          (self.needs_inflection, "py_inflection", "inflection.rs"),
