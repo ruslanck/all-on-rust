@@ -305,6 +305,7 @@ COLORLOG_REQUIRED_USE = 'immediate ColoredFormatter([literal fixed %-format], [f
 TYPER_REQUIRED_USE = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
 WRAPT_REQUIRED_USE = 'immediate ObjectProxy(one positional int/i128, bool, str, or list[int] expression).__wrapped__; evaluate once and return original supported value, list aliases retained; 0..65536 UTF-8 bytes for str, 0..4096 list items; no stored proxy, forwarded attributes, proxy mutation, other types/options or APIs'
 STRUCTLOG_REQUIRED_USE = 'immediate ReturnLogger().info(one positional str expression) -> unchanged str; zero-argument constructor, 0..65536 UTF-8 bytes, evaluate once; top-level structlog imports/aliases only, no stored logger, other levels/types/arguments/options, testing submodule, processors or logging I/O'
+DECORATOR_REQUIRED_USE = 'one immediate top-level @decorator(caller) on a plain int-returning function with 0..4 required ordinary positional int parameters; preceding plain caller has unannotated callback plus identical int parameters and int return; direct callback calls only, no recursion, dynamic values, options, variadic or other decorators; static Rust original and wrapper preserve target signature'
 TQDM_REQUIRED_USE = 'immediate for over tqdm(one positional inline list/tuple display of 0..4096 int/i128 expressions, disable=True literal) or tqdm(range(1..3 positional int/i128 expressions), disable=True literal); range length <=4096, nonzero step, unshadowed builtin; evaluate inputs once in order, yield ints lazily with no progress output; no TQDM_ environment overrides, named sources, stored wrappers, options, enabled rendering or other APIs'
 LOGURU_REQUIRED_USE = 'standalone logger.remove(), add(one positional zero-argument io.StringIO buffer, format=one of five fixed literal formats), info(one positional str or literal format with one {} plus one positional str); remove default first, one active in-memory sink; Linux without LOGURU_ overrides; shared aliases/getvalue, preserve raw message and append LF; 0..65536 UTF-8 bytes message/record/stream; no real log I/O, background, other options or APIs'
 CLICK_REQUIRED_USE = 'standalone echo(one positional str expression, file=io.StringIO() buffer expression, nl=True literal); zero-argument StringIO with click import, shared aliases, truth and getvalue(); strip complete ASCII CSI escape sequences, append LF; 0..65536 UTF-8 bytes per input, accumulated output <=65536 bytes; no disk, implicit stdout/stderr, context, other colors/options/stream types or CLI APIs'
@@ -445,6 +446,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "typer": ModuleAdapter({}, {"Typer": 0}),
     "wrapt": ModuleAdapter({}, {"ObjectProxy": 1}),
     "structlog": ModuleAdapter({}, {"ReturnLogger": 0}),
+    "decorator": ModuleAdapter({}, {"decorator": 1}),
     "tqdm": ModuleAdapter({}, {"tqdm": 1}),
     "loguru": ModuleAdapter({}, {}),
     "click": ModuleAdapter({}, {"echo": 1}),
@@ -627,6 +629,7 @@ def capabilities() -> dict:
                 **({"required_use": TYPER_REQUIRED_USE} if name == "typer" else {}),
                 **({"required_use": WRAPT_REQUIRED_USE} if name == "wrapt" else {}),
                 **({"required_use": STRUCTLOG_REQUIRED_USE} if name == "structlog" else {}),
+                **({"required_use": DECORATOR_REQUIRED_USE} if name == "decorator" else {}),
                 **({"required_use": TQDM_REQUIRED_USE} if name == "tqdm" else {}),
                 **({"required_use": LOGURU_REQUIRED_USE, "singleton_members": {"logger": ["remove", "add", "info"]}} if name == "loguru" else {}),
                 **({"required_use": CLICK_REQUIRED_USE} if name == "click" else {}),
@@ -1186,7 +1189,7 @@ class Compiler:
                 # For example, binding __annotations__ would change the behavior
                 # of a later annotated assignment even if cast itself is erased.
                 self.error(alias, "typing imports cannot shadow builtin or special module names")
-            if binding[0] in {"tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
+            if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
             if binding[0] in {"wrapt", "boltons", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl"}:
@@ -4098,6 +4101,8 @@ class Compiler:
                 return self.date_isoformat(node, receiver)
             if self.module_member(receiver) == ("datetime", "date"):
                 self.error(node, "use datetime.date.fromisoformat(literal).isoformat() immediately")
+        if binding == ("decorator", "decorator"):
+            self.error(node, "decorator() is supported only in a top-level @decorator(caller) declaration")
         if binding == ("tqdm", "tqdm"):
             self.error(node, "use tqdm directly in a for loop with literal disable=True")
         if binding == ("toolz", "partition_all"):
@@ -5218,6 +5223,110 @@ class Compiler:
             "",
         ]
 
+    def prepare_decorator(self, entries: list[ast.stmt]) -> list[ast.stmt]:
+        """Statically specialize a single ordinary decorator(caller) wrapper."""
+        for entry in entries:
+            if not isinstance(entry, (ast.Import, ast.ImportFrom)):
+                break
+            self.register_import(entry, after_code=False)
+        binding = ("decorator", "decorator")
+        matched = []
+        for i, node in enumerate(entries):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if any(self.module_member(d.func if isinstance(d, ast.Call) else d) == binding
+                       for d in node.decorator_list):
+                    matched.append((i, node))
+        if not matched:
+            return entries
+        if len(matched) != 1:
+            self.error(matched[1][1], "decorator supports exactly one statically decorated function")
+        i, wrapper = matched[0]
+        if (not isinstance(wrapper, ast.FunctionDef) or len(wrapper.decorator_list) != 1
+                or i == 0 or not isinstance(caller := entries[i - 1], ast.FunctionDef)):
+            self.error(wrapper, "decorator requires a plain caller immediately before one @decorator(caller) function")
+        d = wrapper.decorator_list[0]
+        if (not isinstance(d, ast.Call) or self.module_member(d.func) != binding
+                or len(d.args) != 1 or d.keywords or not isinstance(ref := d.args[0], ast.Name)
+                or ref.id != caller.name):
+            self.error(wrapper, "decorator needs exactly @decorator(caller) with the preceding caller's name")
+        if caller.decorator_list:
+            self.error(caller, "decorator caller must be an ordinary undecorated function")
+        for fn in (caller, wrapper):
+            args = fn.args
+            if (args.posonlyargs or args.kwonlyargs or args.defaults or args.kw_defaults or
+                    args.vararg or args.kwarg or getattr(fn, "type_params", []) or
+                    not isinstance(fn.returns, ast.Name) or fn.returns.id != "int"):
+                self.error(fn, "decorator requires ordinary required positional parameters and an int return annotation")
+        if not 0 <= len(wrapper.args.args) <= 4 or len(caller.args.args) != len(wrapper.args.args) + 1:
+            self.error(wrapper, "decorator requires a caller with one extra unannotated callback and 0..4 target parameters")
+        callback, *cargs = caller.args.args
+        wargs = wrapper.args.args
+        if callback.annotation is not None or callback.type_comment is not None:
+            self.error(callback, "decorator callback parameter must be unannotated")
+        for a, b in zip(cargs, wargs):
+            if (a.arg != b.arg or any(not isinstance(p.annotation, ast.Name) or p.annotation.id != "int"
+                                      or p.type_comment is not None for p in (a, b))):
+                self.error(b, "decorator caller and target parameters must have matching names and int annotations")
+        names = [caller.name, wrapper.name, callback.arg, *(a.arg for a in wargs)]
+        if (len(set(names)) != len(names) or any(
+                not self.public_record_name(n) or len(n) > 64 or n in vars(builtins)
+                or n in INTRINSICS or n in self.imports for n in names)):
+            self.error(wrapper, "decorator caller, target, callback and parameter names must be distinct public ASCII non-builtins of 1..64 bytes")
+        if caller.type_comment is not None or wrapper.type_comment is not None:
+            self.error(wrapper, "decorator does not accept function type comments")
+        # Inspect the original untrusted AST without executing any of it. The
+        # callback is not a value: only direct call sites are specialized.
+        # Avoid shadowed annotations, special module state and hidden bindings.
+        all_nodes = [n for entry in entries for n in ast.walk(entry)]
+        reserved = {"int", "__builtins__", "__annotations__"}
+        for n in all_nodes:
+            if ((isinstance(n, ast.Name) and n.id in reserved and not isinstance(n.ctx, ast.Load))
+                    or (isinstance(n, ast.arg) and n.arg in reserved)
+                    or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name in reserved)
+                    or (isinstance(n, ast.alias) and (n.asname or n.name.split(".")[0]) in reserved)):
+                self.error(n, "decorator requires unshadowed int annotation and ordinary module state")
+            if ((isinstance(n, ast.Name) and n.id == caller.name and n is not ref)
+                    or (isinstance(n, ast.arg) and n.arg == caller.name)
+                    or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                        and n.name == caller.name and n is not caller)):
+                self.error(n, "decorator caller may only be referenced by @decorator(caller)")
+        parent = {child: n for stmt in caller.body for n in ast.walk(stmt)
+                  for child in ast.iter_child_nodes(n)}
+        cbody = [n for stmt in caller.body for n in ast.walk(stmt)]
+        wbody = [n for stmt in wrapper.body for n in ast.walk(stmt)]
+        for n in cbody + wbody:
+            if isinstance(n, ast.Name) and n.id == wrapper.name:
+                self.error(n, "decorator target may not be recursively referenced in caller or target bodies")
+        for n in cbody:
+            if isinstance(n, ast.Name) and n.id == callback.arg:
+                p = parent.get(n)
+                if (not isinstance(n.ctx, ast.Load) or not isinstance(p, ast.Call)
+                        or p.func is not n or p.keywords or len(p.args) != len(wargs)
+                        or any(isinstance(arg, ast.Starred) for arg in p.args)):
+                    self.error(n, "decorator callback supports only direct positional calls with the declared arguments")
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                self.error(n, "decorator caller cannot define nested functions, classes or lambdas")
+        used_names = {n.id for n in all_nodes if isinstance(n, ast.Name)}
+        used_names.update(n.arg for n in all_nodes if isinstance(n, ast.arg))
+        used_names.update(n.name for n in all_nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)))
+        used_names.update(self.imports)
+        hidden = "_aor_decorated_original"
+        while hidden in used_names:
+            hidden += "_"
+        # Create two ordinary typed static Rust functions. Retain the original
+        # target signature on the public wrapper; no Python function is loaded.
+        fields = {k: getattr(wrapper, k) for k in wrapper._fields}
+        fields["decorator_list"] = []
+        original = ast.copy_location(ast.FunctionDef(**{**fields, "name": hidden}), wrapper)
+        class Specialize(ast.NodeTransformer):
+            def visit_Name(self, node):
+                if node.id == callback.arg:
+                    return ast.copy_location(ast.Name(id=hidden, ctx=ast.Load()), node)
+                return node
+        body = [Specialize().visit(stmt) for stmt in caller.body]
+        specialized = ast.copy_location(ast.FunctionDef(**{**fields, "body": body}), wrapper)
+        return [*entries[:i - 1], original, specialized, *entries[i + 1:]]
+
     def prepare_typer(self, entries: list[ast.stmt]) -> list[ast.stmt]:
         # Only the new Typer import enables this stricter, statically validated
         # shape. Ordinary programs keep the original compiler path unchanged.
@@ -5298,6 +5407,9 @@ class Compiler:
         if any((isinstance(n, ast.Import) and any(a.name == "typer" for a in n.names))
                or (isinstance(n, ast.ImportFrom) and not n.level and n.module == "typer") for n in entries):
             entries = self.prepare_typer(entries)
+        if any((isinstance(n, ast.Import) and any(a.name == "decorator" for a in n.names))
+               or (isinstance(n, ast.ImportFrom) and not n.level and n.module == "decorator") for n in entries):
+            entries = self.prepare_decorator(entries)
         for node in entries:
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 self.register_import(node, after_code=bool(main_nodes))

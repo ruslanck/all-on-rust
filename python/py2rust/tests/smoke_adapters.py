@@ -271,6 +271,7 @@ def main():
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
+                "decorator": ([], ["decorator"]),
                 "tqdm": ([], ["tqdm"]),
                 "wrapt": ([], ["ObjectProxy"]),
                 "structlog": ([], ["ReturnLogger"]),
@@ -332,6 +333,8 @@ def main():
                 if name == "decimal":
                     expected["required_result_method"] = {"Decimal": "as_tuple()"}
                     expected["as_tuple_fields"] = ["sign", "digits", "exponent"]
+                if name == "decorator":
+                    expected["required_use"] = 'one immediate top-level @decorator(caller) on a plain int-returning function with 0..4 required ordinary positional int parameters; preceding plain caller has unannotated callback plus identical int parameters and int return; direct callback calls only, no recursion, dynamic values, options, variadic or other decorators; static Rust original and wrapper preserve target signature'
                 if name == "tqdm":
                     expected["required_use"] = 'immediate for over tqdm(one positional inline list/tuple display of 0..4096 int/i128 expressions, disable=True literal) or tqdm(range(1..3 positional int/i128 expressions), disable=True literal); range length <=4096, nonzero step, unshadowed builtin; evaluate inputs once in order, yield ints lazily with no progress output; no TQDM_ environment overrides, named sources, stored wrappers, options, enabled rendering or other APIs'
                 if name == "wrapt":
@@ -2176,6 +2179,100 @@ print(S('ABC\\x00\\x7f'))
             elapsed["native"]+=1
             assert actual.returncode==0 and not actual.stderr and actual.stdout==b"Shchuka Privet\n",desc(actual)
         check("text_unidecode: distinct legacy transliteration modules coexist",separate_transliteration_modules)
+        decorator_prefix='from decorator import decorator as D\nfrom inspect import signature as S\n'
+        decorator_fixture=decorator_prefix+'''def seen(x: int)->int:
+    print("seen",x)
+    return x
+def caller(fn,x: int,y: int)->int:
+    print("caller",x,y)
+    if x==0:
+        return 0
+    return fn(x+1,y)+fn(y,x)
+@D(caller)
+def f(x: int,y: int)->int:
+    print("target",x,y)
+    return x-y
+def helper(x: int,y: int)->int:
+    return f(x,y)
+print(helper(seen(4),seen(2)))
+print(f(0,5))
+print(str(S(f)))
+if False:
+    print(f(5,6))
+'''
+        def decorator_native_smoke():
+            folder,path=case(decorator_fixture);rust=folder/'test.rs';binary=folder/('test.exe' if os.name=='nt' else 'test')
+            translated=run([sys.executable,converter,path,'-o',rust],folder);assert translated.returncode==0,desc(translated)
+            assert b'aor_decorated_original' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            path.unlink();actual=run([binary],folder,run_env=native_env);elapsed['native']+=1
+            expected=b'seen 4\nseen 2\ncaller 4 2\ntarget 5 2\ntarget 2 4\n1\ncaller 0 5\n0\n(x: int, y: int) -> int\n'
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==expected,desc(actual)
+        check('decorator: native original and wrapper, signature and repeated callback order',decorator_native_smoke)
+        def decorator_zero():
+            folder,path=case('''import decorator as M
+def caller(fn)->int:
+    return fn()+1
+@M.decorator(caller)
+def f()->int:
+    return -170141183460469231731687303715884105728
+print(f())
+''')
+            rust=folder/'test.rs';binary=folder/('test.exe' if os.name=='nt' else 'test')
+            translated=run([sys.executable,converter,path,'-o',rust],folder);assert translated.returncode==0,desc(translated)
+            built=run([rustc,'--edition=2021','-O',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            path.unlink();actual=run([binary],folder,run_env=native_env);elapsed['native']+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b'-170141183460469231731687303715884105727\n',desc(actual)
+        check('decorator: zero-arity wrapped function and signed i128 edge',decorator_zero)
+        decorator_simple='''from decorator import decorator as D
+def caller(fn,x: int)->int:
+    return fn(x)
+@D(caller)
+def f(x: int)->int:
+    return x
+'''
+        for before, after, line in (
+            ('@D(caller)','@D(caller, kwsyntax=True)',5),
+            ('@D(caller)','@D()',5),
+            ('@D(caller)','@D(caller, 1)',5),
+            ('@D(caller)','@D',5),
+            ('@D(caller)','@D(caller)\n@D(caller)',6),
+            ('@D(caller)','@D(other)',5),
+            ('@D(caller)','def before()->int:\n    return 0\n@D(caller)',7),
+            ('def f(x: int)->int:', 'def f(x: int=0)->int:',5),
+            ('def f(x: int)->int:', 'def f(x: int, /)->int:',5),
+            ('def f(x: int)->int:', 'def f(*, x: int)->int:',5),
+            ('def f(x: int)->int:', 'def f(*x: int)->int:',5),
+            ('def f(x: int)->int:', 'def f(x: str)->int:',5),
+            ('def f(x: int)->int:', 'def f(z: int)->int:',5),
+            ('def f(x: int)->int:', 'def f(x: int)->bool:',5),
+            ('def f(x: int)->int:', 'def f(x: int,y: int)->int:',5),
+            ('def caller(fn,x: int)->int:', 'def caller(fn: int,x: int)->int:',2),
+            ('def caller(fn,x: int)->int:', 'def caller(fn,x: int=1)->int:',2),
+            ('return fn(x)','return fn(x=2)',3),
+            ('return fn(x)','return fn(*[x])',3),
+            ('return fn(x)','return fn()',3),
+            ('return fn(x)','return fn(True)',3),
+            ('return fn(x)','return fn',3),
+            ('return fn(x)','return f(x)',3),
+            ('return fn(x)','return caller(fn,x)',3),
+            ('return fn(x)','fn=2\n    return x',3),
+            ('return fn(x)','saved=fn\n    return x',3),
+            ('return fn(x)','return fn(open("MUST_NOT_EXIST","w"))',3),
+            ('return x\n','return f(x)\n',6),
+        ):
+            check('decorator: atomic reject '+after[:140],rejection,decorator_simple.replace(before,after,1),line=line,marker='MUST_NOT_EXIST')
+        for tail in ('caller(1,2)','caller=1','x=caller','x=D(caller)','def later(caller: int)->int:\n    return 0','__builtins__=1','__annotations__=1','int=1'):
+            line=7
+            check('decorator: atomic forbidden caller/module access '+tail,rejection,decorator_simple+tail+'\n',line=line)
+        for statement in ('D()','D(2)','from decorator import decorate','from decorator import *','import decorator as print','from decorator import decorator as __annotations__'):
+            check('decorator: atomic unsupported use '+statement,rejection,'from decorator import decorator as D\n'+statement+'\n',line=2)
+        def decorator_unused():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text('from decorator import decorator as D\nimport decorator as M\nprint(1)\n')
+            b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'aor_decorated_original' not in b.stdout
+        check('decorator: unused imports change no generated code',decorator_unused)
         tqdm_prefix='import tqdm as Q\nfrom tqdm import tqdm as T\n'
         def tqdm_native_smoke():
             folder,path=case(tqdm_prefix+'''def seen(v: int)->int:

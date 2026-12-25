@@ -1114,6 +1114,57 @@ legacy `attr`. Неподдержанный синтаксис явно откл
 3.12.16; Rust без Python runtime и внешних зависимостей. Проверено Linux
 x86_64; Windows не проверялся. `python3 tests/attrs_conformance.py`.
 
+## decorator: статическая обёртка обычной функции
+
+~~~python
+from decorator import decorator
+from inspect import signature
+
+def caller(fn, x: int, y: int) -> int:
+    print("before", x, y)
+    return fn(x + 1, y) + fn(y, x)
+
+@decorator(caller)
+def difference(x: int, y: int) -> int:
+    return x - y
+
+print(difference(4, 2))  # before 4 2, затем 1
+print(str(signature(difference)))  # (x: int, y: int) -> int
+~~~
+
+Поддерживается один верхнеуровневый `@decorator(caller)` с
+непосредственно предыдущим обычным `def caller`. Импорт
+`import decorator` или `from decorator import decorator`, возможны
+псевдонимы. Целевая функция: 0–4 обязательных обычных позиционных
+параметра `int` и результат `int`, значения signed i128 без bool.
+У caller первым идёт один неаннотированный callback, затем точно те
+же имена/типы и результат int. Все имена этих объявлений и параметров
+различны, кроме соответствующих параметров, ASCII 1–64 байта,
+не builtin; аннотация int и специальные привязки модуля не меняются.
+Вызовы callback только прямые позиционные с нужным количеством
+типизированных аргументов; тело может вызвать callback несколько раз
+или не вызвать вовсе, использовать поддержанные операции и
+управляющие конструкции. Аргументы публичной функции вычисляются один
+раз слева направо. Rust содержит исходную целевую функцию под отдельным
+внутренним именем и специализированную функцию-обёртку с её исходной
+сигнатурой. `str(inspect.signature(f))` сохраняет имена и типы.
+
+Прямые вызовы wrapper из обычных типизированных помощников/главной
+программы допустимы; ссылки на caller вне декоратора, callback как
+значение или присваивание, рекурсивные ссылки на цель из caller/цели,
+вложенные объявления caller, другие декораторы, поздние привязки,
+default/keyword-only/pos-only/variadic, динамические вызовы/сигнатуры,
+объекты-декораторы и прочие API вне подмножества. Нет запуска Python
+при переводе, нет вызовов Python в Rust. Арифметика — в пределах
+проверяемого signed i128 существующего компилятора.
+
+Официальное чистое колесо decorator 5.3.2 используется только как
+фиксированный эталон CPython 3.12.16; SHA-256
+`d3fb2a434ac31e231d14175ecbda823d83f26b7e45270cd7cd4d0350264b79e2`.
+Нативная специализация написана независимо, код библиотеки не
+копируется. Linux x86_64 проверен; Windows не проверялся.
+
+
 ## tqdm: отключённая непосредственная итерация
 
 ~~~python
@@ -3381,6 +3432,7 @@ python3 tests/colorsys_conformance.py           # RGB->HSV, IEEE 754, грани
 python3 tests/io_bytesio_conformance.py         # буфер, курсор, границы и диагностика; debug и -O
 python3 tests/os_conformance.py                  # изолированные cwd/env, значения и диагностика; debug и -O
 python3 tests/sys_argv_conformance.py             # аргументы, границы и диагностика; debug и -O
+python3 tests/decorator_conformance.py --reference /path/to/decorator-5.3.2-py3-none-any.whl
 python3 tests/tqdm_conformance.py --reference /path/to/tqdm-4.70.2-py3-none-any.whl
 python3 tests/wrapt_conformance.py --reference /path/to/wrapt-2.5.2-py3-none-any.whl
 python3 tests/structlog_conformance.py --reference /path/to/structlog-26.1.0-py3-none-any.whl
