@@ -322,6 +322,7 @@ PENDULUM_REQUIRED_USE = 'immediate date(year, month, day).add(days=n).isoformat(
 ISODATE_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DD, Gregorian years 0001..9999; numeric month 00 maps to default January in isodate 0.7.2; no other parser forms, stored date objects, arguments or APIs'
 ISO8601_REQUIRED_USE = 'immediate parse_date(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), Gregorian years 0001..9999 and ordinary time 00:00:00..23:59:59, canonical +00:00, six fractional digits only when nonzero, default Decimal context; no other parser forms, offsets, zones, stored datetime objects, parameters or APIs'
 PYTZ_REQUIRED_USE = "immediate timezone('UTC').localize(datetime(year,month,day[,hour,minute,second,microsecond])).isoformat(); UTC literal, 3..7 positional signed i32 nonbool integer literals, no keywords, Gregorian years 0001..9999, canonical +00:00, six fractional digits only when nonzero; no other zones, stored objects, timezone data, DST or APIs"
+HOLIDAYS_REQUIRED_USE = "immediate literal valid ASCII 2024-MM-DD in/not in country_holidays('US', years=[2024]) or len(country_holidays('US', years=[2024])); one comparison, exact positional country and single years list keyword; native US federal calendar table from holidays 0.111; no mapping objects, names, other years/countries/options or APIs"
 TZDATA_REQUIRED_USE = "immediate importlib.resources.files(imported tzdata module).joinpath(literal 'zoneinfo/UTC').read_bytes(); exact 111 bytes from tzdata 2026.6 pinned wheel, native embedded bytes value; only explicit importlib.resources imports and aliases for this chain, no filesystem/network/resource objects/other paths or APIs"
 ARROW_REQUIRED_USE = 'immediate get(one positional str).isoformat(); exact ASCII YYYY-MM-DDTHH:MM:SS[.fraction 1..6 digits](Z|+00:00), valid Gregorian years 0001..9999, midnight 24:00:00 rollover, six fractional digits only when nonzero, canonical +00:00; no other parser forms, offsets, zones, stored Arrow objects, parameters or APIs'
 SIX_REQUIRED_USE = 'iteritems(inline str->int dict display) in direct for with two distinct simple name targets; 0..4096 pairs, keys <=4096 UTF-8 bytes, i128 nonbool values, first insertion order/last duplicate value, all inputs evaluated once left-to-right before loop; isinstance(supported str/int/bool/float/complex/bytes/None expression, imported string_types) with unshadowed builtin, evaluate once; no saved dict/iterator/type tuple, kwargs, unpacking dict, mutation, other types or APIs'
@@ -461,6 +462,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "isodate": ModuleAdapter({}, {"parse_date": 1}),
     "iso8601": ModuleAdapter({}, {"parse_date": 1}),
     "pytz": ModuleAdapter({}, {"timezone": 1}),
+    "holidays": ModuleAdapter({}, {"country_holidays": 1}),
     "tzdata": ModuleAdapter({}, {}),
     "arrow": ModuleAdapter({}, {"get": 1}),
     "six": ModuleAdapter({}, {"iteritems": 1}, classinfo=("string_types",)),
@@ -658,6 +660,7 @@ def capabilities() -> dict:
                 **({"required_use": ISODATE_REQUIRED_USE} if name == "isodate" else {}),
                 **({"required_use": ISO8601_REQUIRED_USE} if name == "iso8601" else {}),
                 **({"required_use": PYTZ_REQUIRED_USE} if name == "pytz" else {}),
+                **({"required_use": HOLIDAYS_REQUIRED_USE} if name == "holidays" else {}),
                 **({"required_use": TZDATA_REQUIRED_USE} if name == "tzdata" else {}),
                 **({"required_use": ARROW_REQUIRED_USE} if name == "arrow" else {}),
                 **({"required_use": SIX_REQUIRED_USE} if name == "six" else {}),
@@ -972,6 +975,7 @@ class Compiler:
         self.needs_isodate = False
         self.needs_iso8601 = False
         self.needs_pytz = False
+        self.needs_holidays = False
         self.needs_tzdata = False
         self.needs_arrow = False
         self.needs_six = False
@@ -1279,7 +1283,7 @@ class Compiler:
             if binding[0] in {"decorator", "tqdm", "structlog", "loguru", "colorlog", "typer", "click", "rich", "termcolor", "colorama", "tabulate", "humanize", "inflection", "inflect", "slugify", "text_unidecode", "unidecode", "wcwidth", "emoji", "chardet", "charset_normalizer", "idna", "matplotlib", "random", "locale", "gettext", "platform", "socket", "concurrent", "asyncio", "threading", "queue", "argparse", "logging", "contextlib", "inspect", "ast", "doctest", "tokenize", "keyword", "dis", "traceback", "unittest", "warnings", "array", "base64", "binascii", "bz2", "calendar", "codecs", "colorsys", "configparser", "copy", "csv", "datetime", "difflib", "email", "fnmatch", "glob", "graphlib", "gzip", "html", "http", "io", "ipaddress", "json", "lzma", "numbers", "ntpath", "os", "pathlib", "posixpath", "pprint", "re", "shlex", "shutil", "sqlite3", "stringprep", "struct", "sys", "tarfile", "tempfile", "textwrap", "time", "tomllib", "unicodedata", "urllib", "uuid", "xml", "zipfile", "zlib", "zoneinfo"} and (name in vars(builtins) or keyword.iskeyword(name)
                     or (name.startswith("__") and name.endswith("__"))):
                 self.error(alias, f"{binding[0]} imports cannot use keywords or shadow builtin or special module names")
-            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "tzdata", "pytz", "iso8601", "arrow", "isodate", "pendulum"}:
+            if binding[0] in {"pytz_deprecation_shim", "pyrsistent", "six", "wrapt", "boltons", "addict", "babel", "munch", "enum", "dataclasses", "types", "attrs", "cattrs", "pydantic", "annotated_types", "typing_extensions", "platformdirs", "packaging", "dateutil", "more_itertools", "toolz", "cachetools", "sortedcontainers", "bidict", "immutables", "frozendict", "multidict", "yarl", "holidays", "tzdata", "pytz", "iso8601", "arrow", "isodate", "pendulum"}:
                 allowed_name = self.public_ascii_name if binding[0] == "enum" else self.public_record_name
                 if not allowed_name(name) or name in vars(builtins):
                     self.error(alias, f"{binding[0]} imports need a public ASCII name that does not shadow a builtin")
@@ -2414,7 +2418,37 @@ class Compiler:
             self.error(node, "complex values do not support ordering")
         return Value(Type.BOOL, f"({left.text}) {token} ({right.text})")
 
+    def holidays_country_call(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("holidays", "country_holidays")
+
+    def holidays_validate(self, node: ast.Call) -> None:
+        if (len(node.args) != 1
+                or not isinstance(node.args[0], ast.Constant)
+                or type(node.args[0].value) is not str or node.args[0].value != "US"
+                or len(node.keywords) != 1 or node.keywords[0].arg != "years"
+                or not isinstance(node.keywords[0].value, ast.List)
+                or len(node.keywords[0].value.elts) != 1
+                or not isinstance(node.keywords[0].value.elts[0], ast.Constant)
+                or type(node.keywords[0].value.elts[0].value) is not int
+                or node.keywords[0].value.elts[0].value != 2024):
+            self.error(node, "holidays requires exact country_holidays('US', years=[2024])")
+
     def compare(self, node: ast.Compare, scope: Scope) -> Value:
+        if any(self.holidays_country_call(x) for x in [node.left, *node.comparators]):
+            if (len(node.ops) != 1 or not isinstance(node.ops[0], (ast.In, ast.NotIn))
+                    or not self.holidays_country_call(node.comparators[0])):
+                self.error(node, "holidays supports only a single literal date in/not in comparison")
+            self.holidays_validate(node.comparators[0])
+            key = node.left
+            if (not isinstance(key, ast.Constant) or type(key.value) is not str
+                    or not re.fullmatch(r"2024-[0-9]{2}-[0-9]{2}", key.value)):
+                self.error(key, "holidays requires a valid literal ASCII 2024-MM-DD date")
+            month, day = int(key.value[5:7]), int(key.value[8:10])
+            if not 1 <= month <= 12 or not 1 <= day <= (31,29,31,30,31,30,31,31,30,31,30,31)[month-1]:
+                self.error(key, "holidays requires a valid literal ASCII 2024-MM-DD date")
+            self.needs_holidays = True
+            pred = f"py_holidays::contains({month}, {day})"
+            return Value(Type.BOOL, f"!({pred})" if isinstance(node.ops[0], ast.NotIn) else pred)
         # Match objects are never represented as bool values in user code.
         if len(node.ops) == 1 and isinstance(node.ops[0], (ast.Is, ast.IsNot)):
             a, b = node.left, node.comparators[0]
@@ -3732,6 +3766,14 @@ class Compiler:
                 self.error(node, "tzdata requires immediate files(imported tzdata module).joinpath(literal 'zoneinfo/UTC').read_bytes()")
             self.needs_tzdata = self.needs_bytes = True
             return Value(Type.BYTES, "py_tzdata::utc_resource()")
+        if (isinstance(node.func, ast.Name) and node.func.id == "len"
+                and len(node.args) == 1 and not node.keywords and self.holidays_country_call(node.args[0])):
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin("len", scope)):
+                self.error(node, "holidays len requires the unshadowed builtin len")
+            self.holidays_validate(node.args[0])
+            self.needs_holidays = True
+            return Value(Type.INT, "py_holidays::count()")
         if self.tzdata_files_call(node):
             self.error(node, "importlib.resources.files supports only the immediate tzdata UTC resource chain")
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
@@ -3870,6 +3912,8 @@ class Compiler:
             self.error(node, "isodate.parse_date is supported only in immediate .isoformat() calls")
         if binding == ("iso8601", "parse_date"):
             self.error(node, "iso8601.parse_date is supported only in immediate .isoformat() calls")
+        if binding == ("holidays", "country_holidays"):
+            self.error(node, "holidays country_holidays is supported only in immediate literal date membership or len()")
         if binding == ("pytz", "timezone"):
             self.error(node, "pytz.timezone is supported only in immediate UTC .localize(...).isoformat() calls")
         if binding == ("arrow", "get"):
@@ -6028,6 +6072,7 @@ class Compiler:
                                          (self.needs_isodate, "py_isodate", "isodate.rs"),
                                          (self.needs_iso8601, "py_iso8601", "iso8601.rs"),
                                          (self.needs_pytz, "py_pytz", "pytz_utc.rs"),
+                                         (self.needs_holidays, "py_holidays", "holidays_us_2024.rs"),
                                          (self.needs_tzdata, "py_tzdata", "tzdata_utc.rs"),
                                          (self.needs_arrow, "py_arrow", "arrow.rs"),
                                          (self.needs_six, "py_six", "six.rs"),

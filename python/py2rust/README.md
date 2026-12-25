@@ -2553,6 +2553,37 @@ native/tzdata_utc.rs и переносятся в сгенерированный
 могут отсутствовать в бинарном файле). Синтетическая проверка
 с CPython 3.12.16 и этим колесом, Linux x86_64; Windows не проверен.
 
+## holidays: федеральный календарь США на 2024 год
+
+~~~python
+from holidays import country_holidays
+print('2024-01-01' in country_holidays('US', years=[2024]))  # True
+print('2024-02-29' not in country_holidays('US', years=[2024]))  # True
+print(len(country_holidays('US', years=[2024])))  # 11
+~~~
+
+Только непосредственное одиночное сравнение in/not in с корректным
+григорианским литералом ASCII 2024-MM-DD слева либо непосредственный
+len; справа — точный вызов country_holidays('US', years=[2024]).
+Поддерживаются обычные импорты модуля и функции и их алиасы.
+Нативная таблица 11 федеральных дат США проверена по официальному
+колесу holidays 0.111 для всех 366 дней 2024 года. Другие годы,
+страны, параметры (в том числе категории, переносы, регион и язык),
+цепочки сравнений, динамические даты, имена праздников, хранимый
+словарь, методы словаря и остальные API не поддерживаются.
+Нет обращения к сети, календарю ОС или файловой системе в итоговом
+Rust. Входной Python не выполняется; установленная holidays не нужна.
+
+[Источник](https://pypi.org/project/holidays/0.111/): колесо
+holidays-0.111-py3-none-any.whl SHA-256
+`5c3efd8f343c786df333e65b38d98661d584207349ebaaa75426131067ebb504`.
+Полный текст MIT и список CONTRIBUTORS из колеса включены в
+native/holidays_us_2024.rs и сгенерированный исходник; при распространении
+скомпилированного бинарного файла сохраняйте их рядом с ним.
+Синтетическая проверка с CPython 3.12.16 и закреплёнными чистыми
+колёсами holidays, python-dateutil 2.9.0.post0 и six 1.17.0, Linux
+x86_64; Windows не проверен. Не является актуальным правовым календарём.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -3887,6 +3918,7 @@ python3 tests/addict_conformance.py --reference /path/to/addict-2.4.0-py3-none-a
 python3 tests/pendulum_conformance.py --reference-dir /path/to/four-pinned-wheels
 python3 tests/isodate_conformance.py --reference /path/to/isodate-0.7.2-py3-none-any.whl
 python3 tests/shim_conformance.py --reference-dir /path/to/two-pinned-wheels
+python3 tests/holidays_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/tzdata_conformance.py --reference /path/to/tzdata-2026.6-py2.py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

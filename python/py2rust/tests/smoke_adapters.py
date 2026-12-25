@@ -282,6 +282,7 @@ def main():
                 "iso8601": ([], ["parse_date"]),
                 "pytz": ([], ["timezone"]),
                 "pytz_deprecation_shim": ([], ["timezone"]),
+                "holidays": ([], ["country_holidays"]),
                 "tzdata": ([], []),
                 "arrow": ([], ["get"]),
                 "wrapt": ([], ["ObjectProxy"]),
@@ -364,6 +365,8 @@ def main():
                     expected["required_use"] = "immediate timezone('UTC').localize(datetime(year,month,day[,hour,minute,second,microsecond])).isoformat(); UTC literal, 3..7 positional signed i32 nonbool integer literals, no keywords, Gregorian years 0001..9999, canonical +00:00, six fractional digits only when nonzero; no other zones, stored objects, timezone data, DST or APIs"
                 if name == "pytz_deprecation_shim":
                     expected["required_use"] = "timezone('UTC').utcoffset(one positional None or inline datetime with signed i32 literals); immutable zero timedelta fields, display, truth, comparison and total_seconds; tzinfo absent, None or explicit UTC; no warnings for this API, no saved timezone, other zones, tzdata access, clock or APIs"
+                if name == "holidays":
+                    expected["required_use"] = "immediate literal valid ASCII 2024-MM-DD in/not in country_holidays('US', years=[2024]) or len(country_holidays('US', years=[2024])); one comparison, exact positional country and single years list keyword; native US federal calendar table from holidays 0.111; no mapping objects, names, other years/countries/options or APIs"
                 if name == "tzdata":
                     expected["required_use"] = "immediate importlib.resources.files(imported tzdata module).joinpath(literal 'zoneinfo/UTC').read_bytes(); exact 111 bytes from tzdata 2026.6 pinned wheel, native embedded bytes value; only explicit importlib.resources imports and aliases for this chain, no filesystem/network/resource objects/other paths or APIs"
                 if name == "arrow":
@@ -3041,6 +3044,52 @@ print(a==F(Z).joinpath('zoneinfo/UTC').read_bytes())
             path.write_text(tzdata_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_tzdata' not in b.stdout
         check('tzdata: unused imports change no generated code',tzdata_lazy)
+        holidays_prefix='from holidays import country_holidays as H\n'
+        def holidays_native_smoke():
+            folder,path=case("""import holidays
+import holidays as M
+from holidays import country_holidays
+from holidays import country_holidays as H
+print('2024-01-01' in holidays.country_holidays('US',years=[2024]))
+print('2024-02-29' not in M.country_holidays('US',years=[2024]))
+print('2024-12-25' in country_holidays('US',years=[2024]))
+print('2024-12-24' in H('US',years=[2024]))
+print(len(H('US',years=[2024])))
+""")
+            rust=folder/'test.rs';binary=folder/'test'
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            code=rust.read_bytes()
+            assert b'mod py_holidays' in code and b'Copyright (c) Vacanza Team' in code
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and not got.stderr and got.stdout==b'True\nTrue\nTrue\nFalse\n11\n',desc(got)
+        check('holidays: literal US federal date membership and count',holidays_native_smoke)
+        for statement in (
+            "print(H)", "print(H('US',years=[2024]))", "print(H('US',years=[2024])['2024-01-01'])",
+            "x=H('CA',years=[2024])", "print(len(H('US',years=[2023])))",
+            "print(len(H('US',years=2024)))", "print(len(H('US',years=(2024,))))",
+            "print(len(H('US',years=[2024],observed=False)))",
+            "print(len(H('US',years=[2024],subdiv='CA')))",
+            "print(len(H(country='US', years=[2024])))",
+            "print('2023-12-31' in H('US',years=[2024]))",
+            "print('2024-02-30' in H('US',years=[2024]))",
+            "print('2024-01-1' in H('US',years=[2024]))",
+            "print(b'2024-01-01' in H('US',years=[2024]))",
+            "print('2024-01-01' in H('US',years=[2024]) in 'abc')",
+            "print(H('US',years=[2024]) in 'abc')",
+            "print('2024-01-01' in H('US',years=[2024], language='en_US'))",
+            "print(len(H(open('MUST_NOT_EXIST','w'), years=[2024])))",
+            "from holidays import US", "import holidays.countries", "from holidays import country_holidays as len",
+            "H=1",
+        ):
+            check('holidays: atomic reject '+statement,rejection,holidays_prefix+statement+'\n',line=2,marker='MUST_NOT_EXIST')
+        def holidays_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(holidays_prefix+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_holidays' not in b.stdout
+        check('holidays: unused imports change no generated code',holidays_lazy)
         wrapt_prefix='from wrapt import ObjectProxy as P\nimport wrapt as W\nfrom heapq import heappush\n'
         def wrapt_native_smoke():
             folder,path=case(wrapt_prefix+'''def seen(msg: str) -> str:
