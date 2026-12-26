@@ -88,6 +88,7 @@ class Type(Enum):
     BIDICT = ("bidict.bidict[str, str]", "py_bidict::Map")
     PVECTOR = ("pyrsistent.PVector[int]", "py_pyrsistent::PVector")
     FROZEN_LIST = ("frozenlist.FrozenList[int]", "py_frozenlist::FrozenList")
+    CHESS_BOARD = ("chess.Board", "py_chess::Board")
     SORTED_LIST = ("sortedcontainers.SortedList[int]", "py_sorted::SortedList")
     LRU_CACHE = ("cachetools.LRUCache[str, int]", "py_cachetools::Cache")
     TOOLZ_GROUP = ("toolz integer tuple", "py_toolz::Group")
@@ -556,6 +557,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
     "html": ModuleAdapter({}, {"escape": 1}),
     "http": ModuleAdapter({}, {"HTTPStatus": 1}),
+    "chess": ModuleAdapter({}, {"Board": 0}),
     "striprtf": ModuleAdapter({}, {"rtf_to_text": 1}),
     "lxml": ModuleAdapter({}, {"fromstring": 1}),
     "xml": ModuleAdapter({}, {"fromstring": 1}),
@@ -779,6 +781,7 @@ def capabilities() -> dict:
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: b=io.BytesIO(); w=Workbook(b,{'in_memory':True}); s=w.add_worksheet(); s.write_string(0,0,literal str); w.close(); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text1..256 scalars U+0020..007E/U+00A0..00FF/U+0400..04FF; reject ASCII case-insensitive _xHHHH_ (4 hex digits) and x005f_ anywhere, preserving exact reader text; initial '=' and error/URL-like text explicitly string type. Row/col ordinary integer literal zero, exact single-key literal in_memory True dict, no options/kwargs. Canonical real one-sheet one-cell XLSX stored ZIP32 and OOXML shared string, exact CRC/offsets and XML escaping, Base64 semantics Sheet1/A1 type/value/default style/no hyperlink not byte/metadata identity. No arbitrary state/load, formulas/other cells/sheets/formats/macros/resources/files/network"} if name == "xlsxwriter" else {}),
                 **({"required_use": "whole top-level 1..16 complete eight-statement sequences only: p=Presentation(); s=p.slides.add_slide(p.slide_layouts[6]); t=s.shapes.add_textbox(x,y,w,h); t.text=literal str; print(len(p.slides),len(s.shapes),t.left,t.top,t.width,t.height,t.text); b=io.BytesIO(); p.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind complete groups. x/y ordinary nonnegative integer literals, w/h positive integer literals, x+w<=9144000/y+h<=6858000 EMU, no unary/boolean/dynamic. Text0..256 XML-compatible scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, exclude ASCII case-insensitive _xHHHH_ escape-like sequences, controls/surrogates/FFFE/FFFF. One blank slide default size 9144000x6858000, one TextBox 1 nonplaceholder shape type17, empty text zero runs else one run; exact text/space/geometry/slide count projection plus Base64 canonical real stored ZIP32 OPC/PresentationML including minimal master/layout/theme and internal relationships. Semantics not byte/style/template/metadata identity. No arbitrary PPTX load/state/other layouts/shapes/options/formatting/links/media/macros/resources/files/network"} if name == "pptx" else {}),
                 **({"required_use": "whole top-level 1..16 complete five-statement sequences only: d=OpenDocumentText(); d.text.addElement(P(text=literal str)); b=io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Explicit from odf.opendocument import OpenDocumentText and from odf.text import P with optional aliases; ordinary distinct public ASCII nonbuiltin nonimport names, rebind complete groups. Text0..256 XML-compatible scalars HT/LF/CR/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, controls/DEL/C1 and all plane-terminal noncharacters (low16 FFFE/FFFF) excluded. Genuine bounded ODF1.2 one-paragraph ODT stored ZIP32, mimetype first, content/styles/meta/manifest, exact CRC/offsets and XML escaping. Semantic reopened text including spaces and XML line normalization CRLF/CR to LF, not byte/style/metadata identity. No arbitrary ODT load/state/markup/other formatting/macros/links/resources/files/network"} if name == "odf" else {}),
+                **({"required_use": "main-scope Board() zero arguments, named same-type variables/shared aliases/rebind, and immediate Board().fen() or named board.fen() zero args -> ordinary str. Only standalone named board.push_uci(one positional literal exact [a-h][1-8][a-h][1-8]); one legal initial White pawn/knight move per Board (20 legal moves, runtime fail on illegal or second move). Algorithmic standard start board and FEN, w/b, KQkq, legal default en passant '-', halfmove pawn0/knight1, fullmove1. No returned Move, arbitrary FEN/options, further moves, other board state/projections/mutation, equality/identity/display/truth/len, engine/network or generalized chess rules"} if name == "chess" else {}),
                 **({"required_use": 'rtf_to_text(one positional literal printable ASCII str 1..4096 bytes), exact header {\\rtf1\\ansi then one ASCII delimiter space, balanced outer final brace, ordinary nested groups depth<=16 including outer. Plain printable ASCII; escaped backslash/braces; exact lowercase controls par/line->LF, tab->TAB, b/b0/b1/i/i0/i1/ul/ulnone/plain consume no text, maximal letters and digits, one optional delimiter space, signed numeric parameters excluded. Empty body allowed. Raw case-insensitive \\pict/\\bin/\\fonttbl/\\field substrings excluded even if escaped (reference preprocessing). Strict runtime rejection of malformed/header/unknown/control symbols, trailing data and overdepth; no codepages, destinations, object/embed, fields, links, binary, arbitrary RTF, dynamic source, kwargs/files/network'} if name == "striprtf" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
@@ -1004,6 +1007,8 @@ class Scope:
             self.compiler.error(name, "cannot use pvector as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.FROZEN_LIST:
             self.compiler.error(name, "cannot use FrozenList as special module state")
+        if kind == Type.CHESS_BOARD and (self.signature is not None or not self.compiler.public_record_name(name.id) or name.id in vars(builtins)):
+            self.compiler.error(name,"chess Board requires main-scope public ASCII nonbuiltin variable name")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.SORTED_LIST:
             self.compiler.error(name, "cannot use SortedList as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.TOOLZ_GROUP:
@@ -1180,6 +1185,7 @@ class Compiler:
         self.needs_markupsafe = False
         self.needs_html5lib = False
         self.needs_cssselect = False
+        self.needs_chess = False
         self.needs_striprtf = False
         self.needs_lxml = False
         self.needs_soupsieve = False
@@ -1792,6 +1798,8 @@ class Compiler:
                 self.error(alias, "cssselect2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "html5lib" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "html5lib imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "chess" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "chess imports need a public ASCII name not shadowing builtins")
             if binding[0] == "striprtf" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "striprtf imports need a public ASCII name not shadowing builtins")
             if binding[0] == "lxml" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2749,6 +2757,8 @@ class Compiler:
         raise AssertionError("unreachable")
 
     def truth(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.CHESS_BOARD:
+            self.error(node,"chess Board truth is outside subset")
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
@@ -2798,6 +2808,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.CHESS_BOARD:
+            self.error(node,"chess Board object display is unsupported; use fen()")
         if value.kind==Type.QRCODE:
             self.error(node,"qrcode QRCode object display is unsupported; use get_matrix()")
         if value.kind in (Type.QRMATRIX,Type.QRROW):
@@ -2961,6 +2973,8 @@ class Compiler:
     def comparison(
         self, op: ast.cmpop, left: Value, right: Value, node: ast.AST
     ) -> Value:
+        if Type.CHESS_BOARD in (left.kind,right.kind):
+            self.error(node,"chess Board comparison and identity are outside subset")
         if Type.MARKUP in (left.kind, right.kind):
             self.error(node, "Markup comparisons and identity are unsupported; use str(Markup) for ordinary string comparisons")
         if Type.DRAWSVG_DRAWING in (left.kind,right.kind):
@@ -8506,6 +8520,20 @@ class Compiler:
             return Value(Type.MARKUP,f"py_markupsafe::escape({source}, {self.location(node)})")
         if binding == ("markdown", "markdown"):
             return self.markdown_render(node)
+        if binding == ("chess", "Board"):
+            if scope.signature is not None or node.args or node.keywords:
+                self.error(node,"chess requires main-scope Board() without arguments")
+            self.needs_chess=True
+            return Value(Type.CHESS_BOARD,"py_chess::Board::new()")
+        if (isinstance(node.func,ast.Attribute)
+                and ((isinstance(receiver_node:=node.func.value,ast.Name)
+                      and receiver_node.id in scope.variables and scope.variables[receiver_node.id].kind == Type.CHESS_BOARD)
+                     or (isinstance(receiver_node,ast.Call)
+                         and self.module_member(receiver_node.func)==("chess","Board")))):
+            if (scope.signature is not None or node.func.attr!="fen" or node.args or node.keywords):
+                self.error(node,"chess Board supports zero-argument fen() and standalone named push_uci(literal)")
+            receiver=self.require(self.expr(receiver_node,scope),Type.CHESS_BOARD,receiver_node)
+            return Value(Type.STR,f"({receiver}).fen()")
         if binding == ("striprtf", "rtf_to_text"):
             if len(node.args)!=1 or node.keywords or not isinstance(arg:=node.args[0],ast.Constant) or type(arg.value) is not str:
                 self.error(node,"striprtf requires one positional literal printable ASCII RTF str")
@@ -9215,6 +9243,8 @@ class Compiler:
                 self.error(node, "module annotations with cssselect2 require an unshadowed __annotations__")
             if any(mod == "html5lib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with html5lib require an unshadowed __annotations__")
+            if any(mod == "chess" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with chess require an unshadowed __annotations__")
             if any(mod == "striprtf" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with striprtf require an unshadowed __annotations__")
             if any(mod == "lxml" for mod, _ in self.imports.values()):
@@ -9692,6 +9722,14 @@ class Compiler:
         if isinstance(node, ast.Expr):
             call = node.value
             binding = self.module_member(call.func) if isinstance(call, ast.Call) else None
+            if (isinstance(call,ast.Call) and isinstance(call.func,ast.Attribute) and call.func.attr=="push_uci"
+                    and isinstance(receiver_node:=call.func.value,ast.Name)
+                    and receiver_node.id in scope.variables and scope.variables[receiver_node.id].kind==Type.CHESS_BOARD):
+                if (scope.signature is not None or len(call.args)!=1 or call.keywords or not isinstance(arg:=call.args[0],ast.Constant)
+                        or type(arg.value) is not str or re.fullmatch(r"[a-h][1-8][a-h][1-8]",arg.value) is None):
+                    self.error(call,"chess push_uci requires standalone named Board and one literal four-character UCI square pair")
+                receiver=self.require(self.expr(receiver_node,scope),Type.CHESS_BOARD,receiver_node)
+                return [f"({receiver}).push_uci({rust_string(arg.value)}, {self.location(call)});"]
             if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
                     and self.module_member(call.func.value) == ("loguru", "logger")):
                 method = call.func.attr
@@ -10834,6 +10872,7 @@ class Compiler:
                                          (self.needs_cssselect, "py_cssselect", "cssselect.rs"),
                                          (self.needs_lxml, "py_lxml", "lxml.rs"),
                                          (self.needs_striprtf, "py_striprtf", "striprtf.rs"),
+                                         (self.needs_chess, "py_chess", "chess.rs"),
                                          (self.needs_soupsieve, "py_soupsieve", "soupsieve.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),
                                          (self.needs_defusedxml, "py_defusedxml", "defusedxml.rs"),

@@ -5571,6 +5571,60 @@ debug/optimized, CPython 3.12.16 и Rust 1.96 Linux x86_64.
 Готовая программа не требует Python, striprtf или сторонних
 Rust-библиотек. Windows не проверен.
 
+## chess: начальная доска, один легальный ход и FEN (2.0.0)
+
+~~~python
+import chess
+print(chess.Board().fen())
+b = chess.Board()
+c = b
+c.push_uci("e2e4")
+print(b.fen())
+b = chess.Board()
+print(b.fen())
+print(c.fen())
+~~~
+
+`import chess [as c]`, `from chess import Board [as B]`.
+Конструктор `Board()` без аргументов только в main scope; обычное
+публичное ASCII имя переменной, не затеняющее импорт или builtin.
+Присваивание Board переменной, общий alias и повторное связывание
+Board того же типа. Native shared state: c=b видит изменения b;
+новый b=Board() независим от прежнего c. `Board().fen()` либо
+`b.fen()` без аргументов возвращает обычный str для поддерживаемых
+операций. `b.push_uci("e2e4")` только самостоятельный оператор для
+именованного Board в main scope; точный один позиционный литерал
+обычного str из четырёх символов `[a-h][1-8][a-h][1-8]`, без kwargs.
+Возвращаемый upstream объект Move недоступен: не сохраняется,
+не печатается, не используется как выражение.
+
+Нативная начальная стандартная доска 8x8, алгоритмическая расстановка
+фигур. Допустим ровно один легальный первый ход белых на каждый
+Board: 16 пешечных ходов (по одной/две свободные клетки вперёд)
+и 4 коневых хода из b1/g1 на свободную клетку. Сериализация FEN
+через сжатие пустых клеток, w до хода и b после, права рокировки
+KQkq неизменны, en passant по умолчанию legal '-' (после первого
+хода нет возможности взятия на проходе), halfmove0 для пешки и1
+для коня, fullmove1. Незаконный первый ход или второй push
+отклоняется нативным ValueError ограниченного subset. Null move
+(0000, включая допускаемый эталоном a1a1) намеренно вне subset.
+Никаких произвольных FEN, других вариантов, последующих ходов,
+других полей/состояния/мутации, identity/equality/truth/len/display
+доски, локальных Board в функциях или общих шахматных правил,
+engine/поиска ходов, ресурсов, файлов или сети.
+
+Эталон: официальный [chess 2.0.0](https://pypi.org/project/chess/2.0.0/),
+wheel `chess-2.0.0-py3-none-any.whl`, SHA-256
+`9380ec671a1a3234cbbded1605381f5e7ff3a975fdf276b28bff1faa73c65033`.
+Эталон выполняется только в тестах; GPL-код/данные его реализации
+не копируются/не встраиваются в Rust. Правила начального положения,
+ходов пешек/коней и FEN реализованы независимо. Проверяются все
+20 легальных первых ходов, alias/rebind, повторные чтения FEN,
+статические атомарные отказы и нативные ошибки debug/optimized.
+CPython 3.12.16 и Rust 1.96 Linux x86_64. Готовая программа
+не требует Python, chess или сторонних Rust-библиотек.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6936,6 +6990,7 @@ python3 tests/bs4_conformance.py --reference /path/to/pinned-beautifulsoup-wheel
 python3 tests/xmltodict_conformance.py --reference /path/to/xmltodict-1.1.1-py3-none-any.whl
 python3 tests/jmespath_conformance.py --reference /path/to/jmespath-1.1.0-py3-none-any.whl
 python3 tests/defusedxml_conformance.py --reference /path/to/defusedxml-0.7.1-py2.py3-none-any.whl
+python3 tests/chess_conformance.py --reference /path/to/chess-2.0.0-py3-none-any.whl
 python3 tests/striprtf_conformance.py --reference /path/to/striprtf-0.0.35-py3-none-any.whl
 python3 tests/lxml_conformance.py --reference /path/to/lxml-6.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 python3 tests/soupsieve_conformance.py --reference /path/to/soupsieve-4.1.6-py3-none-any.whl  # рядом exact bs4/typing_extensions wheels
