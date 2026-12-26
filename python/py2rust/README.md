@@ -3906,6 +3906,44 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ~~~
 
+## cssselect: ограниченный CSS → XPath (1.6.0)
+
+~~~python
+from cssselect import GenericTranslator
+print(GenericTranslator().css_to_xpath("div.note"))
+selector = "a.link#item"
+print(GenericTranslator().css_to_xpath(selector))
+~~~
+
+Непосредственный вызов GenericTranslator().css_to_xpath(str), ровно
+один позиционный аргумент с типом str; конструктор без параметров.
+Префикс только стандартный `descendant-or-self::`, передавать
+prefix нельзя. Один составной селектор ASCII 1..1024 байт:
+необязательное имя тега или универсальный '*', затем от 0 до 16
+квалификаторов .class или #id; хотя бы тег или квалификатор.
+Все идентификаторы `[A-Za-z_][A-Za-z0-9_-]{0,63}`.
+Регистр сохраняется, в том числе в тегах. Квалификаторы могут
+повторяться; условия объединяются в исходном порядке,
+левоассоциативно, с точными скобками, пробелами и кавычками
+GenericTranslator 1.6.0. Литеральные селекторы проверяются в
+трансляторе; динамическое выражение вычисляется один раз и
+нативный Rust независимо проверяет и разбирает его. Неподдерживаемый
+динамический селектор завершает программу с диагностикой границы
+подмножества и координатой исходника. Точное совпадение исключений
+вне подмножества и traceback не заявляется.
+
+Без пробелов, комбинаторов, групп, namespace, escape-последовательностей,
+селекторов атрибутов, псевдоклассов/псевдоэлементов, внешних
+источников, сохранённых объектов транслятора, kwargs, иных API.
+Результат — только строка XPath. Нет XPath evaluator/DOM,
+исполнения селектора, доступа к файлам или сети.
+
+Эталон: официальный [cssselect 1.6.0](https://pypi.org/project/cssselect/1.6.0/),
+`cssselect-1.6.0-py3-none-any.whl`, SHA-256
+`6df6eab9b264c0f2092a6e386b33610e1684a25e27925ecebe25e3d97cbf3525`.
+Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
+без установки; Windows не проверен. Никаких Python-зависимостей у результата.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5271,6 +5309,7 @@ python3 tests/defusedxml_conformance.py --reference /path/to/defusedxml-0.7.1-py
 python3 tests/lxml_conformance.py --reference /path/to/lxml-6.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 python3 tests/soupsieve_conformance.py --reference /path/to/soupsieve-4.1.6-py3-none-any.whl  # рядом exact bs4/typing_extensions wheels
 python3 tests/html5lib_conformance.py --reference /path/to/html5lib-1.1-py2.py3-none-any.whl --six /path/to/six-1.17.0-py2.py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
+python3 tests/cssselect_conformance.py --reference /path/to/cssselect-1.6.0-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
