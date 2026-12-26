@@ -4529,6 +4529,49 @@ debug/opt. Общий декодер ImageIO/PyPNG и существующий z
 переиспользуются без CPython, crate или сторонних файлов на исполнении.
 Windows не проверен.
 
+## tifffile: ограниченный grayscale8 TIFF (2026.12.12)
+
+~~~python
+import tifffile
+from io import BytesIO
+print(int(tifffile.imread(BytesIO(b'II*\x00\x08\x00\x00\x00\n\x00\x00\x01\x04\x00\x01\x00\x00\x00\x02\x00\x00\x00\x01\x01\x04\x00\x01\x00\x00\x00\x01\x00\x00\x00\x02\x01\x03\x00\x01\x00\x00\x00\x08\x00\x00\x00\x03\x01\x03\x00\x01\x00\x00\x00\x01\x00\x00\x00\x06\x01\x03\x00\x01\x00\x00\x00\x01\x00\x00\x00\x11\x01\x04\x00\x01\x00\x00\x00\x86\x00\x00\x00\x15\x01\x03\x00\x01\x00\x00\x00\x01\x00\x00\x00\x16\x01\x04\x00\x01\x00\x00\x00\x01\x00\x00\x00\x17\x01\x04\x00\x01\x00\x00\x00\x02\x00\x00\x00\x1c\x01\x03\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\xff'))[0, 1]))  # 255
+~~~
+
+Непосредственный вызов `tifffile.imread(io.BytesIO(literal bytes))`,
+ровно один позиционный аргумент в каждом вызове. Поддерживаются
+`import tifffile [as t]`, `from tifffile import imread [as R]`,
+`import io [as i]`, `from io import BytesIO [as B]`.
+Проекции: `.shape[axis]` (высота, ширина, знаковый литерал -2..1),
+`str(... .dtype)` -> `uint8`, `int(...[row,col])` с двумя
+известными знаковыми целыми литералами в границах, включая отрицательные
+индексы Python. bool, переменные и другие выражения индексов не допускаются.
+Пиксель — обычный int. Объект ndarray, dtype и NumPy-скаляр не сохраняются.
+
+Строгая каноническая структура, не общий TIFF: Classic TIFF II/MM,
+magic42, смещение IFD8. Ровно десять тегов в возрастающем порядке,
+count1: LONG 256,257,273,278,279; SHORT 258,259,262,277,284 с нулевым
+дополнением. Размеры 1..256; BitsPerSample8, Compression1,
+PhotometricInterpretation1 (MinIsBlack), SamplesPerPixel1,
+PlanarConfiguration1. Единственная полоса сразу после IFD (смещение134),
+RowsPerStrip=height, StripByteCounts=width*height, next IFD0.
+Длина ровно 134+width*height, без дополнительных байтов. Порядок
+пикселей по строкам. Структурные проверки в компиляторе и в Rust при
+каждой проекции; не исполняется Python-парсер входного файла.
+Нет произвольных файлов, сетевых/внешних ресурсов, динамического ввода,
+хранимых источников, иных тегов/форматов/сжатия, нескольких страниц,
+плагинов, метаданных или мутации. Полная совместимость или универсальная
+безопасность TIFF-декодера не заявляется.
+
+Эталон: официальные [tifffile 2026.12.12](https://pypi.org/project/tifffile/2026.12.12/)
+и [NumPy 2.4.4](https://pypi.org/project/numpy/2.4.4/), совместимые
+с CPython 3.12.16 Linux x86_64:
+`tifffile-2026.12.12-py3-none-any.whl`, SHA-256 `3330e1fcafb4ac7f00f0519195fde10943bd2f35615b6ef3985a79e6ddbb5fb2`;
+`numpy-2.4.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`, SHA-256 `81f4a14bee47aec54f883e0cad2d73986640c1590eb9bfaaba7ad17394481e6e`.
+Используются только синтетические известные изображения ограниченной
+грамматики; malformed-входы не исполняются эталоном. Сравнение точных
+пикселей, размеров, dtype в Rust 1.96 debug/optimized; готовый Rust
+не требует Python/NumPy и сторонних библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5907,6 +5950,7 @@ python3 tests/pygments_conformance.py --reference /path/to/pygments-2.21.0-py3-n
 python3 tests/pillow_conformance.py --reference /path/to/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/docutils_conformance.py --reference /path/to/docutils-0.23.2-py3-none-any.whl
 python3 tests/imageio_conformance.py --reference /path/to/imageio-2.38.2-py3-none-any.whl --pillow /path/to/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+python3 tests/tifffile_conformance.py --reference /path/to/pinned-tifffile-numpy-wheels-directory
 python3 tests/pypng_conformance.py --reference /path/to/pypng-0.20220715.0-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl

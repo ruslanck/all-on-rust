@@ -562,6 +562,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
+    "tifffile": ModuleAdapter({}, {"imread": 1}),
     "png": ModuleAdapter({}, {"Reader": 1}),
     "imageio": ModuleAdapter({}, {"imread": 1}),
     "pygments": ModuleAdapter({}, {"lex": 2}),
@@ -725,6 +726,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
                 **({"required_use": "immediate PIL.Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y)); all positional literal ordinary ints, width/height 1..256, RGB 0..255, 0<=x<width, 0<=y<height. Native uniform RGB representation, pixel tuple print/str/len/bool/signed literal indexing; no stored images, dynamic arguments, options, other modes, mutation, comparison, decoding/encoding/save or I/O"} if name == "PIL" else {}),
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
+                **({"required_use": 'immediate tifffile.imread(inline io.BytesIO(one positional literal TIFF bytes)) .shape[signed literal axis -2..1], str(... .dtype), int(...[known signed literal row,column]); no stored ndarray/dtype/scalar/BytesIO source. Classic II/MM, magic42, IFD offset8 exactly ten sorted count1 tags 256/257/273/278/279 LONG, 258/259/262/277/284 SHORT with zero padding; width/height1..256, bits8/compression1/photometric1/samples1/planar1, rows=height, strip offset134, count=width*height, next IFD0, exact wire length134+pixels. Native revalidates entire wire and projects row-major grayscale8. No paths/files/network/multi-page/compression/metadata/dynamic input/other options/plugins/mutation or general TIFF decoder'} if name == "tifffile" else {}),
                 **({"required_use": "immediate Reader(bytes=literal PNG bytes).read()[0/1 or -4/-3] dimensions; [3/-1][literal greyscale/alpha/planes/bitdepth/interlace] or [3/-1]['size'][0/1/-2/-1]; unshadowed list(list(...read()[2/-2])[signed literal row index -256..255]) returns fresh list[int]. Entire PNG checked for every projection: grayscale8 color0 noninterlaced, dimensions1..256, wire <=1048576 bytes, <=1024 chunks, signature/IHDR/one or more consecutive IDAT/IEND only, no ancillary/trailing, strict CRC/zlib Adler32/default 32KiB window, filters0..4 and exact decoded row lengths, shared inflate <=4MiB. No filesystem/network/dynamic source, other options/format, stored reader/tuple/generator/meta/bytearray, arbitrary runtime or general malformed/diagnostic parity"} if name == "png" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate imageio.v3.imread(one explicit literal PNG bytes, extension='.png', plugin='pillow' both required) .shape[signed literal axis -3..2] -> int, str(... .dtype) -> 'uint8', int(...[known signed literal row,column,channel]) -> ordinary int; no stored ndarray/dtype/NumPy scalar. Strict PNG wire <=1048576 bytes, 1..256 width/height, RGB8 noninterlaced color2, compression/filter method0, exactly signature + IHDR13 + 1..1022 consecutive IDAT (combined nonempty) + empty final IEND, max1024 chunks, CRC all chunks, no ancillary/trailing, default32KiB dictionary-free zlib with strict DEFLATE/Adler32 and exact decoded scanlines, filters0..4, row-major RGB. Literal framing/CRC/IHDR/index checked before emission; bounded native full decode validates compression/filter and scanlines. No paths/files/network, dynamic input, arbitrary plugins/options, full ndarray API or general image decoder"} if name == "imageio" else {}),
@@ -1082,6 +1084,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_tifffile = False
         self.needs_pypng = False
         self.needs_docutils = False
         self.needs_imageio = False
@@ -1582,6 +1585,8 @@ class Compiler:
                 self.error(alias, "PIL imports need a public ASCII name not shadowing builtins")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "tifffile" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"tifffile imports need a public ASCII name not shadowing builtins")
             if binding[0] == "png" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "png imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "docutils" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2254,6 +2259,11 @@ class Compiler:
                 return self.pypng_metadata(node.value, key)
             if self.pypng_read(node.value):
                 return self.pypng_dimension(node.value, key)
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
+                    and self.tifffile_call(node.value.value)):
+                wire,_,_=self.tifffile_literal(node.value.value)
+                axis=self.tifffile_index(key,2)
+                return Value(Type.INT,f"py_tifffile::shape({wire}, {axis}_i128, {self.location(node)})")
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
                     and self.imageio_call(node.value.value)):
                 wire,_,_=self.imageio_literal(node.value.value)
@@ -5525,6 +5535,54 @@ class Compiler:
         index=sign*literal.value
         return Value(Type.STR,f"py_pygments::{method}({source}, {index}_i128, {self.location(node)})")
 
+    def tifffile_call(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("tifffile","imread")
+
+    def tifffile_builtin(self,node:ast.AST,scope:Scope,name:str)->None:
+        if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores
+                or self.shadowed_builtin(name,scope) or self.declared(name)):
+            self.error(node,"tifffile projections require unshadowed builtin int/str")
+
+    def tifffile_index(self,node:ast.AST,n:int)->int:
+        literal=node;sign=1
+        if isinstance(literal,ast.UnaryOp) and isinstance(literal.op,(ast.USub,ast.UAdd)):
+            sign=-1 if isinstance(literal.op,ast.USub) else 1
+            literal=literal.operand
+        if not (isinstance(literal,ast.Constant) and type(literal.value) is int
+                and -n<=sign*literal.value<n):
+            self.error(node,"tifffile index must be known in-range nonbool integer literal")
+        return sign*literal.value
+
+    def tifffile_literal(self,node:ast.Call)->tuple[str,int,int]:
+        if (len(node.args)!=1 or node.keywords or not isinstance(source:=node.args[0],ast.Call)
+                or self.module_member(source.func)!=("io","BytesIO") or len(source.args)!=1 or source.keywords
+                or not isinstance(arg:=source.args[0],ast.Constant) or type(arg.value) is not bytes):
+            self.error(node,"tifffile requires immediate imread(inline io.BytesIO(one literal bytes))")
+        # No Python TIFF parser, codecs, files, or general IFD walking.
+        # Validate canonical layout statically; Rust revalidates every call.
+        wire=arg.value
+        invalid="tifffile wire outside restricted canonical grayscale TIFF grammar"
+        if not 135<=len(wire)<=65670 or wire[:2] not in (b"II",b"MM"):
+            self.error(arg,invalid)
+        endian="little" if wire[:2]==b"II" else "big"
+        def number(n,k):return int.from_bytes(wire[n:n+k],endian)
+        if number(2,2)!=42 or number(4,4)!=8 or number(8,2)!=10 or number(130,4)!=0:
+            self.error(arg,invalid)
+        values=[]
+        for i,(tag,kind) in enumerate(((256,4),(257,4),(258,3),(259,3),(262,3),(273,4),(277,3),(278,4),(279,4),(284,3))):
+            off=10+12*i
+            if (number(off,2)!=tag or number(off+2,2)!=kind or number(off+4,4)!=1
+                    or (kind==3 and number(off+10,2)!=0)):
+                self.error(arg,invalid)
+            values.append(number(off+8,2 if kind==3 else 4))
+        w,h,bits,compression,photo,strip,samples,rows,count,planar=values
+        if (not 1<=w<=256 or not 1<=h<=256 or (bits,compression,photo,strip,samples,rows,count,planar)!=(8,1,1,134,1,h,w*h,1)
+                or len(wire)!=134+w*h):
+            self.error(arg,invalid)
+        self.needs_tifffile=True
+        return 'b"'+''.join(f"\\x{n:02x}" for n in wire)+'"',h,w
+
     def imageio_call(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("imageio","imread")
 
@@ -6534,6 +6592,19 @@ class Compiler:
         return Value(Type.PIL_PIXEL,f"py_pillow::getpixel({vals}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="str" and len(node.args)==1 and not node.keywords
+                and isinstance(arg:=node.args[0],ast.Attribute) and arg.attr=="dtype" and self.tifffile_call(arg.value)):
+            self.tifffile_builtin(node,scope,"str")
+            wire,_,_=self.tifffile_literal(arg.value)
+            return Value(Type.STR,f"py_tifffile::dtype({wire}, {self.location(node)})")
+        if (isinstance(node.func,ast.Name) and node.func.id=="int" and len(node.args)==1 and not node.keywords
+                and isinstance(arg:=node.args[0],ast.Subscript) and self.tifffile_call(arg.value)):
+            self.tifffile_builtin(node,scope,"int")
+            wire,h,w=self.tifffile_literal(arg.value)
+            if not isinstance(arg.slice,ast.Tuple) or len(arg.slice.elts)!=2:
+                self.error(arg,"tifffile pixel requires row,column literal tuple")
+            y,x=(self.tifffile_index(v,n) for v,n in zip(arg.slice.elts,(h,w)))
+            return Value(Type.INT,f"py_tifffile::pixel({wire}, {y}_i128, {x}_i128, {self.location(node)})")
         if self.pypng_row_shape(node):
             return self.pypng_row(node, scope)
         if (isinstance(node.func,ast.Name) and node.func.id=="str" and len(node.args)==1 and not node.keywords
@@ -7639,6 +7710,8 @@ class Compiler:
             self.error(node,"pygments lex requires immediate list length or indexed type/text projection; no stored lexer")
         if binding == ("PIL","new"):
             self.error(node,"Pillow requires immediate getpixel; no stored image")
+        if binding == ("tifffile","imread"):
+            self.error(node,"tifffile requires immediate shape/dtype/int(pixel) projection")
         if binding == ("imageio", "imread"):
             self.error(node,"imageio.v3.imread requires immediate indexed shape or str(dtype) or int(pixel) projection")
         if binding == ("png", "Reader"):
@@ -8330,6 +8403,8 @@ class Compiler:
                 self.error(node, "module annotations with pygments require an unshadowed __annotations__")
             if any(mod == "PIL" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
+            if any(mod == "tifffile" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with tifffile require an unshadowed __annotations__")
             if any(mod == "imageio" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with imageio require an unshadowed __annotations__")
             if any(mod == "png" for mod, _ in self.imports.values()):
@@ -9342,6 +9417,7 @@ class Compiler:
                                          (self.needs_imageio or self.needs_pypng, "py_png_decode", "png_decode.rs"),
                                          (self.needs_pypng, "py_pypng", "pypng.rs"),
                                          (self.needs_imageio, "py_imageio", "imageio.rs"),
+                                         (self.needs_tifffile, "py_tifffile", "tifffile.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),
