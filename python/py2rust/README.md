@@ -3093,6 +3093,52 @@ SHA-256 `c08f294663135183bd633efd843645687285a445054a876c37506d4e9de7d80b`.
 Колесо только для независимой проверки; скомпилированный Rust
 не использует Python, msgspec или сторонние crates. Windows не проверен.
 
+## cbor2: подмножество cbor2 6.3.0
+
+~~~python
+from cbor2 import dumps, loads
+
+print(dumps("Привет", canonical=True))
+print(dumps(-24), loads(b'\x37'))
+print(loads(b'\x42\x00\xff'))
+~~~
+
+Поддерживается `dumps` с одним позиционным выражением типа
+str, bytes, int, bool или None. Целое ограничено диапазоном
+[-2^64, 2^64−1], где эталон использует основные типы CBOR 0/1
+без тегов больших чисел. Строка должна содержать скалярные значения
+Unicode; UTF-8 или двоичная полезная нагрузка до 4096 байт.
+Выражение вычисляется один раз (включая возвращающие None).
+Известные выходящие за диапазон литералы отвергаются при переводе,
+динамические значения проверяются в Rust; диагностика за пределами
+подмножества не обязана совпадать с эталоном.
+Необязательный именованный параметр `canonical` — только
+литеральный bool, по умолчанию False. Для перечисленных примитивов
+в проверенных default и canonical-режимах байты совпадают:
+наименьшее допустимое кодирование длины/числа, определённая длина.
+
+`loads` принимает один позиционный литерал bytes 1..4105 байт:
+ровно один полный примитив CBOR с минимальным кодированием.
+Типы 0/1 (uint64-аргумент положительного/отрицательного числа),
+2/3 (bytes/текст UTF-8, длина ≤4096) и точные байты f4/f5/f6
+(bool/null). Транслятор проверяет грамматику литерала, затем
+действительный разбор и результат выполняются нативно в Rust.
+Не допускаются неканонические удлинённые заголовки, лишние байты,
+неопределённая длина, некорректный UTF-8, float, массивы, словари,
+теги, undefined, hooks, пользовательские классы, произвольное
+динамическое декодирование, файлы и иные параметры/API.
+Не заявляется совпадение ошибок при неподдерживаемом вводе
+или полная поддержка canonical CBOR. Не помещайте секреты
+в литералы: они включаются в сгенерированный Rust.
+
+Эталон: официальный [cbor2 6.3.0](https://pypi.org/project/cbor2/6.3.0/)
+на CPython 3.12.16 Linux x86_64, колесо
+`cbor2-6.3.0-cp312-cp312-manylinux_2_28_x86_64.whl`, SHA-256
+`4f160b662059cc30ced4436fca332f4c27d0259698a5bde8373c9c6f829aabdf`.
+Эталон извлекается только для сверки; для трансляции и запуска
+не требуется. Windows не проверен. Скомпилированный код не
+содержит Python или сторонних библиотек Rust.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4441,6 +4487,7 @@ python3 tests/simplejson_conformance.py --reference /path/to/simplejson-4.3.0-py
 python3 tests/msgpack_conformance.py --reference /path/to/msgpack-1.2.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/tomlkit_conformance.py --reference /path/to/tomlkit-0.15.3-py3-none-any.whl
 python3 tests/ujson_conformance.py --reference /path/to/ujson-6.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+python3 tests/cbor2_conformance.py --reference /path/to/cbor2-6.3.0-cp312-cp312-manylinux_2_28_x86_64.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

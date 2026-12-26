@@ -532,6 +532,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "msgspec": ModuleAdapter({}, {"encode": 1, "decode": 1}),
     "msgpack": ModuleAdapter({}, {"packb": 1, "unpackb": 1}),
     "ujson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
+    "cbor2": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "simplejson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "math": ModuleAdapter(
@@ -780,6 +781,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate dumps(parse(one positional ASCII TOML literal <=4096 bytes)); printable ASCII, LF/CRLF, comments, unique bare keys and one-level tables, canonical signed decimal i128/bool/restricted quoted str without escapes; unchanged source only, no stored documents or other grammar/API'} if name == "tomlkit" else {}),
                 **({"required_use": 'dumps(one inline literal dict; optional literal bool ensure_ascii/escape_forward_slashes), 0..64 unique Unicode-scalar literal str keys, literal str/signed i128/bool/None values, <=4096 total UTF-8 bytes of keys/string values; loads(one literal valid flat JSON object str <=4096 UTF-8 bytes), <=64 unique decoded keys, scalar values only; immediate known key subscript or direct len/bool; no stored mapping, duplicates, nested objects, arrays, floats, malformed JSON or other API'} if name == "ujson" else {}),
                 **({"required_use": 'packb(one positional typed str/bytes/int, optional literal bool use_bin_type, default True; payload <=4096 bytes, int [-2^63,2^64-1]); unpackb(one literal bytes <=4101 bytes, optional literal bool raw, default False; exactly one valid str/raw/bin/int scalar, payload <=4096 bytes, UTF-8 scalar str when raw=False); no collections, float/bool/null, trailing bytes, dynamic unpack, other options or APIs'} if name == "msgpack" else {}),
+                **({"required_use": 'dumps(one positional str/bytes/int/bool/None expression, optional canonical literal bool); integer primitive [-2^64,2^64-1], text UTF-8/bytes payload <=4096, shortest definite encoding for default/canonical; loads(one positional literal bytes <=4105) one complete shortest-form primitive int/bool/null/str/bytes only, payload <=4096, strict UTF-8; no tags, floats, arrays/maps, nonminimal/trailing/indefinite input, dynamic loads or other API'} if name == "cbor2" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1068,6 +1070,7 @@ class Compiler:
         self.needs_toml = False
         self.needs_tomlkit = False
         self.needs_ujson = False
+        self.needs_cbor2 = False
         self.needs_msgpack = False
         self.needs_tomli_w = False
         self.needs_config = False
@@ -1359,6 +1362,8 @@ class Compiler:
                 self.error(alias, "simplejson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "orjson" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "orjson imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "cbor2" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "cbor2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "ujson" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "ujson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "msgpack" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3325,6 +3330,86 @@ class Compiler:
                         str: (Type.STR, "str_at"), type(None): (Type.NONE, "null_at")}[type(obj[key.value])]
         self.needs_ujson = True
         return Value(kind, f"py_ujson::loads({rust_string(doc)}, {self.location(node)}).{method}({rust_string(key.value)})")
+
+    def cbor2_dump(self, node: ast.Call, scope: Scope) -> Value:
+        if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
+            self.error(node, "cbor2.dumps requires exactly one positional scalar")
+        canonical = "false"
+        if node.keywords:
+            if (len(node.keywords) != 1 or node.keywords[0].arg != "canonical"
+                    or not isinstance(node.keywords[0].value, ast.Constant)
+                    or type(node.keywords[0].value.value) is not bool):
+                self.error(node, "cbor2.dumps accepts only optional canonical=literal bool")
+            canonical = "true" if node.keywords[0].value.value else "false"
+        arg = node.args[0]
+        # Reject known out-of-domain literals before emitting any Rust; dynamic
+        # expressions are evaluated once, checked by the native encoder.
+        if isinstance(arg, ast.Constant):
+            v = arg.value
+            if type(v) is int and not -(1 << 64) <= v < (1 << 64):
+                self.error(arg, "cbor2 integer outside primitive domain [-2^64,2^64-1]")
+            if type(v) is str and (any(0xd800 <= ord(c) <= 0xdfff for c in v)
+                                    or len(v.encode("utf-8")) > 4096):
+                self.error(arg, "cbor2 string requires Unicode scalars and at most 4096 UTF-8 bytes")
+            if type(v) is bytes and len(v) > 4096:
+                self.error(arg, "cbor2 bytes payload exceeds 4096 bytes")
+        elif (isinstance(arg, ast.UnaryOp) and isinstance(arg.op, (ast.UAdd, ast.USub))
+              and isinstance(arg.operand, ast.Constant) and type(arg.operand.value) is int):
+            n = -arg.operand.value if isinstance(arg.op, ast.USub) else arg.operand.value
+            if not -(1 << 64) <= n < (1 << 64):
+                self.error(arg, "cbor2 integer outside primitive domain [-2^64,2^64-1]")
+        value = self.expr(arg, scope)
+        method = {Type.STR: "text", Type.BYTES: "bytes", Type.INT: "int",
+                  Type.BOOL: "bool", Type.NONE: "none"}.get(value.kind)
+        if method is None:
+            self.error(arg, "cbor2.dumps supports only str/bytes/int/bool/None scalars")
+        self.needs_cbor2 = self.needs_bytes = True
+        return Value(Type.BYTES, f"py_cbor2::dump_{method}({value.text}, {canonical}, {self.location(node)})")
+
+    def cbor2_load(self, node: ast.Call) -> Value:
+        # Validate a complete bounded literal primitive, infer its type, and
+        # leave actual data decoding to the Rust implementation. No arbitrary
+        # C/Python decoder is imported or used on the input.
+        if (len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Constant)
+                or type(node.args[0].value) is not bytes):
+            self.error(node, "cbor2.loads requires one positional literal bytes")
+        arg = node.args[0]
+        data = arg.value
+        if not 1 <= len(data) <= 4105:
+            self.error(arg, "cbor2 requires a complete shortest primitive of 1..4105 bytes")
+        major, ai = data[0] >> 5, data[0] & 31
+        if major == 7:
+            if len(data) != 1 or data[0] not in (0xf4, 0xf5, 0xf6):
+                self.error(arg, "cbor2 supports only primitive bool/null simple values")
+            kind, method = (Type.NONE, "none") if data[0] == 0xf6 else (Type.BOOL, "bool")
+        else:
+            if major > 3 or ai > 27:
+                self.error(arg, "cbor2 allows only shortest definite scalar int/str/bytes")
+            width = 0 if ai < 24 else 1 << (ai - 24)
+            if len(data) < 1 + width:
+                self.error(arg, "cbor2 truncated scalar header")
+            n = ai if width == 0 else int.from_bytes(data[1:1+width], "big")
+            if width and n < {1: 24, 2: 256, 4: 65536, 8: 4294967296}[width]:
+                self.error(arg, "cbor2 nonminimal scalar header is outside checked grammar")
+            length = len(data) - 1 - width
+            if major < 2:
+                if length != 0:
+                    self.error(arg, "cbor2 trailing bytes are outside checked grammar")
+                kind, method = Type.INT, "int"
+            else:
+                if n != length or n > 4096:
+                    self.error(arg, "cbor2 requires exact definite payload length at most 4096 bytes")
+                if major == 3:
+                    try:
+                        data[1+width:].decode("utf-8", "strict")
+                    except UnicodeDecodeError:
+                        self.error(arg, "cbor2 text payload requires valid UTF-8 scalars")
+                    kind, method = Type.STR, "text"
+                else:
+                    kind, method = Type.BYTES, "bytes"
+        escaped = "".join(f"\\x{b:02x}" for b in data)
+        self.needs_cbor2 = self.needs_bytes = True
+        return Value(kind, f'py_cbor2::load_{method}(b"{escaped}", {self.location(node)})')
 
     def pprint_call(self, node: ast.Call, scope: Scope) -> Value:
         if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
@@ -5502,6 +5587,10 @@ class Compiler:
             return self.msgspec_call(binding[1], node, scope)
         if binding in (("orjson", "loads"), ("orjson", "dumps")):
             return self.orjson_call(binding[1], node, scope)
+        if binding == ("cbor2", "dumps"):
+            return self.cbor2_dump(node, scope)
+        if binding == ("cbor2", "loads"):
+            return self.cbor2_load(node)
         if binding == ("ujson", "dumps"):
             return self.ujson_dump(node)
         if binding == ("ujson", "loads"):
@@ -5811,6 +5900,8 @@ class Compiler:
                 self.error(node, "module annotations with simplejson require an unshadowed __annotations__")
             if any(mod == "orjson" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with orjson require an unshadowed __annotations__")
+            if any(mod == "cbor2" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with cbor2 require an unshadowed __annotations__")
             if any(mod == "ujson" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with ujson require an unshadowed __annotations__")
             if any(mod == "msgpack" for mod, _ in self.imports.values()):
@@ -6771,6 +6862,7 @@ class Compiler:
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_tomlkit, "py_tomlkit", "tomlkit.rs"),
                                          (self.needs_ujson, "py_ujson", "ujson.rs"),
+                                         (self.needs_cbor2, "py_cbor2", "cbor2.rs"),
                                          (self.needs_msgpack, "py_msgpack", "msgpack.rs"),
                                          (self.needs_simplejson_loads, "py_simplejson", "simplejson.rs"),
                                          (self.needs_tomli_w, "py_tomli_w", "tomli_w.rs"),
