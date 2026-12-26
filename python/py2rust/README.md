@@ -5008,6 +5008,46 @@ extras не используются. Эталон исполняет тольк
 отклонения. Готовая программа не требует Python или сторонних
 Rust-библиотек. Windows не проверен.
 
+## PDFMiner.six: текст синтетической PDF-фикстуры (20260107)
+
+Только непосредственный `pdfminer.high_level.extract_text(io.BytesIO(литерал bytes))`
+(один позиционный аргумент, без kwargs), import pdfminer.high_level,
+from pdfminer import high_level, from pdfminer.high_level import extract_text
+и алиасы, io.BytesIO или импорт BytesIO. Не сохраняются поток/парсер.
+Поддержана точно та же каноническая структура, что у ограниченного pypdf:
+PDF1.4 LF, wire ≤1024 байт, одна страница, пять фиксированных объектов
+Catalog/Pages/Page/Type1 Helvetica WinAnsiEncoding/один несжатый текстовый
+stream с фиксированными MediaBox, F1, BT, Td, Tj, ET. Текст 1..256 ASCII
+символов 32..126 без круглых скобок и обратной косой черты.
+Весь wire, порядок объектов, длина stream, xref offsets/free entry,
+trailer/startxref/EOF проверяются существующим pypdf валидатором при
+трансляции и повторно при нативном исполнении (общий модуль без изменения
+его предыдущих байтов).
+
+Сохраняются все исходные символы, включая ведущие/внутренние/конечные
+пробелы. Если текст целиком из ASCII-пробелов — добавляются LF и form feed
+(U+000C); иначе — два LF и form feed, в точности по проверенному поведению
+PDFMiner на этой синтетической структуре. В отличие от pypdf, который
+возвращает только исходный текст, PDFMiner включает завершающий layout.
+Нет произвольных PDF, нескольких страниц/потоков, иных layout/font/filter,
+шифрования, действий, ссылок, JavaScript, вложений, metadata, файлов,
+сетей или других параметров и API. Это не общий PDF-парсер.
+
+Эталон: официальный [pdfminer.six 20260107](https://pypi.org/project/pdfminer.six/20260107/),
+`pdfminer_six-20260107-py3-none-any.whl`, SHA-256
+`366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9`;
+`charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl`, SHA-256
+`e5e4785d8a0adeadfbdf75f4efc357911842674651cbafd7e97f69b11ec3cbc6`;
+`cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl`, SHA-256
+`aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9`;
+`cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl`, SHA-256
+`c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf`;
+`pycparser-3.0-py3-none-any.whl`, SHA-256
+`b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992`.
+CPython3.12.16 Linux x86_64 через изолированный PYTHONPATH, только безопасные
+синтетические canonical PDFs передаются эталону. Нативный Rust не требует
+CPython, этих зависимостей или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6398,6 +6438,7 @@ python3 tests/svgpathtools_conformance.py --reference /path/to/svgpathtools-1.8.
 python3 tests/qrcode_conformance.py --reference /path/to/qrcode-8.3.1-py3-none-any.whl
 python3 tests/segno_conformance.py --reference /path/to/segno-1.6.6-py3-none-any.whl
 python3 tests/barcode_conformance.py --reference /path/to/python_barcode-0.16.1-py3-none-any.whl
+python3 tests/pdfminer_conformance.py --reference /path/to/pdfminer_six-20260107-py3-none-any.whl --charset-normalizer /path/to/charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl --cryptography /path/to/cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl --cffi /path/to/cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl --pycparser /path/to/pycparser-3.0-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

@@ -307,6 +307,8 @@ IMAGEIO_IMPORT = "imageio.v3"
 IMAGEIO_PACKAGE = ("imageio", "<package>")
 FONTTOOLS_IMPORT = "fontTools.ttLib"
 FONTTOOLS_PACKAGE = ("fontTools", "<package>")
+PDFMINER_IMPORT = "pdfminer.high_level"
+PDFMINER_PACKAGE = ("pdfminer", "<package>")
 DOCUTILS_IMPORT = "docutils.core"
 DOCUTILS_PACKAGE = ("docutils", "<package>")
 LXML_IMPORT = "lxml.etree"
@@ -569,6 +571,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
     "pypdf": ModuleAdapter({}, {"PdfReader": 1}),
+    "pdfminer": ModuleAdapter({}, {"extract_text": 1}),
     "drawsvg": ModuleAdapter({}, {"Drawing": 2, "Rectangle": 4}),
     "cairosvg": ModuleAdapter({}, {"svg2png": 1}),
     "tifffile": ModuleAdapter({}, {"imread": 1}),
@@ -750,6 +753,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate TTFont(io.BytesIO(literal bytes),checkChecksums=2).getBestCmap()[literal Unicode scalar nonbool int] or unshadowed len(...); wire<=16384, canonical TrueType SFNT1.0 six sorted tables cmap/glyf/head/loca/maxp/post, contiguous aligned zero pad/checksums incl head adjustment and global sum, fixed synthetic head/no outlines, maxp v1 numGlyphs1..64 all other fields zero, short all-zero loca and empty glyf, post format2 .notdef and sequential unique custom ASCII identifiers1..32, cmap single Windows platform3 encoding10 format12 lang0 sorted singleton scalar groups0..64 valid nonzero glyph IDs, missing key KeyError decimal. No arbitrary fonts, outlines/instructions/shaping, dynamic bytes, files/network, options, stored font/cmap or other APIs'} if name == "fontTools" else {}),
                 **({"required_use": 'immediate parse_path(one positional literal ASCII str).length() without options; 1..128 source bytes, exactly one explicit absolute M x y L x y segment, tokens separated by SP/TAB/LF/CR (optional same outer whitespace), coordinates canonical 1..4 decimal digits optional +/- including signed zero, no leading zero except 0, magnitude<=1024, exact f64 Euclidean length including 0.0 on tested Linux CPython/Rust hypot. No decimal/exponent, comma, adjacent commands, implicit/multiple/relative segments, curves/arcs/closepath, dynamic data, stored path, SVG document/rendering, files/network or other API'} if name == "svgpathtools" else {}),
                 **({"required_use": "immediate make_qr(one positional literal ASCII str or bytes 1..17 octets 0..127, version=1,error='L',mode='byte',mask=0,boost_error=False,encoding='iso-8859-1' exact six literal kwargs in any order).matrix[row][col] ordinary int 0/1, unshadowed list(matrix[row]) fresh list[int], unshadowed len(matrix) or len(matrix[row]) int21; signed literal row/col -21..20 nonbool. Genuine common QR version1 L mask0 byte encoder, 21x21 no quiet border. No empty/nonASCII/dynamic input, MicroQR, automatic mode/mask/version/ECC boost, other options, ECI, stored QR/matrix/bytearray, image output/files/network or other API"} if name == "segno" else {}),
+                **({"required_use": 'immediate pdfminer.high_level.extract_text(inline io.BytesIO(one positional literal canonical PDF bytes)), one positional argument/no kwargs; identical bounded pypdf synthetic PDF1.4 LF one-page five-object grammar max1024 wire bytes, fixed Catalog/Pages/Page/Type1 Helvetica WinAnsiEncoding/uncompressed BT Td Tj ET single text run, text1..256 ASCII32..126 excluding parentheses/backslash, full canonical object order/length/xref/trailer/startxref/EOF checked before translation and native revalidated. Preserve exact text including leading/trailing/repeated spaces; append LF+form feed if all ASCII spaces, otherwise LF LF form feed per PDFMiner reference. No arbitrary PDFs, dynamic source, stored stream/parser, other layouts/options, encryption/actions/links/JavaScript/attachments/metadata/fonts/filters/resources/files/network or other API'} if name == "pdfminer" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1114,6 +1118,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_pdfminer = False
         self.needs_pypdf = False
         self.needs_drawsvg = False
         self.needs_cairosvg = False
@@ -1402,6 +1407,11 @@ class Compiler:
                     continue
                 if alias.name == "fontTools":
                     self.error(alias, "import the supported fontTools.ttLib module explicitly")
+                if alias.name == PDFMINER_IMPORT:
+                    bindings.append((alias, ("pdfminer", None) if alias.asname else PDFMINER_PACKAGE))
+                    continue
+                if alias.name == "pdfminer":
+                    self.error(alias, "import the supported pdfminer.high_level module explicitly")
                 if alias.name == DOCUTILS_IMPORT:
                     bindings.append((alias, ("docutils", None) if alias.asname else DOCUTILS_PACKAGE))
                     continue
@@ -1546,6 +1556,11 @@ class Compiler:
                     if alias.name != "ttLib":
                         self.error(alias, "fontTools exposes only ttLib in this subset")
                     bindings.append((alias, ("fontTools", None)))
+            elif module == "pdfminer":
+                for alias in node.names:
+                    if alias.name != "high_level":
+                        self.error(alias, "pdfminer exposes only high_level in this subset")
+                    bindings.append((alias, ("pdfminer", None)))
             elif module == "docutils":
                 for alias in node.names:
                     if alias.name != "core":
@@ -1584,7 +1599,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {IMAGEIO_IMPORT:"imageio", MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", FONTTOOLS_IMPORT: "fontTools", DOCUTILS_IMPORT: "docutils", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {IMAGEIO_IMPORT:"imageio", MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", FONTTOOLS_IMPORT: "fontTools", PDFMINER_IMPORT: "pdfminer", DOCUTILS_IMPORT: "docutils", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1595,7 +1610,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding==IMAGEIO_PACKAGE:
                 name=alias.asname or "imageio"
             if binding==("qrcode",None) and alias.name in ("qrcode.util","qrcode.constants"):
@@ -1666,6 +1681,8 @@ class Compiler:
                 self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "pdfminer" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "pdfminer imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "pypdf" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"pypdf imports need a public ASCII name not shadowing builtins")
             if binding[0] == "drawsvg" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1944,7 +1961,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1982,6 +1999,10 @@ class Compiler:
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == FONTTOOLS_PACKAGE):
                 return "fontTools", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "high_level"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == PDFMINER_PACKAGE):
+                return "pdfminer", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "core"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == DOCUTILS_PACKAGE):
@@ -7072,6 +7093,17 @@ class Compiler:
         return Value(Type.NONE,f"({receiver}).append({x}_i128,{y}_i128,{w}_i128,{h}_i128,{color},{self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.module_member(node.func) == ("pdfminer", "extract_text"):
+            # Reuse the exact canonical PDF input validator, not a second parser.
+            # Guard the call shape here to retain a meaningful adapter diagnostic.
+            if (len(node.args) != 1 or node.keywords or not isinstance(source := node.args[0], ast.Call)
+                    or self.module_member(source.func) != ("io", "BytesIO") or len(source.args) != 1
+                    or source.keywords or not isinstance(arg := source.args[0], ast.Constant)
+                    or type(arg.value) is not bytes):
+                self.error(node, "pdfminer requires extract_text(inline io.BytesIO(one literal canonical PDF bytes)) without options")
+            wire = self.pypdf_literal(node)
+            self.needs_pdfminer = True
+            return Value(Type.STR, f"py_pdfminer::extract_text({wire}, {self.location(node)})")
         if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
                 and self.pypdf_pages(node.args[0])):
             if (self.shadowed_builtin("len",scope) or self.declared("len") or self.declared("__builtins__")
@@ -8952,6 +8984,8 @@ class Compiler:
                 self.error(node, "module annotations with pygments require an unshadowed __annotations__")
             if any(mod == "PIL" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
+            if any(mod == "pdfminer" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with pdfminer require an unshadowed __annotations__")
             if any(mod == "pypdf" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with pypdf require an unshadowed __annotations__")
             if any(mod == "drawsvg" for mod, _ in self.imports.values()):
@@ -9998,6 +10032,7 @@ class Compiler:
                                          (self.needs_cairosvg, "py_cairosvg", "cairosvg.rs"),
                                          (self.needs_drawsvg, "py_drawsvg", "drawsvg.rs"),
                                          (self.needs_pypdf, "py_pypdf", "pypdf.rs"),
+                                         (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),
