@@ -5264,6 +5264,35 @@ CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
 Готовая программа не требует Python, openpyxl, et_xmlfile или
 сторонних Rust-библиотек. Windows не проверен.
 
+## XlsxWriter: одна явная строка в настоящем XLSX (3.3.5)
+
+~~~python
+import io
+import base64
+import xlsxwriter
+b = io.BytesIO()
+w = xlsxwriter.Workbook(b, {"in_memory": True})
+s = w.add_worksheet()
+s.write_string(0, 0, "=literal & Привет")
+w.close()
+print(base64.b64encode(b.getvalue()).decode("ascii"))
+~~~
+
+Только 1..16 полных последовательных групп из шести операторов верхнего уровня как выше. Импорты xlsxwriter/io/base64 и начальная docstring разрешены, другие исполняемые операторы нет. `b`, `w`, `s` — три разных публичных ASCII имени, не затеняющих импорты/builtins; повторное использование имён между полными группами разрешено. import xlsxwriter [as X], from xlsxwriter import Workbook [as W], io/base64 и соответствующие from-import/алиасы. Пустой BytesIO(), Workbook(buffer,{'in_memory':True}) с точным единственным литеральным ключом и обычным bool True, позиционные аргументы, add_worksheet() без аргументов, write_string(0,0,literal str) с двумя обычными AST целыми литералами 0 (не bool, не унарный/вычисляемый индекс), close() без аргументов, точный непосредственный Base64 print.
+
+Текст 1..256 Unicode scalar values U+0020–007E, U+00A0–00FF и U+0400–04FF, сохраняются пробелы, NBSP, ведущий =, строка вида ошибки или URL; они ВСЕГДА явные strings, не формула/error/hyperlink. Пустая строка, управляющие символы, другой Unicode, XML escape-lookalikes `_xHHHH_` (четыре hex) и последовательность `x005f_` где угодно (оба ASCII case-insensitive) исключены, потому что pinned shared-string reader может менять такие строки. Нет write(), write_formula(), write_url(), других ячеек/листов/параметров/стилей/дат/числового преобразования.
+
+Нативный Rust строит действительный XLSX в памяти: строго 6 записей ZIP32 без сжатия, extras, comment или descriptors, CRC32, размеры, local/central offsets, EOCD, deterministic DOS date. OOXML [Content_Types].xml, _rels/.rels, xl/workbook.xml, xl/_rels/workbook.xml.rels, xl/worksheets/sheet1.xml, xl/sharedStrings.xml; один лист Sheet1, один A1:A1 typed shared-string cell A1, XML escaping &amp; &lt; &gt; и xml:space preserve. Архив ≤8192 байт, без внешнего файла/временного файла/макроса/формулы/активной ссылки/ресурса. Прежние адаптеры не изменены; локальный bounded ZIP builder с фиксированными шестью частями, поскольку предыдущий encoder private.
+
+**Семантическое совпадение, не идентичность байтов/метаданных:** Base64, ZIP/OOXML, метаданные и сжатие могут отличаться от XlsxWriter. Точное имя листа Sheet1, размер A1:A1, значение, тип s, default style_ID 0, отсутствие hyperlink проверяются actual pinned XlsxWriter и openpyxl loader. Native ZIP заранее полностью сравнивается с независимой канонической сборкой. Нет общей реализации, произвольных XLSX/load/ZIP/XML, скрытого состояния, introspection bytes, ресурсов/файлов/сетей.
+
+Эталон: официальный [XlsxWriter 3.3.5](https://pypi.org/project/XlsxWriter/3.3.5/) и pinned reader:
+- `xlsxwriter-3.3.5-py3-none-any.whl`, SHA-256 `655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e`
+- `openpyxl-3.1.5-py2.py3-none-any.whl`, SHA-256 `5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2`
+- `et_xmlfile-2.0.0-py3-none-any.whl`, SHA-256 `7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa`
+
+CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; нативный результат не требует CPython, зависимостей или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6649,6 +6678,7 @@ python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheel
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
 python3 tests/openpyxl_conformance.py --reference /path/to/pinned-openpyxl-wheels-directory
+python3 tests/xlsxwriter_conformance.py --reference /path/to/pinned-xlsxwriter-wheels-directory
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
 python3 tests/pypdf_conformance.py --reference /path/to/pypdf-7.4.2-py3-none-any.whl

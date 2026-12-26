@@ -573,6 +573,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
+    "xlsxwriter": ModuleAdapter({}, {"Workbook": 2}),
     "fpdf": ModuleAdapter({}, {"FPDF": 1}),
     "reportlab": ModuleAdapter({}, {"Canvas": 1}),
     "pypdf": ModuleAdapter({}, {"PdfReader": 1}),
@@ -764,6 +765,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate make_qr(one positional literal ASCII str or bytes 1..17 octets 0..127, version=1,error='L',mode='byte',mask=0,boost_error=False,encoding='iso-8859-1' exact six literal kwargs in any order).matrix[row][col] ordinary int 0/1, unshadowed list(matrix[row]) fresh list[int], unshadowed len(matrix) or len(matrix[row]) int21; signed literal row/col -21..20 nonbool. Genuine common QR version1 L mask0 byte encoder, 21x21 no quiet border. No empty/nonASCII/dynamic input, MicroQR, automatic mode/mask/version/ECC boost, other options, ECI, stored QR/matrix/bytearray, image output/files/network or other API"} if name == "segno" else {}),
                 **({"required_use": 'immediate pdfminer.high_level.extract_text(inline io.BytesIO(one positional literal canonical PDF bytes)), one positional argument/no kwargs; identical bounded pypdf synthetic PDF1.4 LF one-page five-object grammar max1024 wire bytes, fixed Catalog/Pages/Page/Type1 Helvetica WinAnsiEncoding/uncompressed BT Td Tj ET single text run, text1..256 ASCII32..126 excluding parentheses/backslash, full canonical object order/length/xref/trailer/startxref/EOF checked before translation and native revalidated. Preserve exact text including leading/trailing/repeated spaces; append LF+form feed if all ASCII spaces, otherwise LF LF form feed per PDFMiner reference. No arbitrary PDFs, dynamic source, stored stream/parser, other layouts/options, encryption/actions/links/JavaScript/attachments/metadata/fonts/filters/resources/files/network or other API'} if name == "pdfminer" else {}),
                 **({"required_use": "immediate pdfplumber.open(inline io.BytesIO(one literal canonical PDF bytes)).pages[0/-1 signed literal].chars, only unshadowed len(chars) or immediate known signed literal glyph index and literal field 'text', 'y0', 'y1', 'top', 'bottom', 'doctop', 'height', 'size'; exact fixed vertical coordinates from Helvetica descent -207/1000, baseline720, font12 and page height792; exactly same bounded canonical pypdf grammar, one page fixed Helvetica WinAnsiEncoding Tj text1..256 ASCII32..126 except parentheses/backslash, max1024 wire bytes, full static and native validation; no horizontal coordinates/other glyph fields, stored objects/dicts, tables/layout inference, dynamic source, arbitrary PDF/files/network/actions/JavaScript/encryption/attachments/resources/options or other API"} if name == "pdfplumber" else {}),
+                **({"required_use": "whole top-level 1..16 complete six-statement sequences only: b=io.BytesIO(); w=Workbook(b,{'in_memory':True}); s=w.add_worksheet(); s.write_string(0,0,literal str); w.close(); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text1..256 scalars U+0020..007E/U+00A0..00FF/U+0400..04FF; reject ASCII case-insensitive _xHHHH_ (4 hex digits) and x005f_ anywhere, preserving exact reader text; initial '=' and error/URL-like text explicitly string type. Row/col ordinary integer literal zero, exact single-key literal in_memory True dict, no options/kwargs. Canonical real one-sheet one-cell XLSX stored ZIP32 and OOXML shared string, exact CRC/offsets and XML escaping, Base64 semantics Sheet1/A1 type/value/default style/no hyperlink not byte/metadata identity. No arbitrary state/load, formulas/other cells/sheets/formats/macros/resources/files/network"} if name == "xlsxwriter" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1130,6 +1132,7 @@ class Compiler:
         self.needs_html = False
         self.needs_pdfplumber = False
         self.needs_pdfminer = False
+        self.needs_xlsxwriter = False
         self.needs_openpyxl = False
         self.needs_fpdf = False
         self.needs_reportlab = False
@@ -1708,6 +1711,8 @@ class Compiler:
                 self.error(alias, "pdfplumber imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pdfminer" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "pdfminer imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "xlsxwriter" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"xlsxwriter imports need a public ASCII name not shadowing builtins")
             if binding[0] == "openpyxl" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"openpyxl imports need a public ASCII name not shadowing builtins")
             if binding[0] == "fpdf" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8340,6 +8345,8 @@ class Compiler:
             self.error(node,"Pillow requires immediate getpixel; no stored image")
         if binding == ("pdfplumber","open"):
             self.error(node,"pdfplumber requires immediate chars len or glyph text/vertical coordinate projection")
+        if binding == ("xlsxwriter","Workbook"):
+            self.error(node,"xlsxwriter Workbook requires complete top-level XLSX output sequence")
         if binding == ("openpyxl","Workbook"):
             self.error(node,"openpyxl Workbook requires complete top-level XLSX output sequence")
         if binding == ("fpdf","FPDF"):
@@ -10181,6 +10188,77 @@ class Compiler:
         self.used_byte_codecs.add("base64")
         return out
 
+    def xlsxwriter_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func)==("xlsxwriter","Workbook")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod not in ("xlsxwriter","io","base64") for mod,_ in self.imports.values())):
+            self.error(calls[0],"xlsxwriter requires only top-level Workbook output sequences and their three imports")
+        if not 6<=len(main_nodes)<=96 or len(main_nodes)%6:
+            self.error(calls[0],"xlsxwriter requires 1..16 complete six-statement Workbook output sequences")
+        if self.declared("print") or self.shadowed_builtin("print",scope) or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores:
+            self.error(calls[0],"xlsxwriter requires unshadowed print")
+        def assignment(node):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1
+                    or not isinstance(target:=node.targets[0],ast.Name)
+                    or not self.public_record_name(target.id) or target.id in vars(builtins)
+                    or self.declared(target.id) or not isinstance(ctor:=node.value,ast.Call)):
+                self.error(node,"xlsxwriter requires simple public nonbuiltin assignment to constructor")
+            return target.id,ctor
+        def call(node):
+            if not isinstance(node,ast.Expr) or not isinstance(node.value,ast.Call):
+                self.error(node,"xlsxwriter requires the exact standalone call sequence")
+            return node.value
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def literal(node,expected):
+            return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        out=[]
+        for start in range(0,len(main_nodes),6):
+            buffer,initial,worksheet,write,close,printnode=main_nodes[start:start+6]
+            buf,ctor=assignment(buffer)
+            if self.module_member(ctor.func)!=("io","BytesIO") or ctor.args or ctor.keywords:
+                self.error(buffer,"xlsxwriter requires new empty io.BytesIO()")
+            name,ctor=assignment(initial)
+            if (name==buf or self.module_member(ctor.func)!=("xlsxwriter","Workbook") or len(ctor.args)!=2
+                    or ctor.keywords or not isname(ctor.args[0],buf) or not isinstance(opts:=ctor.args[1],ast.Dict)
+                    or len(opts.keys)!=1 or not literal(opts.keys[0],"in_memory") or not literal(opts.values[0],True)):
+                self.error(initial,"xlsxwriter requires Workbook(buffer,{'in_memory':True})")
+            sheet,ctor=assignment(worksheet)
+            if (sheet in (buf,name) or not isinstance(ctor.func,ast.Attribute) or ctor.func.attr!="add_worksheet"
+                    or not isname(ctor.func.value,name) or ctor.args or ctor.keywords):
+                self.error(worksheet,"xlsxwriter requires distinct sheet=workbook.add_worksheet()")
+            written=call(write)
+            if (not isinstance(written.func,ast.Attribute) or written.func.attr!="write_string"
+                    or not isname(written.func.value,sheet) or len(written.args)!=3 or written.keywords
+                    or not literal(written.args[0],0) or not literal(written.args[1],0)
+                    or not isinstance(value:=written.args[2],ast.Constant) or type(value.value) is not str):
+                self.error(write,"xlsxwriter requires worksheet.write_string(0,0,literal str)")
+            text=value.value
+            if (not 1<=len(text)<=256 or any(not (32<=ord(ch)<=126 or 160<=ord(ch)<=255 or 0x400<=ord(ch)<=0x4ff) for ch in text)
+                    or re.search(r"_[xX][0-9A-Fa-f]{4}_|[xX]005[fF]_",text)):
+                self.error(write,"xlsxwriter requires bounded printable cell text excluding XML escape-like sequences")
+            native=f"py_xlsxwriter::render_text({rust_string(text)}, {self.location(write)})"
+            closed=call(close)
+            if (not isinstance(closed.func,ast.Attribute) or closed.func.attr!="close"
+                    or not isname(closed.func.value,name) or closed.args or closed.keywords):
+                self.error(close,"xlsxwriter requires workbook.close()")
+            pr=call(printnode)
+            if not isname(pr.func,"print") or len(pr.args)!=1 or pr.keywords:
+                self.error(printnode,"xlsxwriter requires direct Base64 XLSX print output")
+            outer=pr.args[0]
+            if (not isinstance(outer,ast.Call) or not isinstance(outer.func,ast.Attribute) or outer.func.attr!="decode"
+                    or len(outer.args)!=1 or outer.keywords or not literal(outer.args[0],"ascii")
+                    or not isinstance(enc:=outer.func.value,ast.Call) or self.module_member(enc.func)!=("base64","b64encode")
+                    or len(enc.args)!=1 or enc.keywords or not isinstance(get:=enc.args[0],ast.Call)
+                    or not isinstance(get.func,ast.Attribute) or get.func.attr!="getvalue"
+                    or not isname(get.func.value,buf) or get.args or get.keywords):
+                self.error(printnode,"xlsxwriter requires print(base64.b64encode(buffer.getvalue()).decode('ascii'))")
+            out.append(f'{{ let t={native}; py_rt::print(&[t]," ","\n"); }}')
+        self.needs_xlsxwriter=self.needs_bytes=True
+        self.used_byte_codecs.add("base64")
+        return out
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
         main_nodes: list[ast.stmt] = []
         entries = self.strip_docstring(tree.body)
@@ -10247,7 +10325,8 @@ class Compiler:
         reportlab_body = self.reportlab_main(tree,main_nodes,scope)
         fpdf_body = self.fpdf_main(tree,main_nodes,scope)
         openpyxl_body = self.openpyxl_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body) if body is not None)
+        xlsxwriter_body = self.xlsxwriter_main(tree,main_nodes,scope)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -10332,6 +10411,7 @@ class Compiler:
                                          (self.needs_reportlab, "py_reportlab", "reportlab.rs"),
                                          (self.needs_fpdf, "py_fpdf", "fpdf.rs"),
                                          (self.needs_openpyxl, "py_openpyxl", "openpyxl.rs"),
+                                         (self.needs_xlsxwriter, "py_xlsxwriter", "xlsxwriter.rs"),
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),
                                          (self.needs_pdfplumber, "py_pdfplumber", "pdfplumber.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
