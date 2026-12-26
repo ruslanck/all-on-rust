@@ -3944,6 +3944,61 @@ GenericTranslator 1.6.0. Литеральные селекторы провер�
 Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
 без установки; Windows не проверен. Никаких Python-зависимостей у результата.
 
+## cssselect2: ограниченный список селекторов и specificity (0.10.1)
+
+~~~python
+from cssselect2 import compile_selector_list
+print(len(compile_selector_list('div.note, #important, *')))  # 3
+s = compile_selector_list('div.note#main.note')[0].specificity
+print(s, s[-2], len(s))  # (1, 2, 1) 2 3
+print(compile_selector_list('p, *')[-1].specificity)  # (0, 0, 0)
+~~~
+
+`compile_selector_list` принимает один позиционный литерал ASCII str
+от 1 до 4096 байт. Только непосредственный индекс списка с проекцией
+`.specificity` или незатенённый встроенный len(...).
+1..64 простых составных селектора, разделённых запятыми. В начале
+необязательный идентификатор типа или *, после него от 0 до 64
+суффиксов #id/.class; если нет типа или *, обязателен хотя бы один
+суффикс. Все идентификаторы — `[A-Za-z_][A-Za-z0-9_-]{0,127}`.
+CSS whitespace (SP, TAB, LF, CR, FF) только снаружи составного
+селектора и вокруг запятых. Порядок списка сохраняется, повторные
+#id/.class учитываются отдельно. Специфичность — точный кортеж из
+трёх целых (число id, число class, число type), * даёт ноль.
+
+Индекс списка — литеральный non-bool int от -64 до 64, включая
+отрицательный. Полученный неизменяемый кортеж можно сохранить,
+печатать, преобразовать в str, вызвать len/bool и прочитать
+по литеральному non-bool signed i128 индексу. Присваивание ссылки
+на кортеж сохраняет исходные значения. Некорректный индекс завершает
+выполнение с текстом IndexError из эталона (для индекса кортежа
+за диапазоном целого размерности указателя — отдельный текст
+cannot fit 'int' into an index-sized integer); проверен Linux x86_64.
+Сравнения кортежей целиком, unpacking, срезы и мутации не поддерживаются.
+
+Нет произвольного matching или DOM, combinators, псевдоклассов,
+псевдоэлементов, атрибутов, namespaces, CSS escapes/comments,
+Unicode-идентификаторов, динамического ввода, хранения
+скомпилированных селекторов, параметров и иных API. Rust заново
+разбирает ограниченный список, а не вызывает CSS-компилятор.
+Некорректный или неподдерживаемый синтаксис завершается собственной
+диагностикой; точная эквивалентность SelectorError/traceback и полного
+парсера не заявляется.
+
+Эталон: официальные [cssselect2 0.10.1](https://pypi.org/project/cssselect2/0.10.1/),
+[tinycss2 1.5.1](https://pypi.org/project/tinycss2/1.5.1/) и
+[webencodings 0.6.1](https://pypi.org/project/webencodings/0.6.1/).
+Колёса соответственно:
+`cssselect2-0.10.1-py3-none-any.whl`, SHA-256
+`25cc4494d55985d6a6da359be48da6ce98c28dcbafa2314c383ace3fc32ec868`;
+`tinycss2-1.5.1-py3-none-any.whl`, SHA-256
+`3415ba0f5839c062696996998176c4a3751d18b7edaaeeb658c9ce21ec150661`;
+`webencodings-0.6.1-py3-none-any.whl`, SHA-256
+`7fab6269c8bf237c657876b52058ccb182e861518d1c695c1a9aaa8c1c105d5b`.
+Используются только как эталон через изолированный PYTHONPATH на
+CPython 3.12.16 Linux x86_64; нативная программа не требует Python
+или сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5310,6 +5365,7 @@ python3 tests/lxml_conformance.py --reference /path/to/lxml-6.1.1-cp312-cp312-ma
 python3 tests/soupsieve_conformance.py --reference /path/to/soupsieve-4.1.6-py3-none-any.whl  # рядом exact bs4/typing_extensions wheels
 python3 tests/html5lib_conformance.py --reference /path/to/html5lib-1.1-py2.py3-none-any.whl --six /path/to/six-1.17.0-py2.py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/cssselect_conformance.py --reference /path/to/cssselect-1.6.0-py3-none-any.whl
+python3 tests/cssselect2_conformance.py --reference /path/to/cssselect2-0.10.1-py3-none-any.whl --tinycss2 /path/to/tinycss2-1.5.1-py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

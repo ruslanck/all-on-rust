@@ -65,6 +65,7 @@ STRING_CONSTANTS = {
 class Type(Enum):
     INT = ("int", "i128")
     FLOAT = ("float", "f64")
+    CSS_SPECIFICITY = ("cssselect2 specificity tuple[int, int, int]", "py_cssselect2::Specificity")
     HSV = ("colorsys tuple[float, float, float]", "py_colorsys::Hsv")
     COMPLEX = ("complex", "py_rt::Complex")
     BOOL = ("bool", "bool")
@@ -546,6 +547,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jsonschema": ModuleAdapter({}, {"Draft202012Validator": 1}),
     "jmespath": ModuleAdapter({}, {"search": 2}),
     "html5lib": ModuleAdapter({}, {"parseFragment": 1}),
+    "cssselect2": ModuleAdapter({}, {"compile_selector_list": 1}),
     "cssselect": ModuleAdapter({}, {"GenericTranslator": 0}),
     "xmltodict": ModuleAdapter({}, {"parse": 1}),
     "bs4": ModuleAdapter({}, {"BeautifulSoup": 2}),
@@ -694,6 +696,7 @@ def capabilities() -> dict:
                 **({"required_use": "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"}
                    if name == "html" else {}),
                 **({"required_use": 'immediate parseFragment(one positional literal HTML str, optional literal bool namespaceHTMLElements=True)[literal nonbool int index -4096..4096].tag/.text or unshadowed len(parseFragment(...)); <=65536 UTF-8 bytes and <=4096 direct flat explicitly paired div/span/p/b/i/em/strong/u elements (ASCII case-insensitive, optional SP/TAB/LF/CR before >), raw XML-compatible scalar text, CRLF/CR normalized LF, direct-child order, default XHTML namespace or bare lowercase tag, absent text None, outside text ignored; no attributes, references, special markup, self-closing, nesting, malformed HTML recovery, bytes/dynamic input, custom container/treebuilder/options, stored fragment/element, I/O or APIs'} if name == "html5lib" else {}),
+                **({"required_use": 'immediate compile_selector_list(one positional literal ASCII selector list of 1..4096 bytes)[literal nonbool int -64..64].specificity or unshadowed len(...); 1..64 comma-separated simple compounds, optional type identifier or *, then up to 64 #id/.class suffixes (if no type or * require >=1 suffix); identifiers [A-Za-z_][A-Za-z0-9_-]{0,127}, CSS whitespace only outside compounds, exact id/class/type count tuple incl repeated suffixes; read-only tuple print/str/len/truth/literal signed i128 integer index, no matching, escapes, comments, namespaces, other selectors, dynamic data/options, stored compiled selectors, tuple comparison/unpacking/mutation or other APIs'} if name == "cssselect2" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate GenericTranslator().css_to_xpath(one positional typed str expression); default descendant-or-self:: prefix only; ASCII selector 1..1024 bytes, one compound optional tag identifier or '*', 0..16 class/id qualifiers (at least tag or qualifier), identifiers [A-Za-z_][A-Za-z0-9_-]{0,63}; exact left-associative case-preserving XPath string, literal invalid grammar rejected at translation, dynamic invalid selector native diagnostic; no whitespace/combinators/groups/namespaces/escapes/attributes/pseudo, XPath evaluation, stored translator, kwargs/options or other API"} if name == "cssselect" else {}),
                 **({"required_use": "immediate len(select(literal tag.class, BeautifulSoup(literal HTML str <=65536 UTF-8 bytes,'html.parser'))) or select(...)[known literal signed i128 index].get_text(); exact 2 positional args, tag one of div/span/section/article/main/p/b/i/em/strong/ul/ol/li/h1..h6/a, class [A-Za-z_][A-Za-z0-9_-]{0,63} case-sensitive; balanced paired lowercase tags, max depth32/4096 tags/32 unique quoted attrs per tag, lowercase ASCII attr names <=64, Unicode-scalar text (reject ASCII controls other than TAB/LF/CR/FF, including DEL), class split Python Unicode whitespace, descendant text in document order with bs4 ASCII-whitespace-only runs normalized LF or SP; no entities, self-closing/void/raw-text tags, namespaces, other markup, malformed/dynamic input, stored DOM, full CSS or other API"} if name == "soupsieve" else {}),
@@ -927,6 +930,8 @@ class Scope:
             self.compiler.error(name, "cannot use a UTC timedelta as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.CONFIG:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.CSS_SPECIFICITY:
+            self.compiler.error(name, "cannot use cssselect2 specificity as special module state")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
             self.compiler.error(name, "cannot replace the module annotation mapping with a tuple")
         if self.signature is None and name.id in {"__annotations__", "__builtins__"} and kind == Type.CONCURRENT_FUTURE:
@@ -1041,6 +1046,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_cssselect2 = False
         self.needs_html5lib = False
         self.needs_cssselect = False
         self.needs_lxml = False
@@ -1465,6 +1471,8 @@ class Compiler:
                 self.error(alias, "defusedxml imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cssselect" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "cssselect imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "cssselect2" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "cssselect2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "html5lib" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "html5lib imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "lxml" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1919,6 +1927,8 @@ class Compiler:
                 src = self.require(self.expr(call.args[0], scope), Type.STR, call.args[0])
                 self.needs_webencodings = True
                 return Value(Type.STR, f"py_webencodings::lookup_name(&({src}), {self.location(call)})")
+            if isinstance(node.value, ast.Subscript) and self.cssselect2_call(node.value.value):
+                return self.cssselect2_projection(node)
             if isinstance(node.value, ast.Subscript) and self.html5lib_call(node.value.value):
                 return self.html5lib_projection(node)
             if (isinstance(node.value, ast.Call)
@@ -2211,6 +2221,10 @@ class Compiler:
                 method = ("table" if isinstance(field, TomlTableType) else
                           {Type.INT: "int", Type.BOOL: "boolean", Type.STR: "string"}[field])
                 return Value(field, f"({obj.text}).{method}({rust_string(key.value)})")
+            if obj.kind == Type.CSS_SPECIFICITY:
+                index = self.cssselect2_index(key, INT_MIN, INT_MAX, "specificity tuple")
+                rendered = "i128::MIN" if index == INT_MIN else f"{index}_i128"
+                return Value(Type.INT, f"({obj.text}).at({rendered}, {self.location(node)})")
             if obj.kind == Type.MONTH_RANGE:
                 literal = key
                 sign = 1
@@ -2331,6 +2345,8 @@ class Compiler:
 
     def truth(self, value: Value, node: ast.AST) -> str:
         s = value.text
+        if value.kind == Type.CSS_SPECIFICITY:
+            return f"{{ let _ = {s}; true }}"
         if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS, Type.PACKAGING_VERSION):
             return f"{{ let _ = {s}; true }}"
         if value.kind in (Type.CONCURRENT_FUTURE, Type.EVENT, Type.SIMPLE_QUEUE, Type.WEAK_ARRAY_REF):
@@ -2369,6 +2385,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.CSS_SPECIFICITY:
+            return f"({value.text}).to_string()"
         if value.kind in (Type.YARL_URL, Type.YARL_QUERY):
             self.error(node, "whole yarl URL/query formatting is unsupported")
         if value.kind == Type.YARL_VALUES:
@@ -2522,6 +2540,8 @@ class Compiler:
     def comparison(
         self, op: ast.cmpop, left: Value, right: Value, node: ast.AST
     ) -> Value:
+        if Type.CSS_SPECIFICITY in (left.kind, right.kind):
+            self.error(node, "whole specificity tuple comparisons are unsupported; compare integer fields")
         if Type.CONCURRENT_FUTURE in (left.kind, right.kind):
             if (left.kind != right.kind or
                     not isinstance(op, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq))):
@@ -3065,6 +3085,8 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if arg.kind == Type.CSS_SPECIFICITY:
+                return Value(Type.INT, f"({arg.text}).len()")
             if arg.kind == Type.FROZEN_LIST:
                 return Value(Type.INT, f"({arg.text}).len()")
             if arg.kind == Type.TYPE_ARGS:
@@ -5125,6 +5147,40 @@ class Compiler:
         self.needs_defusedxml = True
         return f"py_defusedxml::fromstring({rust_string(source)}, {self.location(node)})"
 
+    def cssselect2_call(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("cssselect2", "compile_selector_list")
+
+    def cssselect2_literal(self, node: ast.Call) -> str:
+        if (len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Constant)
+                or type(node.args[0].value) is not str):
+            self.error(node, "cssselect2 compile_selector_list requires one positional literal ASCII str")
+        arg = node.args[0]
+        source = arg.value
+        if not source.isascii() or not 1 <= len(source) <= 4096:
+            self.error(arg, "cssselect2 selector list must be ASCII of 1..4096 bytes")
+        if "\\" in source or "/*" in source:
+            self.error(arg, "cssselect2 escapes and comments are unsupported")
+        self.needs_cssselect2 = True
+        return rust_string(source)
+
+    def cssselect2_index(self, node: ast.AST, lower: int, upper: int, what: str) -> int:
+        literal = node
+        sign = 1
+        if isinstance(literal, ast.UnaryOp) and isinstance(literal.op, (ast.UAdd, ast.USub)):
+            sign = -1 if isinstance(literal.op, ast.USub) else 1
+            literal = literal.operand
+        if (not isinstance(literal, ast.Constant) or type(literal.value) is not int
+                or not lower <= sign * literal.value <= upper):
+            self.error(node, f"cssselect2 {what} index must be a nonbool integer literal in range")
+        return sign * literal.value
+
+    def cssselect2_projection(self, node: ast.Attribute) -> Value:
+        if node.attr != "specificity":
+            self.error(node, "cssselect2 supports only immediate indexed .specificity")
+        source = self.cssselect2_literal(node.value.value)
+        index = self.cssselect2_index(node.value.slice, -64, 64, "selector list")
+        return Value(Type.CSS_SPECIFICITY, f"py_cssselect2::specificity({source}, {index}_i128, {self.location(node)})")
+
     def html5lib_call(self, node: ast.AST) -> bool:
         return isinstance(node, ast.Call) and self.module_member(node.func) == ("html5lib", "parseFragment")
 
@@ -5841,6 +5897,13 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Name) and node.func.id == "len"
+                and len(node.args) == 1 and not node.keywords and self.cssselect2_call(node.args[0])):
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin("len", scope)):
+                self.error(node, "cssselect2 list length requires the unshadowed builtin len")
+            source = self.cssselect2_literal(node.args[0])
+            return Value(Type.INT, f"py_cssselect2::len({source}, {self.location(node)})")
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func) == ("cssselect", "GenericTranslator")):
             inner = node.func.value
@@ -6881,6 +6944,8 @@ class Compiler:
             self.error(node, "defusedxml requires immediate .tag, .text or .get(literal key); no stored elements")
         if binding == ("soupsieve", "select"):
             self.error(node, "soupsieve.select requires immediate len(...) or [known literal index].get_text()")
+        if binding == ("cssselect2", "compile_selector_list"):
+            self.error(node, "cssselect2 requires immediate indexed .specificity or len; no stored compiled selectors")
         if binding == ("html5lib", "parseFragment"):
             self.error(node, "html5lib requires immediate indexed .tag/.text or len; no stored fragments")
         if binding == ("cssselect", "GenericTranslator"):
@@ -7528,6 +7593,8 @@ class Compiler:
                 self.error(node, "module annotations with defusedxml require an unshadowed __annotations__")
             if any(mod == "cssselect" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with cssselect require an unshadowed __annotations__")
+            if any(mod == "cssselect2" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with cssselect2 require an unshadowed __annotations__")
             if any(mod == "html5lib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with html5lib require an unshadowed __annotations__")
             if any(mod == "lxml" for mod, _ in self.imports.values()):
@@ -8523,6 +8590,7 @@ class Compiler:
                                          (self.needs_orjson, "py_orjson", "orjson.rs"),
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
+                                         (self.needs_cssselect2, "py_cssselect2", "cssselect2.rs"),
                                          (self.needs_html5lib, "py_html5lib", "html5lib.rs"),
                                          (self.needs_cssselect, "py_cssselect", "cssselect.rs"),
                                          (self.needs_lxml, "py_lxml", "lxml.rs"),
