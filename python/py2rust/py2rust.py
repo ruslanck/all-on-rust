@@ -568,6 +568,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
+    "pypdf": ModuleAdapter({}, {"PdfReader": 1}),
     "drawsvg": ModuleAdapter({}, {"Drawing": 2, "Rectangle": 4}),
     "cairosvg": ModuleAdapter({}, {"svg2png": 1}),
     "tifffile": ModuleAdapter({}, {"imread": 1}),
@@ -741,6 +742,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
                 **({"required_use": "immediate PIL.Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y)); all positional literal ordinary ints, width/height 1..256, RGB 0..255, 0<=x<width, 0<=y<height. Native uniform RGB representation, pixel tuple print/str/len/bool/signed literal indexing; no stored images, dynamic arguments, options, other modes, mutation, comparison, decoding/encoding/save or I/O"} if name == "PIL" else {}),
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
+                **({"required_use": 'immediate PdfReader(inline io.BytesIO(one positional literal PDF bytes)).pages[0/-1 signed literal].extract_text() or unshadowed len(... .pages); max1024 wire bytes, exact synthetic PDF1.4 LF five objects Catalog/Pages/Page/Type1 Helvetica WinAnsiEncoding/single uncompressed text stream, fixed MediaBox and F1/font/BT Td Tj ET; text1..256 ASCII32..126 excluding parentheses/backslash, preserve spaces no LF. Exact object order/length/xref offsets/free entry/trailer/startxref/EOF validated before translation and native revalidated. No dynamic source, stored reader/pages/page, encryption/actions/links/JavaScript/attachments/metadata/general PDF/fonts/filters/options/resources/files/network'} if name == "pypdf" else {}),
                 **({"required_use": "Drawing(literal width,height), named Drawing bindings/aliases, append(inline Rectangle(literal x,y,width,height,fill=literal '#RRGGBB')), as_svg() after exactly one append; dimensions1..256, x/y0..255, all nonbool integer constants, rect inside drawing, six ASCII hex digits preserve case. Native shared state, append returns None, repeated as_svg snapshots exact SVG text. Static syntax/ranges and native containment/empty/repeated append checks; no stored Rectangle, other geometry/options/markup/resources/files/network/mutation apart from one append or drawing introspection/comparison/truth/formatting"} if name == "drawsvg" else {}),
                 **({"required_use": 'direct unshadowed print(base64.b64encode(cairosvg.svg2png(bytestring=literal bytes)).decode(\'ascii\')) exactly one positional print arg/default LF, no kwargs except bytestring constructor. Canonical ASCII <svg xmlns="http://www.w3.org/2000/svg" width="W" height="H"><rect x="X" y="Y" width="RW" height="RH" fill="#RRGGBB"/></svg> exact order/quotes/spaces, decimal 1..256 dimensions canonical, X/Y0..255, rect inside, 6 hex digits either case; max256 bytes. Native PNG RGB8 if fully opaque, RGBA8 otherwise transparent black background, exact decoded pixel semantics, not byte/base64 identity; deterministic stored DEFLATE, no other XML/CSS/links/entities/options/dynamic source/resources/files/stored result/byte introspection'} if name == "cairosvg" else {}),
                 **({"required_use": 'immediate tifffile.imread(inline io.BytesIO(one positional literal TIFF bytes)) .shape[signed literal axis -2..1], str(... .dtype), int(...[known signed literal row,column]); no stored ndarray/dtype/scalar/BytesIO source. Classic II/MM, magic42, IFD offset8 exactly ten sorted count1 tags 256/257/273/278/279 LONG, 258/259/262/277/284 SHORT with zero padding; width/height1..256, bits8/compression1/photometric1/samples1/planar1, rows=height, strip offset134, count=width*height, next IFD0, exact wire length134+pixels. Native revalidates entire wire and projects row-major grayscale8. No paths/files/network/multi-page/compression/metadata/dynamic input/other options/plugins/mutation or general TIFF decoder'} if name == "tifffile" else {}),
@@ -1112,6 +1114,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_pypdf = False
         self.needs_drawsvg = False
         self.needs_cairosvg = False
         self.needs_tifffile = False
@@ -1663,6 +1666,8 @@ class Compiler:
                 self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "pypdf" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"pypdf imports need a public ASCII name not shadowing builtins")
             if binding[0] == "drawsvg" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"drawsvg imports need a public ASCII name not shadowing builtins")
             if binding[0] == "cairosvg" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -5706,6 +5711,65 @@ class Compiler:
         index=sign*literal.value
         return Value(Type.STR,f"py_pygments::{method}({source}, {index}_i128, {self.location(node)})")
 
+    def pypdf_reader(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("pypdf","PdfReader")
+
+    def pypdf_pages(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Attribute) and node.attr=="pages" and self.pypdf_reader(node.value)
+
+    def pypdf_literal(self,node:ast.Call)->str:
+        if (len(node.args)!=1 or node.keywords or not isinstance(source:=node.args[0],ast.Call)
+                or self.module_member(source.func)!=("io","BytesIO") or len(source.args)!=1 or source.keywords
+                or not isinstance(arg:=source.args[0],ast.Constant) or type(arg.value) is not bytes):
+            self.error(node,"pypdf requires immediate PdfReader(inline io.BytesIO(one literal bytes))")
+        wire=arg.value
+        invalid="pypdf wire outside canonical one-page PDF grammar"
+        if not 603<=len(wire)<=1024:
+            self.error(arg,invalid)
+        # Reconstruct the one admitted wire grammar for exact comparison,
+        # not a general PDF parse, and do not call the reference package.
+        objects=(
+            b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+            b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
+            b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n",
+        )
+        expected=bytearray(b"%PDF-1.4\n");offsets=[]
+        for obj in objects:
+            offsets.append(len(expected));expected+=obj
+        if not wire.startswith(expected):
+            self.error(arg,invalid)
+        start=b"BT\n/F1 12 Tf\n72 720 Td\n("
+        end=b") Tj\nET\n"
+        marker=wire.find(start,len(expected))
+        if marker<0:
+            self.error(arg,invalid)
+        begin=marker+len(start);stop=wire.find(b")",begin)
+        if stop<0:
+            self.error(arg,invalid)
+        text=wire[begin:stop]
+        if not 1<=len(text)<=256 or any(n<32 or n>126 or n in b"()\\" for n in text):
+            self.error(arg,invalid)
+        stream=start+text+end
+        offsets.append(len(expected))
+        expected+=b"5 0 obj\n<< /Length "+str(len(stream)).encode("ascii")+b" >>\nstream\n"+stream+b"endstream\nendobj\n"
+        xref=len(expected)
+        expected+=b"xref\n0 6\n0000000000 65535 f \n"
+        for off in offsets:expected+=f"{off:010d} 00000 n \n".encode("ascii")
+        expected+=b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+str(xref).encode("ascii")+b"\n%%EOF\n"
+        if expected!=wire:
+            self.error(arg,invalid)
+        self.needs_pypdf=True
+        return 'b"'+''.join(f"\\x{n:02x}" for n in wire)+'"'
+
+    def pypdf_index(self,node:ast.AST)->None:
+        literal=node;sign=1
+        if isinstance(literal,ast.UnaryOp) and isinstance(literal.op,(ast.USub,ast.UAdd)):
+            sign=-1 if isinstance(literal.op,ast.USub) else 1
+            literal=literal.operand
+        if not (isinstance(literal,ast.Constant) and type(literal.value) is int and sign*literal.value in (0,-1)):
+            self.error(node,"pypdf page index requires signed literal 0 or -1")
+
     def tifffile_call(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("tifffile","imread")
 
@@ -7008,6 +7072,20 @@ class Compiler:
         return Value(Type.NONE,f"({receiver}).append({x}_i128,{y}_i128,{w}_i128,{h}_i128,{color},{self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
+                and self.pypdf_pages(node.args[0])):
+            if (self.shadowed_builtin("len",scope) or self.declared("len") or self.declared("__builtins__")
+                    or "__builtins__" in self.main_builtin_stores or "__builtins__" in scope.builtin_stores):
+                self.error(node,"pypdf page count requires unshadowed len")
+            wire=self.pypdf_literal(node.args[0].value)
+            return Value(Type.INT,f"py_pypdf::page_count({wire}, {self.location(node)})")
+        if (isinstance(node.func,ast.Attribute) and isinstance(page:=node.func.value,ast.Subscript)
+                and self.pypdf_pages(page.value)):
+            if node.func.attr!="extract_text" or node.args or node.keywords:
+                self.error(node,"pypdf requires immediate pages[0/-1].extract_text()")
+            self.pypdf_index(page.slice)
+            wire=self.pypdf_literal(page.value.value)
+            return Value(Type.STR,f"py_pypdf::parse_text({wire}, {self.location(node)})")
         if (isinstance(node.func,ast.Attribute) and isinstance(construct:=node.func.value,ast.Call)
                 and isinstance(factory:=construct.func,ast.Call)
                 and self.module_member(factory.func)==("barcode","get_barcode_class")):
@@ -8158,6 +8236,8 @@ class Compiler:
             self.error(node,"pygments lex requires immediate list length or indexed type/text projection; no stored lexer")
         if binding == ("PIL","new"):
             self.error(node,"Pillow requires immediate getpixel; no stored image")
+        if binding == ("pypdf","PdfReader"):
+            self.error(node,"pypdf requires immediate page text or page count projection")
         if binding == ("cairosvg","svg2png"):
             self.error(node,"CairoSVG supports only immediate printed Base64 PNG text")
         if binding == ("tifffile","imread"):
@@ -8872,6 +8952,8 @@ class Compiler:
                 self.error(node, "module annotations with pygments require an unshadowed __annotations__")
             if any(mod == "PIL" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
+            if any(mod == "pypdf" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with pypdf require an unshadowed __annotations__")
             if any(mod == "drawsvg" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with drawsvg require an unshadowed __annotations__")
             if any(mod == "cairosvg" for mod, _ in self.imports.values()):
@@ -9915,6 +9997,7 @@ class Compiler:
                                          (self.needs_tifffile, "py_tifffile", "tifffile.rs"),
                                          (self.needs_cairosvg, "py_cairosvg", "cairosvg.rs"),
                                          (self.needs_drawsvg, "py_drawsvg", "drawsvg.rs"),
+                                         (self.needs_pypdf, "py_pypdf", "pypdf.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),

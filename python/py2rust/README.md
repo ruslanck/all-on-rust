@@ -4961,6 +4961,53 @@ wheel `python_barcode-0.16.1-py3-none-any.whl`, SHA-256
 Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
 без установки; Windows не проверен. Никаких Python-зависимостей у результата.
 
+## pypdf: канонический PDF одной страницы с текстом (7.4.2)
+
+Непосредственные вызовы `PdfReader(io.BytesIO(literal bytes)).pages[0].extract_text()`
+или `len(PdfReader(io.BytesIO(literal bytes)).pages)`.
+
+~~~python
+from pypdf import PdfReader
+from io import BytesIO
+print(PdfReader(BytesIO(b'%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n5 0 obj\n<< /Length 45 >>\nstream\nBT\n/F1 12 Tf\n72 720 Td\n(Hello, world!) Tj\nET\nendstream\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000241 00000 n \n0000000338 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n432\n%%EOF\n')).pages[0].extract_text())
+~~~
+
+Поддерживаются `import pypdf [as p]`, `from pypdf import PdfReader [as R]`,
+`import io [as i]`, `from io import BytesIO [as B]`. Ровно по одному
+позиционному аргументу PdfReader и BytesIO, без иных параметров.
+Знаковый целочисленный литерал индекса 0 или -1, без bool/выражений.
+extract_text() без аргументов возвращает обычную строку, len(...pages)
+на незатенённом встроенном len — целое 1. Нет сохраняемого Reader,
+Pages, Page или BytesIO источника, динамических байтов, путей или файлов.
+
+Не универсальный PDF-парсер: только каноническая синтетическая структура
+PDF 1.4 (LF, <=1024 байт), пять последовательных точных объектов:
+Catalog1 -> Pages2 (Count1/Kids[3 0 R]), Page3 (MediaBox[0 0 612 792],
+Font F1 -> 4, Contents5), Type1 Helvetica4 с WinAnsiEncoding, один
+несжатый Content stream5. Точный BT, /F1 12 Tf, 72 720 Td и одна
+строка (text) Tj, ET; text 1..256 печатных ASCII32..126 кроме скобок
+и обратной косой черты, сохраняются все пробелы, без добавленного LF.
+Точная каноническая десятичная длина потока, таблица xref0..5,
+фиксированная free entry, десятизначные фактические смещения объектов,
+трейлер /Size6 /Root1, фактическое startxref, %%EOF и конечный LF.
+Отклоняется любое изменение структуры, лишние/пропущенные байты.
+Компилятор проверяет всю структуру до генерации Rust, а Rust
+повторно проверяет её при каждой проекции и возвращает текст.
+Нет произвольного парсинга документов, шифрования/действий/JavaScript,
+аннотаций/ссылок/вложений/метаданных, иных шрифтов/кодировок,
+сжатия, внешних ресурсов, сети или файлов.
+Не заявляется общая совместимость или универсальная безопасность PDF.
+
+Эталон: официальный [pypdf 7.4.2](https://pypi.org/project/pypdf/7.4.2/),
+`pypdf-7.4.2-py3-none-any.whl`, SHA-256 `50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7`. На CPython 3.12.16
+основной пакет не требует сторонних пакетов; дополнительные
+extras не используются. Эталон исполняет только синтетические
+документы указанной грамматики. Неизвестные/повреждённые PDF
+декодеру pypdf не передаются. Rust 1.96 Linux x86_64,
+точная сверка stdout в debug/optimized, статические атомарные
+отклонения. Готовая программа не требует Python или сторонних
+Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6345,6 +6392,7 @@ python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-
 python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheels-directory
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
+python3 tests/pypdf_conformance.py --reference /path/to/pypdf-7.4.2-py3-none-any.whl
 python3 tests/drawsvg_conformance.py --reference /path/to/drawsvg-2.5.1-py3-none-any.whl
 python3 tests/svgpathtools_conformance.py --reference /path/to/svgpathtools-1.8.0-py2.py3-none-any.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --scipy /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --svgwrite /path/to/svgwrite-1.4.3-py3-none-any.whl
 python3 tests/qrcode_conformance.py --reference /path/to/qrcode-8.3.1-py3-none-any.whl
