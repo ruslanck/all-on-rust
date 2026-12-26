@@ -4233,6 +4233,45 @@ SHA-256 `8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581`.
 Rust 1.96 Linux x86_64, без установки; Windows не проверен.
 Никаких Python-зависимостей у результата.
 
+## Jinja2: ограниченный шаблон с autoescape (3.1.6)
+
+~~~python
+from jinja2 import Environment
+name = '<Руслан & друзья>'
+print(Environment(autoescape=True).from_string('Привет, {{ name }}!').render(name=name))
+~~~
+
+Только непосредственная цепочка `Environment(autoescape=True).from_string(литеральный str).render(name=обычный str)`.
+У конструктора единственный обязательный keyword autoescape=True (буквальное bool),
+from_string принимает единственный позиционный литерал str, render — один keyword
+name с выражением поддержанного обычного типа str, вычисляемым один раз.
+Хранение объектов Environment/Template, Markup и подстановка нестроковых объектов
+не поддерживаются.
+
+Оба входа до 65536 UTF-8 байт (пустые допустимы). Шаблон содержит только литеральный
+Unicode-текст и не более 256 точных вхождений `{{ name }}`; фигурные скобки в других
+местах, угловые скобки, C0/C1/DEL, кроме TAB/CR/LF, запрещены. CRLF/CR в шаблоне
+нормализуются в LF, удаляется ровно один завершающий LF. В имени все Unicode
+scalar допустимы; управляющие символы, EOL и пробелы не изменяются.
+Подстановка экранирует & < > ' " по MarkupSafe: &amp; &lt; &gt; &#39; &#34;.
+Литеральный текст шаблона сохраняется, имя не интерпретируется как новый шаблон.
+Готовая строка ограничена 1048576 UTF-8 байтами.
+
+Rust не исполняет введённый шаблон, не использует Jinja2/CPython во время работы,
+не имеет загрузчиков, атрибутов, вызовов, фильтров, циклов, блоков, комментариев,
+рефлексии, произвольных шаблонов/ресурсов или сторонних расширений.
+Неподдерживаемые конструкции завершаются отдельной диагностикой;
+это не универсальный шаблонизатор и не HTML-санитайзер.
+
+Эталон: официальный [Jinja2 3.1.6](https://pypi.org/project/Jinja2/3.1.6/)
+и [MarkupSafe 3.0.4](https://pypi.org/project/MarkupSafe/3.0.4/).
+Колёса `jinja2-3.1.6-py3-none-any.whl`, SHA-256
+`85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67`;
+`markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl`,
+SHA-256 `8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581`.
+Эталон проверен через изолированный PYTHONPATH на CPython 3.12.16 Linux x86_64,
+нативный Rust без сторонних crate или Python. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5605,6 +5644,7 @@ python3 tests/cssselect2_conformance.py --reference /path/to/cssselect2-0.10.1-p
 python3 tests/markdown_conformance.py --reference /path/to/markdown-3.11.4-py3-none-any.whl
 python3 tests/markdown_it_conformance.py --reference /path/to/markdown_it_py-4.4.0-py3-none-any.whl --mdurl /path/to/mdurl-0.1.2-py3-none-any.whl
 python3 tests/markupsafe_conformance.py --reference /path/to/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+python3 tests/jinja2_conformance.py --reference /path/to/jinja2-3.1.6-py3-none-any.whl --markupsafe /path/to/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

@@ -550,6 +550,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "html5lib": ModuleAdapter({}, {"parseFragment": 1}),
     "cssselect2": ModuleAdapter({}, {"compile_selector_list": 1}),
     "markdown_it": ModuleAdapter({}, {"MarkdownIt": 1}),
+    "jinja2": ModuleAdapter({}, {"Environment": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
     "markdown": ModuleAdapter({}, {"markdown": 1}),
     "markupsafe": ModuleAdapter({}, {"escape": 1}),
@@ -705,6 +706,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate compile_selector_list(one positional literal ASCII selector list of 1..4096 bytes)[literal nonbool int -64..64].specificity or unshadowed len(...); 1..64 comma-separated simple compounds, optional type identifier or *, then up to 64 #id/.class suffixes (if no type or * require >=1 suffix); identifiers [A-Za-z_][A-Za-z0-9_-]{0,127}, CSS whitespace only outside compounds, exact id/class/type count tuple incl repeated suffixes; read-only tuple print/str/len/truth/literal signed i128 integer index, no matching, escapes, comments, namespaces, other selectors, dynamic data/options, stored compiled selectors, tuple comparison/unpacking/mutation or other APIs'} if name == "cssselect2" else {}),
                 **({"required_use": 'immediate create_markdown()(one positional literal Unicode str), zero-arg factory, <=4096 UTF-8 bytes/64 lines after CRLF/CR->LF; plain paragraph lines ASCII alnum or non-whitespace XML-compatible Unicode >=U+00A0 initial, no leading ASCII space or >=2 trailing spaces, one trailing space stripped; blank lines <=3 SP; fixed HTML paragraph tags and LF, escape & < > double quote, apostrophe unchanged; no block/inline markup, raw HTML/entities, links/URLs, extensions/options, dynamic input, stored parser or other API'} if name == "mistune" else {}),
                 **({"required_use": "immediate MarkdownIt('commonmark').render(one positional literal Unicode str); 1..65536 UTF-8 bytes/512 lines, CRLF/CR normalized LF, one or more flat ATX headings 1..6 # or unordered -/+/* or canonical ordered 0..999999999 . or ) list items; exactly one space then plain body <=4096 bytes, ASCII initial alnum or non-whitespace XML-compatible Unicode >=U+00A0, restricted punctuation and literal spaced ampersand, no trailing space; blank lines empty/ASCII spaces, same list style across blanks loose, distinct list styles require blank separator or heading, first ordered number determines start, no nested numeric-list body; fixed escaped HTML LF output, no inline markup, entities, raw HTML, URLs, links, nesting, options/hooks/plugins, dynamic input, stored parser or other API"} if name == "markdown_it" else {}),
+                **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": 'escape(one positional typed ordinary Unicode-scalar str <=4096 UTF-8 bytes) returns bounded immutable distinct Markup; exact & < > apostrophe double-quote escapes, other scalars unchanged; escape(Markup) preserves escaped content without re-escaping (identity unsupported); inferred same-type aliases/rebind, plain str/print/interpolation, len scalar count and truth; str(Markup) loses marker and re-escape obeys ordinary-string cap; reject unsupported constructors, raw safe assertions, objects/__html__/hooks/options, comparisons/identity, concatenation/methods, indexing/iteration, markup templates, rendering, I/O; no general HTML security claim'} if name == "markupsafe" else {}),
                 **({"required_use": "markdown(one positional literal Unicode-scalar str <=4096 UTF-8 bytes); CRLF/CR normalize LF, <=64 normalized lines, blank line 0..3 ASCII spaces; ATX headings col0 1..6 hashes + ASCII space(s) + nonempty plain text, trim body ASCII spaces, optional 1..6 closing hashes after space(s) at line end; plain paragraph lines no indent, <=1 trailing space, group by blank line/heading, preserve soft LF; reject leading -+>= or decimal digits+'. ' in paragraph, inline markup chars #*_backtick[]backslash~, URL-like substrings :// www. mailto: file: http: https: ftp: (case-insensitive), '<' only before ASCII space, '&' only before ASCII space or end (after heading trim); reject controls except LF/CR incl DEL, non-ASCII whitespace, entities, raw HTML, links, extensions/kwargs/dynamic input/other syntax; emit escaped HTML text, no rendering or I/O"} if name == "markdown" else {}),
@@ -1057,6 +1059,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_jinja2 = False
         self.needs_markdown_it = False
         self.needs_mistune = False
         self.needs_cssselect2 = False
@@ -1495,6 +1498,8 @@ class Compiler:
                 self.error(alias, "markdown imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "mistune" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "mistune imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "jinja2" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "jinja2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "markdown_it" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "markdown_it imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cssselect2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -5315,6 +5320,31 @@ class Compiler:
         self.needs_mistune=True
         return Value(Type.STR,f"py_mistune::markdown({rust_string(source)}, {self.location(node)})")
 
+    def jinja2_render(self, node: ast.Call, scope: Scope) -> Value:
+        template_call = node.func.value
+        constructor = template_call.func.value
+        if (node.func.attr != "render" or template_call.func.attr != "from_string"
+                or constructor.args or len(constructor.keywords) != 1
+                or constructor.keywords[0].arg != "autoescape"
+                or not isinstance(constructor.keywords[0].value, ast.Constant)
+                or constructor.keywords[0].value.value is not True):
+            self.error(node, "jinja2 requires immediate Environment(autoescape=True).from_string(literal str).render(name=str)")
+        if (len(template_call.args) != 1 or template_call.keywords
+                or not isinstance(template_call.args[0], ast.Constant)
+                or type(template_call.args[0].value) is not str):
+            self.error(template_call, "jinja2 from_string requires one positional literal str")
+        arg = template_call.args[0]
+        source = arg.value
+        if len(source) > 65536 or any(0xd800 <= ord(c) <= 0xdfff for c in source):
+            self.error(arg, "jinja2 template exceeds size or contains a Unicode surrogate")
+        if len(source.encode("utf-8")) > 65536:
+            self.error(arg, "jinja2 template exceeds 65536 UTF-8 bytes")
+        if node.args or len(node.keywords) != 1 or node.keywords[0].arg != "name":
+            self.error(node, "jinja2 render requires exactly one name keyword with ordinary str")
+        name = self.require(self.expr(node.keywords[0].value, scope), Type.STR, node.keywords[0].value)
+        self.needs_jinja2 = True
+        return Value(Type.STR, f"py_jinja2::render({rust_string(source)}, &({name}), {self.location(node)})")
+
     def markdown_it_render(self, node: ast.Call) -> Value:
         constructor = node.func.value
         if (node.func.attr != "render" or len(constructor.args) != 1
@@ -6090,6 +6120,11 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and isinstance(node.func.value.func, ast.Attribute)
+                and isinstance(node.func.value.func.value, ast.Call)
+                and self.module_member(node.func.value.func.value.func) == ("jinja2", "Environment")):
+            return self.jinja2_render(node, scope)
         if isinstance(node.func, ast.Call) and self.module_member(node.func.func)==("mistune","create_markdown"):
             return self.mistune_render(node)
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
@@ -7152,6 +7187,8 @@ class Compiler:
             self.error(node, "soupsieve.select requires immediate len(...) or [known literal index].get_text()")
         if binding == ("mistune", "create_markdown"):
             self.error(node, "mistune.create_markdown requires immediate call with literal paragraph text")
+        if binding == ("jinja2", "Environment"):
+            self.error(node, "jinja2 Environment requires immediate from_string(literal str).render(name=str)")
         if binding == ("markdown_it", "MarkdownIt"):
             self.error(node, "MarkdownIt requires immediate .render(literal str); no stored parser")
         if binding == ("cssselect2", "compile_selector_list"):
@@ -7829,6 +7866,8 @@ class Compiler:
                 self.error(node, "module annotations with markdown require an unshadowed __annotations__")
             if any(mod == "mistune" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with mistune require an unshadowed __annotations__")
+            if any(mod == "jinja2" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with jinja2 require an unshadowed __annotations__")
             if any(mod == "markdown_it" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with markdown_it require an unshadowed __annotations__")
             if any(mod == "cssselect2" for mod, _ in self.imports.values()):
@@ -8829,6 +8868,7 @@ class Compiler:
                                          (self.needs_orjson, "py_orjson", "orjson.rs"),
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
+                                         (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_markdown_it, "py_markdown_it", "markdown_it.rs"),
                                          (self.needs_mistune, "py_mistune", "mistune.rs"),
                                          (self.needs_cssselect2, "py_cssselect2", "cssselect2.rs"),
