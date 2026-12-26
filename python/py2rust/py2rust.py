@@ -574,6 +574,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "png": ModuleAdapter({}, {"Reader": 1}),
     "fontTools": ModuleAdapter({}, {"TTFont": 1}),
     "svgpathtools": ModuleAdapter({}, {"parse_path": 1}),
+    "segno": ModuleAdapter({}, {"make_qr": 1}),
     "imageio": ModuleAdapter({}, {"imread": 1}),
     "imageio_ffmpeg": ModuleAdapter({}, {"count_frames_and_secs": 1}),
     "svgwrite": ModuleAdapter({}, {"Drawing": 0}),
@@ -745,6 +746,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate Reader(bytes=literal PNG bytes).read()[0/1 or -4/-3] dimensions; [3/-1][literal greyscale/alpha/planes/bitdepth/interlace] or [3/-1]['size'][0/1/-2/-1]; unshadowed list(list(...read()[2/-2])[signed literal row index -256..255]) returns fresh list[int]. Entire PNG checked for every projection: grayscale8 color0 noninterlaced, dimensions1..256, wire <=1048576 bytes, <=1024 chunks, signature/IHDR/one or more consecutive IDAT/IEND only, no ancillary/trailing, strict CRC/zlib Adler32/default 32KiB window, filters0..4 and exact decoded row lengths, shared inflate <=4MiB. No filesystem/network/dynamic source, other options/format, stored reader/tuple/generator/meta/bytearray, arbitrary runtime or general malformed/diagnostic parity"} if name == "png" else {}),
                 **({"required_use": 'immediate TTFont(io.BytesIO(literal bytes),checkChecksums=2).getBestCmap()[literal Unicode scalar nonbool int] or unshadowed len(...); wire<=16384, canonical TrueType SFNT1.0 six sorted tables cmap/glyf/head/loca/maxp/post, contiguous aligned zero pad/checksums incl head adjustment and global sum, fixed synthetic head/no outlines, maxp v1 numGlyphs1..64 all other fields zero, short all-zero loca and empty glyf, post format2 .notdef and sequential unique custom ASCII identifiers1..32, cmap single Windows platform3 encoding10 format12 lang0 sorted singleton scalar groups0..64 valid nonzero glyph IDs, missing key KeyError decimal. No arbitrary fonts, outlines/instructions/shaping, dynamic bytes, files/network, options, stored font/cmap or other APIs'} if name == "fontTools" else {}),
                 **({"required_use": 'immediate parse_path(one positional literal ASCII str).length() without options; 1..128 source bytes, exactly one explicit absolute M x y L x y segment, tokens separated by SP/TAB/LF/CR (optional same outer whitespace), coordinates canonical 1..4 decimal digits optional +/- including signed zero, no leading zero except 0, magnitude<=1024, exact f64 Euclidean length including 0.0 on tested Linux CPython/Rust hypot. No decimal/exponent, comma, adjacent commands, implicit/multiple/relative segments, curves/arcs/closepath, dynamic data, stored path, SVG document/rendering, files/network or other API'} if name == "svgpathtools" else {}),
+                **({"required_use": "immediate make_qr(one positional literal ASCII str or bytes 1..17 octets 0..127, version=1,error='L',mode='byte',mask=0,boost_error=False,encoding='iso-8859-1' exact six literal kwargs in any order).matrix[row][col] ordinary int 0/1, unshadowed list(matrix[row]) fresh list[int], unshadowed len(matrix) or len(matrix[row]) int21; signed literal row/col -21..20 nonbool. Genuine common QR version1 L mask0 byte encoder, 21x21 no quiet border. No empty/nonASCII/dynamic input, MicroQR, automatic mode/mask/version/ECC boost, other options, ECI, stored QR/matrix/bytearray, image output/files/network or other API"} if name == "segno" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
                 **({"required_use": "immediate Drawing().rect(insert=(x,y),size=(w,h),fill='#RRGGBB').tostring(); exact keyword set in any order, or two positional literal tuples and only fill keyword; zero-argument Drawing() and tostring(), ordinary nonbool signed integer literals x/y -1000000..1000000, w/h 0..1000000, exact ASCII '#' + six hex digits with case preserved. Serialize one rect element string only, exact sorted fill/height/width/x/y attributes, decimal integers, double quotes, self-closing space, no namespace or final LF; no stored drawing/rectangle, full document/DOM, dynamic values, other modes/options/attributes, arbitrary XML/CSS/refs/paths, rendering or I/O"} if name == "svgwrite" else {}),
@@ -1111,6 +1113,7 @@ class Compiler:
         self.needs_drawsvg = False
         self.needs_cairosvg = False
         self.needs_tifffile = False
+        self.needs_segno = False
         self.needs_svgpathtools = False
         self.needs_fonttools = False
         self.needs_pypng = False
@@ -1661,6 +1664,8 @@ class Compiler:
                 self.error(alias,"cairosvg imports need a public ASCII name not shadowing builtins")
             if binding[0] == "tifffile" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"tifffile imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "segno" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "segno imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "svgpathtools" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "svgpathtools imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "fontTools" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2344,6 +2349,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if isinstance(node.value, ast.Subscript) and self.segno_matrix(node.value.value):
+                return self.segno_cell(node.value, key)
             if self.fonttools_cmap(node.value):
                 return self.fonttools_lookup(node.value, key)
             if (isinstance(node.value,ast.Call)
@@ -5891,6 +5898,66 @@ class Compiler:
         escaped="".join(f"\\x{n:02x}" for n in wire)
         return 'b"'+escaped+'"',h,w
 
+    def segno_matrix(self, node: ast.AST) -> bool:
+        return (isinstance(node, ast.Attribute) and node.attr == "matrix" and isinstance(node.value, ast.Call)
+                and self.module_member(node.value.func) == ("segno", "make_qr"))
+
+    def segno_source(self, matrix: ast.Attribute) -> str:
+        ctor = matrix.value
+        if len(ctor.args) != 1 or len(ctor.keywords) != 6:
+            self.error(ctor, "Segno requires one literal payload and six exact version1-L byte mask0 keywords")
+        expected = {"version":1,"error":"L","mode":"byte","mask":0,"boost_error":False,"encoding":"iso-8859-1"}
+        seen = set()
+        for kw in ctor.keywords:
+            if (kw.arg not in expected or kw.arg in seen or not isinstance(kw.value, ast.Constant)
+                    or type(kw.value.value) is not type(expected[kw.arg]) or kw.value.value != expected[kw.arg]):
+                self.error(kw, "Segno requires exact version=1,error='L',mode='byte',mask=0,boost_error=False,encoding='iso-8859-1'")
+            seen.add(kw.arg)
+        arg = ctor.args[0]
+        if not isinstance(arg, ast.Constant) or type(arg.value) not in (str, bytes):
+            self.error(arg, "Segno requires one literal ASCII str or bytes payload")
+        data = arg.value
+        if not 1 <= len(data) <= 17 or not data.isascii():
+            self.error(arg, "Segno byte payload requires 1..17 ASCII octets")
+        if type(data) is str:
+            data = data.encode("ascii")
+        escaped = "".join(f"\\x{n:02x}" for n in data)
+        self.needs_segno = True
+        return f'b"{escaped}"'
+
+    def segno_index(self, key: ast.expr) -> int:
+        factor = 1
+        literal = key
+        if isinstance(literal, ast.UnaryOp) and isinstance(literal.op, (ast.UAdd, ast.USub)):
+            factor = -1 if isinstance(literal.op, ast.USub) else 1
+            literal = literal.operand
+        if (not isinstance(literal, ast.Constant) or type(literal.value) is not int
+                or not -21 <= factor * literal.value <= 20):
+            self.error(key, "Segno matrix requires signed literal index -21..20")
+        return factor * literal.value % 21
+
+    def segno_cell(self, row: ast.Subscript, col: ast.expr) -> Value:
+        y = self.segno_index(row.slice)
+        x = self.segno_index(col)
+        source = self.segno_source(row.value)
+        return Value(Type.INT, f"py_segno::cell({source}, {y}usize, {x}usize, {self.location(row)})")
+
+    def segno_builtin(self, node: ast.Call, scope: Scope, name: str) -> Value:
+        if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores
+                or self.shadowed_builtin(name, scope) or self.declared(name)
+                or name in self.main_builtin_stores):
+            self.error(node, "Segno matrix requires unshadowed list or len")
+        arg = node.args[0]
+        if isinstance(arg, ast.Subscript):
+            y = self.segno_index(arg.slice)
+            source = self.segno_source(arg.value)
+            if name == "list":
+                return Value(Type.INT_LIST, f"py_segno::row({source}, {y}usize, {self.location(node)})")
+        else:
+            source = self.segno_source(arg)
+        return Value(Type.INT, f"py_segno::len({source}, {self.location(node)})")
+
     def svgpathtools_length(self, node: ast.Call) -> Value:
         source_call = node.func.value
         if (node.func.attr != "length" or node.args or node.keywords
@@ -6923,6 +6990,11 @@ class Compiler:
         return Value(Type.NONE,f"({receiver}).append({x}_i128,{y}_i128,{w}_i128,{h}_i128,{color},{self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Name) and node.func.id in ("list", "len")
+                and len(node.args) == 1 and not node.keywords
+                and ((isinstance(node.args[0], ast.Subscript) and self.segno_matrix(node.args[0].value))
+                     or (node.func.id == "len" and self.segno_matrix(node.args[0])))):
+            return self.segno_builtin(node, scope, node.func.id)
         if self.module_member(node.func)==("drawsvg","Drawing"):
             return self.drawsvg_ctor(node)
         if self.module_member(node.func)==("drawsvg","Rectangle"):
@@ -8081,6 +8153,8 @@ class Compiler:
             self.error(node,"imageio_ffmpeg requires immediate [0] frame count or [1] seconds projection")
         if binding == ("imageio", "imread"):
             self.error(node,"imageio.v3.imread requires immediate indexed shape or str(dtype) or int(pixel) projection")
+        if binding == ("segno", "make_qr"):
+            self.error(node, "Segno make_qr requires immediate matrix cell, row list or len projection; no QR storage")
         if binding == ("svgpathtools", "parse_path"):
             self.error(node, "svgpathtools requires immediate parse_path(literal ASCII str).length(); no stored path")
         if binding == ("fontTools", "TTFont"):
@@ -8788,6 +8862,8 @@ class Compiler:
                 self.error(node,"module annotations with imageio_ffmpeg require an unshadowed __annotations__")
             if any(mod == "imageio" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with imageio require an unshadowed __annotations__")
+            if any(mod == "segno" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with segno require an unshadowed __annotations__")
             if any(mod == "svgpathtools" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with svgpathtools require an unshadowed __annotations__")
             if any(mod == "fontTools" for mod, _ in self.imports.values()):
@@ -9806,7 +9882,8 @@ class Compiler:
                                          (self.needs_imageio, "py_imageio", "imageio.rs"),
                                          (self.needs_imageio_ffmpeg, "py_imageio_ffmpeg", "imageio_ffmpeg.rs"),
                                          (self.needs_svgwrite, "py_svgwrite", "svgwrite.rs"),
-                                         (self.needs_qrcode, "py_qr_v1", "qr_v1.rs"),
+                                         (self.needs_qrcode or self.needs_segno, "py_qr_v1", "qr_v1.rs"),
+                                         (self.needs_segno, "py_segno", "segno.rs"),
                                          (self.needs_qrcode, "py_qrcode", "qrcode.rs"),
                                          (self.needs_tifffile, "py_tifffile", "tifffile.rs"),
                                          (self.needs_cairosvg, "py_cairosvg", "cairosvg.rs"),

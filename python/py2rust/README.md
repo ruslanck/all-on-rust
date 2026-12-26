@@ -4889,6 +4889,49 @@ wheel `qrcode-8.3.1-py3-none-any.whl`, SHA-256
 Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
 без установки; Windows не проверен. Никаких Python-зависимостей у результата.
 
+## Segno: ограниченная матрица QR Model 2 (1.6.6)
+
+~~~python
+from segno import make_qr
+print(list(make_qr('Hello', version=1, error='L', mode='byte',
+                   mask=0, boost_error=False, encoding='iso-8859-1').matrix[0]))
+~~~
+
+Только непосредственные проекции make_qr с одним позиционным литералом
+ASCII str или bytes (1..17 октетов 0..127, включая управляющие символы),
+и ровно шестью указанными выше keyword с литеральными значениями и
+точными типами (любой порядок). Непосредственные обращения matrix[row][col]
+дают обычный int 0/1; list(matrix[row]) — свежий обычный list[int];
+len(matrix) и len(matrix[row]) — int21; list/len незатенённые.
+Индексы — знаковые литеральные nonbool int -21..20 (негативные как в Python).
+Сам объект QR, matrix tuple или bytearray row не сохраняется.
+Обычный list[int] поддерживает уже реализованные операции этого типа.
+
+Настоящий общий алгоритмический генератор QR1-L byte mask0:
+19 data codewords, 7 Reed-Solomon ECC words над GF256, finder/separators,
+timing, format BCH, dark module, zigzag placement, mask0, размер21x21
+без quiet border. Переиспользуется общий Rust encoder qrcode/Segno,
+но учитывается конкретное поведение эталонной Segno 1.6.6: после
+выравнивания terminator к границе data codeword записывается один нулевой
+pad codeword, если остаётся место, затем чередующиеся EC/11; при 17
+байтах payload место уже исчерпано. qrcode использует собственную
+политику (без этого дополнительного нулевого codeword), поэтому матрицы
+для одинакового неполного payload могут различаться. Обе сверяются
+отдельно; никаких предвычисленных матриц.
+
+Нет пустых/nonASCII данных, Unicode ECI, динамических данных,
+MicroQR, выбора mode/маски/версии/ECC boost, других опций, сохранённого
+QR, matrix/bytearray, генерации изображений, файлов/сетей/внешних
+ресурсов или других API. Это ограниченный QR, не полный Segno.
+
+Эталон: официальный [Segno 1.6.6](https://pypi.org/project/segno/1.6.6/),
+`segno-1.6.6-py3-none-any.whl`, SHA-256
+`28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7`.
+CPython3.12.16 Linux x86_64 через изолированный PYTHONPATH, точное
+сравнение всех 441 модулей на синтетических payload, включая 16/17
+байт, контрольные октеты и все ASCII одно-/двухбайтовые комбинации.
+Нативный Rust не требует CPython или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6276,6 +6319,7 @@ python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-no
 python3 tests/drawsvg_conformance.py --reference /path/to/drawsvg-2.5.1-py3-none-any.whl
 python3 tests/svgpathtools_conformance.py --reference /path/to/svgpathtools-1.8.0-py2.py3-none-any.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --scipy /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --svgwrite /path/to/svgwrite-1.4.3-py3-none-any.whl
 python3 tests/qrcode_conformance.py --reference /path/to/qrcode-8.3.1-py3-none-any.whl
+python3 tests/segno_conformance.py --reference /path/to/segno-1.6.6-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
