@@ -3139,6 +3139,53 @@ Unicode; UTF-8 или двоичная полезная нагрузка до 40
 не требуется. Windows не проверен. Скомпилированный код не
 содержит Python или сторонних библиотек Rust.
 
+## json5: подмножество json5 0.17.3
+
+~~~python
+from json5 import loads
+
+print(loads("{/* причина */ total: +12, name: 'Чай',}")["total"])
+print(loads("// начало\n{ready: true, 'текст': 'Привет',}")["текст"])
+print(len(loads("{a: 1,}")), bool(loads("{}")))
+~~~
+
+`loads` принимает один позиционный литерал str ≤4096 UTF-8 байт:
+ровно один корректный плоский JSON5-объект, 0..64 пары с уникальными
+ключами после декодирования. Ключ — bare ASCII identifier
+`[A-Za-z_$][A-Za-z0-9_$]*` или строка в одинарных/двойных кавычках.
+Значения — такие строки, десятичные целые signed i128 (без ведущих
+нулей, с необязательным знаком + или -), точные true/false/null.
+Допустимы SP/TAB/CR/LF и U+2028/U+2029 между токенами, строковые
+комментарии // до CR/LF/U+2028/U+2029/конца и комментарии /* ... */
+до ближайшего закрытия. Одна замыкающая запятая после непустого
+списка пар разрешена. Строки содержат скалярные Unicode-символы,
+кроме необработанных C0; стандартные JSON escapes, экранирование
+обоих видов кавычек, \uXXXX в BMP вне диапазона суррогатов.
+Суррогатные escapes, даже попарные, исключены (эталон сохраняет
+суррогаты отдельно, они не являются Unicode-скалярами Rust).
+
+Разрешены только непосредственное чтение поля по известному
+литеральному str-ключу, прямые len(loads(...)) / bool(loads(...))
+с исходными встроенными функциями. Транслятор проверяет
+ограниченную статическую грамматику; независимый Rust-парсер
+заново читает исходный документ и возвращает нативное значение.
+Не допускаются не-ASCII bare keys, identifier escapes, иные
+пробельные символы вне строк/комментариев, \x/\v/\0 и
+неуказанные escapes, необработанные CR/LF и escape line continuation,
+вложенность, массивы, hex, float, Infinity/NaN, дубликаты,
+ошибочный или динамический ввод, хранение/изменение самого
+объекта, kwargs, файлы и другие API. Совместимость с более
+широкой грамматикой и исключениями эталона не заявляется.
+Не помещайте приватные данные в литералы: они сохраняются
+в сгенерированном Rust.
+
+Эталон: официальный [json5 0.17.3](https://pypi.org/project/json5/0.17.3/),
+колесо `json5-0.17.3-py3-none-any.whl`, SHA-256
+`2c8b22a893c35cd6a3c5ccbf1dd1c7d02c25dc1b5897fea658f9bf08c2e05f9a`.
+Проверено CPython 3.12.16 Linux x86_64. Колесо используется
+только при сверке, скомпилированный Rust не требует Python
+или сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4484,6 +4531,7 @@ python3 tests/tomli_w_conformance.py --reference /path/to/tomli_w-1.2.0-py3-none
 python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
 python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl
 python3 tests/simplejson_conformance.py --reference /path/to/simplejson-4.3.0-py3-none-any.whl
+python3 tests/json5_conformance.py --reference /path/to/json5-0.17.3-py3-none-any.whl
 python3 tests/msgpack_conformance.py --reference /path/to/msgpack-1.2.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/tomlkit_conformance.py --reference /path/to/tomlkit-0.15.3-py3-none-any.whl
 python3 tests/ujson_conformance.py --reference /path/to/ujson-6.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl

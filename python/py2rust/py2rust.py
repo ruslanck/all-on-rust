@@ -532,6 +532,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "msgspec": ModuleAdapter({}, {"encode": 1, "decode": 1}),
     "msgpack": ModuleAdapter({}, {"packb": 1, "unpackb": 1}),
     "ujson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
+    "json5": ModuleAdapter({}, {"loads": 1}),
     "cbor2": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "simplejson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
@@ -779,6 +780,7 @@ def capabilities() -> dict:
                 **({"required_use": 'msgspec.json.encode(one positional typed str <=4096 UTF-8 bytes, signed i128 int, bool, None or flat list[int] <=4096 elements) returns compact UTF-8 bytes; decode(one literal str/UTF-8 bytes <=4096 bytes; valid JSON null/bool/i128/Unicode scalar str/flat int-list, optional literal type=int/bool/str/list[int] exactly matching inferred type, unshadowed builtins); no floats, bytes encode, other options, dynamic decode, maps, nested values, surrogate code points, schemas or other API'} if name == "msgspec" else {}),
                 **({"required_use": 'dumps(one positional inline dict display of 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and typed str/i128/bool values); each value evaluated once in order, str <=4096 UTF-8 bytes; default key quoting and escaping, no kwargs, duplicates, floats, unpacking, nested values, files or other API'} if name == "tomli_w" else {}),
                 **({"required_use": 'immediate dumps(parse(one positional ASCII TOML literal <=4096 bytes)); printable ASCII, LF/CRLF, comments, unique bare keys and one-level tables, canonical signed decimal i128/bool/restricted quoted str without escapes; unchanged source only, no stored documents or other grammar/API'} if name == "tomlkit" else {}),
+                **({"required_use": 'loads(one positional valid literal flat JSON5 object str <=4096 UTF-8 bytes); 0..64 unique decoded keys, bare ASCII identifier or single/double quoted key, str/signed i128/bool/null only; ASCII SP/TAB/CR/LF plus LS/PS, // and /* */ comments, optional trailing comma, JSON escapes and escaped quotes, BMP non-surrogate unicode escapes; no surrogate escapes, hex/floats/arrays/nesting/dynamic input/objects/options/files/other API; immediate known key or unshadowed len/bool'} if name == "json5" else {}),
                 **({"required_use": 'dumps(one inline literal dict; optional literal bool ensure_ascii/escape_forward_slashes), 0..64 unique Unicode-scalar literal str keys, literal str/signed i128/bool/None values, <=4096 total UTF-8 bytes of keys/string values; loads(one literal valid flat JSON object str <=4096 UTF-8 bytes), <=64 unique decoded keys, scalar values only; immediate known key subscript or direct len/bool; no stored mapping, duplicates, nested objects, arrays, floats, malformed JSON or other API'} if name == "ujson" else {}),
                 **({"required_use": 'packb(one positional typed str/bytes/int, optional literal bool use_bin_type, default True; payload <=4096 bytes, int [-2^63,2^64-1]); unpackb(one literal bytes <=4101 bytes, optional literal bool raw, default False; exactly one valid str/raw/bin/int scalar, payload <=4096 bytes, UTF-8 scalar str when raw=False); no collections, float/bool/null, trailing bytes, dynamic unpack, other options or APIs'} if name == "msgpack" else {}),
                 **({"required_use": 'dumps(one positional str/bytes/int/bool/None expression, optional canonical literal bool); integer primitive [-2^64,2^64-1], text UTF-8/bytes payload <=4096, shortest definite encoding for default/canonical; loads(one positional literal bytes <=4105) one complete shortest-form primitive int/bool/null/str/bytes only, payload <=4096, strict UTF-8; no tags, floats, arrays/maps, nonminimal/trailing/indefinite input, dynamic loads or other API'} if name == "cbor2" else {}),
@@ -1070,6 +1072,7 @@ class Compiler:
         self.needs_toml = False
         self.needs_tomlkit = False
         self.needs_ujson = False
+        self.needs_json5 = False
         self.needs_cbor2 = False
         self.needs_msgpack = False
         self.needs_tomli_w = False
@@ -1364,6 +1367,8 @@ class Compiler:
                 self.error(alias, "orjson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cbor2" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "cbor2 imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "json5" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "json5 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "ujson" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "ujson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "msgpack" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1960,6 +1965,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.json5_load_call(node.value):
+                return self.json5_projection(node.value, key)
             if self.ujson_load_call(node.value):
                 return self.ujson_projection(node.value, key)
             if self.parsedatetime_call(node.value):
@@ -3286,6 +3293,133 @@ class Compiler:
         self.needs_ujson = True
         return Value(Type.STR, f"py_ujson::dumps(&[{', '.join(pairs)}], {options['ensure_ascii']}, {options['escape_forward_slashes']})")
 
+    def json5_load_call(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("json5", "loads")
+
+    def json5_load_literal(self, node: ast.Call) -> tuple[str, dict[str, object]]:
+        # Independently validate a bounded, static grammar. Runtime Rust
+        # parses the original source again; no third-party Python is executed.
+        if (len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Constant)
+                or type(node.args[0].value) is not str):
+            self.error(node, "json5.loads requires one positional literal str")
+        arg = node.args[0]
+        doc = arg.value
+        if not self.ujson_scalar_text(doc) or len(doc.encode("utf-8")) > 4096:
+            self.error(arg, "json5 object requires Unicode scalars and at most 4096 UTF-8 bytes")
+        i = 0
+        whitespace = " \t\r\n\u2028\u2029"
+        def ws():
+            nonlocal i
+            while i < len(doc):
+                if doc[i] in whitespace:
+                    i += 1
+                elif doc.startswith("//", i):
+                    end = re.search(r"[\r\n\u2028\u2029]", doc[i+2:])
+                    i = len(doc) if end is None else i+2+end.start()
+                elif doc.startswith("/*", i):
+                    end = doc.find("*/", i+2)
+                    if end < 0:
+                        raise ValueError()
+                    i = end+2
+                else:
+                    break
+        def eat(token):
+            nonlocal i
+            if doc.startswith(token, i):
+                i += len(token)
+                return True
+            return False
+        def take(pattern):
+            nonlocal i
+            m = re.match(pattern, doc[i:])
+            if m is None:
+                raise ValueError()
+            i += len(m[0])
+            return m[0]
+        def string():
+            nonlocal i
+            delim = take("[\"']")
+            out = []
+            escapes = {'"': '"', "'": "'", '\\': '\\', '/': '/', 'b': '\b',
+                       'f': '\f', 'n': '\n', 'r': '\r', 't': '\t'}
+            while i < len(doc):
+                c = doc[i]
+                i += 1
+                if c == delim:
+                    return "".join(out)
+                if c == '\\':
+                    if i >= len(doc):
+                        raise ValueError()
+                    c = doc[i]
+                    i += 1
+                    if c == 'u':
+                        n = int(take(r"[0-9A-Fa-f]{4}"), 16)
+                        if 0xd800 <= n <= 0xdfff:
+                            raise ValueError()
+                        out.append(chr(n))
+                    elif c in escapes:
+                        out.append(escapes[c])
+                    else:
+                        raise ValueError()
+                elif ord(c) < 32:
+                    raise ValueError()
+                else:
+                    out.append(c)
+            raise ValueError()
+        def scalar():
+            ws()
+            if doc[i:i+1] in {'"', "'"}:
+                return string()
+            for word, value in (("true", True), ("false", False), ("null", None)):
+                if eat(word):
+                    return value
+            raw = take(r"[+-]?(?:0|[1-9][0-9]*)")
+            if len(raw) > 40:
+                raise ValueError()
+            n = int(raw)
+            if not INT_MIN <= n <= INT_MAX:
+                raise ValueError()
+            return n
+        obj = {}
+        try:
+            ws()
+            if not eat("{"):
+                raise ValueError()
+            ws()
+            if not eat("}"):
+                while True:
+                    ws()
+                    key = string() if doc[i:i+1] in {'"', "'"} else take(r"[A-Za-z_$][A-Za-z0-9_$]*")
+                    if key in obj or len(obj) == 64:
+                        raise ValueError()
+                    ws()
+                    if not eat(":"):
+                        raise ValueError()
+                    obj[key] = scalar()
+                    ws()
+                    if eat("}"):
+                        break
+                    if not eat(","):
+                        raise ValueError()
+                    ws()
+                    if eat("}"):
+                        break
+            ws()
+            if i != len(doc):
+                raise ValueError()
+        except ValueError:
+            self.error(arg, "json5 malformed or unsupported literal flat object")
+        return doc, obj
+
+    def json5_projection(self, node: ast.Call, key: ast.expr) -> Value:
+        doc, obj = self.json5_load_literal(node)
+        if not isinstance(key, ast.Constant) or type(key.value) is not str or key.value not in obj:
+            self.error(key, "json5 object subscript requires a known literal str key")
+        kind, method = {int: (Type.INT, "int_at"), bool: (Type.BOOL, "bool_at"),
+                        str: (Type.STR, "str_at"), type(None): (Type.NONE, "null_at")}[type(obj[key.value])]
+        self.needs_json5 = True
+        return Value(kind, f"py_json5::loads({rust_string(doc)}, {self.location(node)}).{method}({rust_string(key.value)})")
+
     def ujson_load_call(self, node: ast.AST) -> bool:
         return isinstance(node, ast.Call) and self.module_member(node.func) == ("ujson", "loads")
 
@@ -4486,6 +4620,17 @@ class Compiler:
             self.needs_tzdata = self.needs_bytes = True
             return Value(Type.BYTES, "py_tzdata::utc_resource()")
         if (isinstance(node.func, ast.Name) and node.func.id in {"len", "bool"}
+                and len(node.args) == 1 and not node.keywords and self.json5_load_call(node.args[0])):
+            name = node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name, scope)):
+                self.error(node, "json5 object projection requires the unshadowed builtin len/bool")
+            source, _ = self.json5_load_literal(node.args[0])
+            self.needs_json5 = True
+            count = f"py_json5::loads({rust_string(source)}, {self.location(node.args[0])}).len()"
+            return Value(Type.INT if name == "len" else Type.BOOL,
+                         count if name == "len" else f"({count} != 0)")
+        if (isinstance(node.func, ast.Name) and node.func.id in {"len", "bool"}
                 and len(node.args) == 1 and not node.keywords and self.ujson_load_call(node.args[0])):
             name = node.func.id
             if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
@@ -5591,6 +5736,8 @@ class Compiler:
             return self.cbor2_dump(node, scope)
         if binding == ("cbor2", "loads"):
             return self.cbor2_load(node)
+        if binding == ("json5", "loads"):
+            self.error(node, "use json5.loads(literal)[known literal str key], len(...) or bool(...) immediately")
         if binding == ("ujson", "dumps"):
             return self.ujson_dump(node)
         if binding == ("ujson", "loads"):
@@ -5902,6 +6049,8 @@ class Compiler:
                 self.error(node, "module annotations with orjson require an unshadowed __annotations__")
             if any(mod == "cbor2" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with cbor2 require an unshadowed __annotations__")
+            if any(mod == "json5" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with json5 require an unshadowed __annotations__")
             if any(mod == "ujson" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with ujson require an unshadowed __annotations__")
             if any(mod == "msgpack" for mod, _ in self.imports.values()):
@@ -6862,6 +7011,7 @@ class Compiler:
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_tomlkit, "py_tomlkit", "tomlkit.rs"),
                                          (self.needs_ujson, "py_ujson", "ujson.rs"),
+                                         (self.needs_json5, "py_json5", "json5.rs"),
                                          (self.needs_cbor2, "py_cbor2", "cbor2.rs"),
                                          (self.needs_msgpack, "py_msgpack", "msgpack.rs"),
                                          (self.needs_simplejson_loads, "py_simplejson", "simplejson.rs"),
