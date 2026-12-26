@@ -3215,6 +3215,47 @@ backend, параметры (включая отсутствие unpicklable=Fal
 не импортирует jsonpickle, Python или сторонние crate. Не заявляется
 совпадение диагностик вне проверенного подмножества. Windows не проверен.
 
+## jsonschema: подмножество Draft 2020-12 (jsonschema 4.26.0)
+
+~~~python
+from jsonschema import Draft202012Validator
+
+print(Draft202012Validator({"type": "object", "required": ["имя"]}).is_valid({"имя": "Иван"}))
+print(Draft202012Validator({"type": "integer"}).is_valid(2.0))  # True
+print(Draft202012Validator({"type": "integer"}).is_valid(True))  # False
+~~~
+
+Только непосредственный вызов `Draft202012Validator(литеральный словарь).is_valid(литеральное значение)`,
+по одному позиционному аргументу, без дополнительных параметров.
+Схема может быть пустой либо содержать только уникальные ключи
+`type` (один литеральный str: null, boolean, integer, number, string, array, object)
+и/или `required` (литеральный список до 64 уникальных ключей Unicode).
+Ключи не более 256 байт UTF-8, суммарно до 4096 байт.
+Проверяются оба условия; `required` применимо только к объектам,
+для других типов само по себе не ограничивает значение.
+Boolean не является integer/number; целочисленный конечный float
+проходит проверку integer, включая -0.0.
+
+Значение — литеральный None/bool/signed i128/конечный f64/Unicode scalar str,
+либо плоский литеральный список до 64 скаляров или словарь
+до 64 уникальных строковых ключей не более 256 байт UTF-8 со скалярными
+значениями. Суммарная полезная нагрузка ключей и строковых значений
+до 4096 байт UTF-8. Поддерживаются литеральные знаки +/− у чисел.
+Вложенные объекты, динамическое значение или схема, распаковки,
+переопределения типов, дополнительные ключевые слова/параметры, сохранение
+объекта валидатора, внешние ссылки, доступ к сети, другие draft и API
+не поддерживаются. Для неподдерживаемого ввода точное совпадение
+исключений не заявляется. Не помещайте секреты в литералы: они
+включаются в сгенерированный Rust.
+
+Эталон: официальный [jsonschema 4.26.0](https://pypi.org/project/jsonschema/4.26.0/)
+и зафиксированные зависимости attrs 26.1.0, jsonschema-specifications 2025.9.1,
+referencing 0.37.0, rpds-py 2026.9.1, typing-extensions 4.16.0.
+SHA-256 всех шести колёс указан в `tests/jsonschema_conformance.py`.
+Они используются только для сверки на CPython 3.12.16 Linux x86_64.
+Сгенерированный Rust проверяет тип и наличие обязательных ключей без
+Python, сторонних crate или внешнего доступа. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4566,6 +4607,7 @@ python3 tests/tomlkit_conformance.py --reference /path/to/tomlkit-0.15.3-py3-non
 python3 tests/ujson_conformance.py --reference /path/to/ujson-6.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 python3 tests/cbor2_conformance.py --reference /path/to/cbor2-6.3.0-cp312-cp312-manylinux_2_28_x86_64.whl
 python3 tests/jsonpickle_conformance.py --reference /path/to/jsonpickle-4.1.4-py3-none-any.whl
+python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pinned-wheels
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

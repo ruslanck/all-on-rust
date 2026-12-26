@@ -534,6 +534,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "ujson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "json5": ModuleAdapter({}, {"loads": 1}),
     "cbor2": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
+    "jsonschema": ModuleAdapter({}, {"Draft202012Validator": 1}),
     "jsonpickle": ModuleAdapter({}, {"encode": 1}),
     "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "simplejson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
@@ -786,6 +787,7 @@ def capabilities() -> dict:
                 **({"required_use": 'packb(one positional typed str/bytes/int, optional literal bool use_bin_type, default True; payload <=4096 bytes, int [-2^63,2^64-1]); unpackb(one literal bytes <=4101 bytes, optional literal bool raw, default False; exactly one valid str/raw/bin/int scalar, payload <=4096 bytes, UTF-8 scalar str when raw=False); no collections, float/bool/null, trailing bytes, dynamic unpack, other options or APIs'} if name == "msgpack" else {}),
                 **({"required_use": 'dumps(one positional str/bytes/int/bool/None expression, optional canonical literal bool); integer primitive [-2^64,2^64-1], text UTF-8/bytes payload <=4096, shortest definite encoding for default/canonical; loads(one positional literal bytes <=4105) one complete shortest-form primitive int/bool/null/str/bytes only, payload <=4096, strict UTF-8; no tags, floats, arrays/maps, nonminimal/trailing/indefinite input, dynamic loads or other API'} if name == "cbor2" else {}),
                 **({"required_use": 'encode(one positional flat typed list[int] <=4096 elements, required unpicklable=literal False); signed i128 int elements, default stdlib JSON backend spacing, result str, argument evaluated once; no bool elements, decoding, other options/hook/classes/backend mutation/files'} if name == "jsonpickle" else {}),
+                **({"required_use": 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'} if name == "jsonschema" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1076,6 +1078,7 @@ class Compiler:
         self.needs_ujson = False
         self.needs_json5 = False
         self.needs_cbor2 = False
+        self.needs_jsonschema = False
         self.needs_jsonpickle = False
         self.needs_msgpack = False
         self.needs_tomli_w = False
@@ -1370,6 +1373,8 @@ class Compiler:
                 self.error(alias, "orjson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonpickle" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonpickle imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "jsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "jsonschema imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cbor2" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "cbor2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "json5" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3564,6 +3569,93 @@ class Compiler:
         self.needs_cbor2 = self.needs_bytes = True
         return Value(kind, f'py_cbor2::load_{method}(b"{escaped}", {self.location(node)})')
 
+    def jsonschema_validate(self, node: ast.Call) -> Value:
+        ctor = node.func.value
+        if (node.func.attr != "is_valid" or len(ctor.args) != 1 or ctor.keywords
+                or len(node.args) != 1 or node.keywords
+                or not isinstance(ctor.args[0], ast.Dict)
+                or isinstance(node.args[0], ast.Starred)):
+            self.error(node, "jsonschema requires immediate Draft202012Validator(literal schema dict).is_valid(literal instance)")
+        schema = ctor.args[0]
+        def text(value, cap):
+            if (not isinstance(value, ast.Constant) or type(value.value) is not str
+                    or any(0xd800 <= ord(c) <= 0xdfff for c in value.value)
+                    or len(value.value.encode("utf-8")) > cap):
+                self.error(value if value is not None else node, f"jsonschema requires literal Unicode scalar string <= {cap} UTF-8 bytes")
+            return value.value
+        kind = None
+        required = []
+        seen = set()
+        for key_node, val in zip(schema.keys, schema.values):
+            key = text(key_node, 256)
+            if key in seen or key not in {"type", "required"}:
+                self.error(key_node, "jsonschema schema allows only unique type and required keys")
+            seen.add(key)
+            if key == "type":
+                kind = text(val, 32)
+                if kind not in {"null", "boolean", "integer", "number", "string", "array", "object"}:
+                    self.error(val, "jsonschema type must name one of the seven JSON types")
+            else:
+                if not isinstance(val, ast.List) or len(val.elts) > 64:
+                    self.error(val, "jsonschema required must be a literal list of <=64 unique string keys")
+                required = [text(x, 256) for x in val.elts]
+                if len(required) != len(set(required)) or sum(len(k.encode("utf-8")) for k in required) > 4096:
+                    self.error(val, "jsonschema required keys must be unique and total <=4096 UTF-8 bytes")
+        total = 0
+        def scalar(item):
+            nonlocal total
+            if isinstance(item, ast.Constant):
+                n = item.value
+            elif (isinstance(item, ast.UnaryOp) and isinstance(item.op, (ast.UAdd, ast.USub))
+                    and isinstance(item.operand, ast.Constant) and type(item.operand.value) in (int, float)):
+                n = -item.operand.value if isinstance(item.op, ast.USub) else item.operand.value
+            else:
+                self.error(item, "jsonschema instance must contain literal JSON scalars only")
+            prefix = "py_jsonschema::Scalar::"
+            if n is None:
+                return prefix + "Null"
+            if type(n) is bool:
+                return prefix + "Bool(" + str(n).lower() + ")"
+            if type(n) is int:
+                if not INT_MIN <= n <= INT_MAX:
+                    self.error(item, "jsonschema instance integer outside signed i128 range")
+                return prefix + f"Int({n}_i128)"
+            if type(n) is float:
+                if not math.isfinite(n):
+                    self.error(item, "jsonschema instance number must be finite")
+                return prefix + f"Float({n!r}_f64)"
+            if type(n) is str:
+                st = text(item, 4096)
+                total += len(st.encode("utf-8"))
+                return prefix + f"Text({rust_string(st)})"
+            self.error(item, "jsonschema instance must contain literal JSON scalars only")
+        data = node.args[0]
+        if isinstance(data, ast.List):
+            if len(data.elts) > 64:
+                self.error(data, "jsonschema flat instance list exceeds 64 items")
+            rendered = "py_jsonschema::Instance::Array(&[" + ", ".join(scalar(x) for x in data.elts) + "])"
+        elif isinstance(data, ast.Dict):
+            if len(data.keys) > 64:
+                self.error(data, "jsonschema flat instance object exceeds 64 fields")
+            pairs = []
+            seen = set()
+            for k, v in zip(data.keys, data.values):
+                name = text(k, 256)
+                if name in seen:
+                    self.error(k, "jsonschema instance object keys must be unique")
+                seen.add(name)
+                total += len(name.encode("utf-8"))
+                pairs.append(f"({rust_string(name)}, {scalar(v)})")
+            rendered = "py_jsonschema::Instance::Object(&[" + ", ".join(pairs) + "])"
+        else:
+            rendered = "py_jsonschema::Instance::Scalar(" + scalar(data) + ")"
+        if total > 4096:
+            self.error(data, "jsonschema instance key/string payload exceeds 4096 UTF-8 bytes")
+        self.needs_jsonschema = True
+        t = "None" if kind is None else f"Some({rust_string(kind)})"
+        keys = ", ".join(map(rust_string, required))
+        return Value(Type.BOOL, f"py_jsonschema::is_valid({t}, &[{keys}], {rendered})")
+
     def pprint_call(self, node: ast.Call, scope: Scope) -> Value:
         if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
             self.error(node, "pprint.pformat requires one positional list[int] argument")
@@ -4592,6 +4684,9 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("jsonschema", "Draft202012Validator")):
+            return self.jsonschema_validate(node)
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func) == (RUAMEL_IMPORT, "YAML")):
             ctor = node.func.value
@@ -5753,6 +5848,8 @@ class Compiler:
             return self.orjson_call(binding[1], node, scope)
         if binding == ("jsonpickle", "encode"):
             return self.jsonpickle_encode(node, scope)
+        if binding == ("jsonschema", "Draft202012Validator"):
+            self.error(node, "jsonschema validator must be used directly with .is_valid(literal instance)")
         if binding == ("cbor2", "dumps"):
             return self.cbor2_dump(node, scope)
         if binding == ("cbor2", "loads"):
@@ -6070,6 +6167,8 @@ class Compiler:
                 self.error(node, "module annotations with orjson require an unshadowed __annotations__")
             if any(mod == "jsonpickle" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonpickle require an unshadowed __annotations__")
+            if any(mod == "jsonschema" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with jsonschema require an unshadowed __annotations__")
             if any(mod == "cbor2" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with cbor2 require an unshadowed __annotations__")
             if any(mod == "json5" for mod, _ in self.imports.values()):
@@ -7036,6 +7135,7 @@ class Compiler:
                                          (self.needs_ujson, "py_ujson", "ujson.rs"),
                                          (self.needs_json5, "py_json5", "json5.rs"),
                                          (self.needs_cbor2, "py_cbor2", "cbor2.rs"),
+                                         (self.needs_jsonschema, "py_jsonschema", "jsonschema.rs"),
                                          (self.needs_jsonpickle, "py_jsonpickle", "jsonpickle.rs"),
                                          (self.needs_msgpack, "py_msgpack", "msgpack.rs"),
                                          (self.needs_simplejson_loads, "py_simplejson", "simplejson.rs"),
