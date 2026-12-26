@@ -4196,6 +4196,43 @@ https:, ftp: без учёта ASCII-регистра. Символы < и & д�
 Колесо только для тестов; готовая программа не требует Python
 или сторонних Rust-библиотек. Windows не проверен.
 
+## MarkupSafe: ограниченный escape и неизменяемый Markup (3.0.4)
+
+~~~python
+from markupsafe import escape
+value = escape("<a> & пример")
+print(value, len(value), bool(value))
+print(escape(value))        # повторное экранирование не меняет текст
+print(escape(str(value)))   # обычная строка экранируется заново
+~~~
+
+Один позиционный типизированный Unicode scalar str до 4096 байт UTF-8;
+точная таблица замен: & → &amp;, < → &lt;, > → &gt;, апостроф → &#39;,
+кавычка → &#34;. Остальные Unicode scalar, включая NUL и управляющие
+символы, сохраняются как в эталоне. Результат — отдельный неизменяемый
+тип Markup до 20480 байт, не обычный str: разрешены вывод, str, plain
+f-string интерполяция без спецификации формата, len (число Unicode
+scalar), bool/условие, псевдонимы и переназначение того же типа.
+escape(Markup) сохраняет экранированный текст без повторной обработки
+даже если результат длиннее 4096 байт. str(Markup) выдаёт обычную
+строку и следующий escape заново применяет лимит и замены.
+Вычисление аргумента ровно один раз; слишком большой литерал отклоняется
+при трансляции, динамическая строка проверяется нативно.
+
+Не поддерживаются конструктор Markup, произвольная маркировка строки
+без экранирования, объекты/__html__, kwargs, опции, хуки, методы,
+сравнения/identity, конкатенация, индексы/итерация, шаблоны, rendering,
+I/O. Это узкая операция экранирования текста, не общий HTML sanitizer,
+не безопасность во всех контекстах HTML/JS/URL, не полная библиотека.
+Только проверенные нативные операции без Python.
+
+Эталон: официальный [MarkupSafe 3.0.4](https://pypi.org/project/MarkupSafe/3.0.4/),
+wheel `markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl`,
+SHA-256 `8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581`.
+Распакован только для эталонной сверки C _speedups на CPython 3.12.16 и
+Rust 1.96 Linux x86_64, без установки; Windows не проверен.
+Никаких Python-зависимостей у результата.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5567,6 +5604,7 @@ python3 tests/cssselect_conformance.py --reference /path/to/cssselect-1.6.0-py3-
 python3 tests/cssselect2_conformance.py --reference /path/to/cssselect2-0.10.1-py3-none-any.whl --tinycss2 /path/to/tinycss2-1.5.1-py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/markdown_conformance.py --reference /path/to/markdown-3.11.4-py3-none-any.whl
 python3 tests/markdown_it_conformance.py --reference /path/to/markdown_it_py-4.4.0-py3-none-any.whl --mdurl /path/to/mdurl-0.1.2-py3-none-any.whl
+python3 tests/markupsafe_conformance.py --reference /path/to/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
