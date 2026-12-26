@@ -572,6 +572,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
+    "docx": ModuleAdapter({}, {"Document": 0}),
     "xlwt": ModuleAdapter({}, {"Workbook": 0}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
     "xlrd": ModuleAdapter({}, {"open_workbook": 1}),
@@ -754,6 +755,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
                 **({"required_use": "immediate PIL.Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y)); all positional literal ordinary ints, width/height 1..256, RGB 0..255, 0<=x<width, 0<=y<height. Native uniform RGB representation, pixel tuple print/str/len/bool/signed literal indexing; no stored images, dynamic arguments, options, other modes, mutation, comparison, decoding/encoding/save or I/O"} if name == "PIL" else {}),
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
+                **({"required_use": "whole top-level 1..16 complete six-statement sequences only: d=Document(); p=d.add_paragraph(literal str); print(p.text); b=io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text0..256 XML-compatible scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, no ASCII controls/DEL/C1 or surrogate/FFFE/FFFF. Empty paragraph zero runs, nonempty one run, exact Unicode text/space preservation/XML escaping. Genuine canonical DOCX stored ZIP32 3 OPC parts and fixed default section, exact CRC/offsets; print paragraph text and Base64 semantic document/paragraph/run parity not byte/style/metadata identity. No arbitrary DOCX loading/state/markup/other formatting/macros/hyperlinks/resources/files/network"} if name == "docx" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: w=Workbook(); sh=w.add_sheet('Sheet1'); sh.write(0,0,ordinary signed int literal); b=io.BytesIO(); w.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Exact literal 0 row/column, Sheet1, one unary sign permitted on value magnitude<=999999999999999, no bool/floats. Genuine canonical CFB v3 5632 bytes, one directory sector, 4096-byte BIFF8 Workbook regular stream and one FAT sector; exact global/sheet BOF/BOUNDSHEET/DIMENSIONS/ROW/NUMBER/EOF plus fixed metadata records and offsets, Base64 semantics Sheet1/A1 numeric type/value not byte/metadata identity. No arbitrary XLS input/parser, state, formulas, other cells/sheets/options/macros/external resources/files/network"} if name == "xlwt" else {}),
                 **({"required_use": "whole top-level 1..16 complete five-statement sequences only: w=Workbook(); w.active['A1']= literal str or signed int; b=io.BytesIO(); w.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text1..256 scalars U+0020..007E/U+00A0..00FF/U+0400..04FF, no initial '=' or exact seven spreadsheet error tokens. Ordinary signed integer literal including one unary sign, magnitude<=999999999999999, no bool. Canonical real one-sheet one-cell XLSX stored ZIP32 and OOXML, exact CRC/offsets and XML escaping, Base64 semantics Sheet/A1 type/value not byte/metadata identity. No arbitrary load_workbook, state, formulas, other cells/sheets/options/markup/macros/resources/files/network"} if name == "openpyxl" else {}),
                 **({"required_use": "whole top-level 1..16 complete five-statement sequences only: p=FPDF(unit='pt',format='Letter'); p.add_page(); p.set_font('Helvetica',size=12); p.cell(w=0,h=12,text=literal str); print(base64.b64encode(p.output()).decode('ascii')). Public ASCII nonbuiltin nonimport names; rebind across complete groups; exact literal kwargs, text1..256 scalars U+0020..007E or U+00A0..00FF including literal parentheses/backslash. Native one-page PDF1.4 Helvetica12 WinAnsi canonical xref/stream, MediaBox612x792 text at31.18,754.05; Base64 emitted semantic page/text/font/coords, not byte/metadata identity. No arbitrary FPDF state, stored results, byte introspection, other geometry/fonts/options/markup/actions/formats/resources/files/network"} if name == "fpdf" else {}),
@@ -1138,6 +1140,7 @@ class Compiler:
         self.needs_pdfminer = False
         self.needs_xlrd = False
         self.needs_xlsxwriter = False
+        self.needs_docx = False
         self.needs_xlwt = False
         self.needs_openpyxl = False
         self.needs_fpdf = False
@@ -1721,6 +1724,8 @@ class Compiler:
                 self.error(alias,"xlrd imports need a public ASCII name not shadowing builtins")
             if binding[0] == "xlsxwriter" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"xlsxwriter imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "docx" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"docx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "xlwt" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"xlwt imports need a public ASCII name not shadowing builtins")
             if binding[0] == "openpyxl" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8390,6 +8395,8 @@ class Compiler:
             self.error(node,"pdfplumber requires immediate chars len or glyph text/vertical coordinate projection")
         if binding == ("xlsxwriter","Workbook"):
             self.error(node,"xlsxwriter Workbook requires complete top-level XLSX output sequence")
+        if binding == ("docx","Document"):
+            self.error(node,"docx Document requires complete top-level DOCX output sequence")
         if binding == ("xlwt","Workbook"):
             self.error(node,"xlwt Workbook requires complete top-level XLS output sequence")
         if binding == ("openpyxl","Workbook"):
@@ -10377,6 +10384,73 @@ class Compiler:
         self.used_byte_codecs.add("base64")
         return out
 
+    def docx_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func)==("docx","Document")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod not in ("docx","io","base64") for mod,_ in self.imports.values())):
+            self.error(calls[0],"docx requires only top-level Document output sequences and their three imports")
+        if not 6<=len(main_nodes)<=96 or len(main_nodes)%6:
+            self.error(calls[0],"docx requires 1..16 complete six-statement Document output sequences")
+        if self.declared("print") or self.shadowed_builtin("print",scope) or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores:
+            self.error(calls[0],"docx requires unshadowed print")
+        def assignment(node):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1
+                    or not isinstance(target:=node.targets[0],ast.Name)
+                    or not self.public_record_name(target.id) or target.id in vars(builtins)
+                    or self.declared(target.id) or not isinstance(ctor:=node.value,ast.Call)):
+                self.error(node,"docx requires simple public nonbuiltin assignment to constructor")
+            return target.id,ctor
+        def call(node):
+            if not isinstance(node,ast.Expr) or not isinstance(node.value,ast.Call):
+                self.error(node,"docx requires the exact standalone call sequence")
+            return node.value
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def literal(node,expected):
+            return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        def named_method(node,name,member,n):
+            return (isinstance(node.func,ast.Attribute) and node.func.attr==member and
+                    isname(node.func.value,name) and len(node.args)==n and not node.keywords)
+        out=[]
+        for start in range(0,len(main_nodes),6):
+            initial,new_para,show,buffer,save,printnode=main_nodes[start:start+6]
+            name,ctor=assignment(initial)
+            if self.module_member(ctor.func)!=("docx","Document") or ctor.args or ctor.keywords:
+                self.error(initial,"docx requires Document()")
+            para,ctor=assignment(new_para)
+            if para==name or not named_method(ctor,name,"add_paragraph",1):
+                self.error(new_para,"docx requires distinct paragraph=doc.add_paragraph(literal str)")
+            value=ctor.args[0]
+            if (not isinstance(value,ast.Constant) or type(value.value) is not str or len(value.value)>256 or
+                    any(not (32<=ord(c)<=126 or 0xa0<=ord(c)<=0xd7ff or 0xe000<=ord(c)<=0xfffd or 0x10000<=ord(c)<=0x10ffff) for c in value.value)):
+                self.error(new_para,"docx requires bounded XML-compatible literal paragraph text")
+            shown=call(show)
+            if (not isname(shown.func,"print") or len(shown.args)!=1 or shown.keywords
+                    or not isinstance(attr:=shown.args[0],ast.Attribute) or attr.attr!="text" or not isname(attr.value,para)):
+                self.error(show,"docx requires direct print(paragraph.text)")
+            buf,ctor=assignment(buffer)
+            if buf in (name,para) or self.module_member(ctor.func)!=("io","BytesIO") or ctor.args or ctor.keywords:
+                self.error(buffer,"docx requires distinct new empty io.BytesIO()")
+            saved=call(save)
+            if not named_method(saved,name,"save",1) or not isname(saved.args[0],buf):
+                self.error(save,"docx requires doc.save(new_buffer)")
+            pr=call(printnode)
+            if not isname(pr.func,"print") or len(pr.args)!=1 or pr.keywords:
+                self.error(printnode,"docx requires direct Base64 DOCX print output")
+            outer=pr.args[0]
+            if (not isinstance(outer,ast.Call) or not isinstance(outer.func,ast.Attribute) or outer.func.attr!="decode"
+                    or len(outer.args)!=1 or outer.keywords or not literal(outer.args[0],"ascii")
+                    or not isinstance(enc:=outer.func.value,ast.Call) or self.module_member(enc.func)!=("base64","b64encode")
+                    or len(enc.args)!=1 or enc.keywords or not isinstance(get:=enc.args[0],ast.Call)
+                    or not isinstance(get.func,ast.Attribute) or get.func.attr!="getvalue"
+                    or not isname(get.func.value,buf) or get.args or get.keywords):
+                self.error(printnode,"docx requires print(base64.b64encode(buffer.getvalue()).decode('ascii'))")
+            out.append(f'{{ let (t,b)=py_docx::workflow({rust_string(value.value)},{self.location(new_para)}); py_rt::print(&[t]," ","\n"); py_rt::print(&[b]," ","\n"); }}')
+        self.needs_docx=self.needs_bytes=True
+        self.used_byte_codecs.add("base64")
+        return out
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
         main_nodes: list[ast.stmt] = []
         entries = self.strip_docstring(tree.body)
@@ -10445,7 +10519,8 @@ class Compiler:
         openpyxl_body = self.openpyxl_main(tree,main_nodes,scope)
         xlsxwriter_body = self.xlsxwriter_main(tree,main_nodes,scope)
         xlwt_body = self.xlwt_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body) if body is not None)
+        docx_body = self.docx_main(tree,main_nodes,scope)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and docx_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,docx_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -10531,6 +10606,7 @@ class Compiler:
                                          (self.needs_fpdf, "py_fpdf", "fpdf.rs"),
                                          (self.needs_openpyxl, "py_openpyxl", "openpyxl.rs"),
                                          (self.needs_xlwt, "py_xlwt", "xlwt.rs"),
+                                         (self.needs_docx, "py_docx", "docx.rs"),
                                          (self.needs_xlsxwriter, "py_xlsxwriter", "xlsxwriter.rs"),
                                          (self.needs_xlrd, "py_xlrd", "xlrd.rs"),
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),

@@ -5399,6 +5399,71 @@ CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
 Готовая программа не требует Python, xlwt, xlrd или сторонних
 Rust-библиотек. Windows не проверен.
 
+## python-docx: один абзац и настоящий DOCX (1.2.0)
+
+~~~python
+import io
+import base64
+from docx import Document
+d = Document()
+p = d.add_paragraph("Привет & Café 😀")
+print(p.text)
+b = io.BytesIO()
+d.save(b)
+print(base64.b64encode(b.getvalue()).decode("ascii"))
+~~~
+
+Только 1..16 **полных последовательных групп из шести операторов
+верхнего уровня**, как в примере; импорты docx/io/base64 и начальная
+строка документации разрешены, другие исполняемые операторы нет.
+`d`, `p`, `b` — три разных публичных ASCII имени, не затеняющих
+импорты/встроенные имена; повторное использование имён допускается
+после завершения предыдущей группы. `from docx import Document [as D]`,
+`import docx [as x]`, io/base64 с алиасами и соответствующим
+from-import. Конструкторы без аргументов; add_paragraph с одним
+точным литералом str, прямой print(p.text), сохранение d.save(b)
+в новый пустой BytesIO и точный вывод Base64 с print из примера.
+
+Текст 0..256 Unicode scalar values U+0020..007E, U+00A0..D7FF,
+U+E000..FFFD, U+10000..10FFFF; исключены ASCII controls (включая
+TAB/CR/LF), DEL/C1, суррогаты, U+FFFE/FFFF. Сохраняются разрешённые
+Unicode-пробелы, специальные XML-символы и все допускаемые символы
+дополнительных плоскостей. Пустая строка порождает один пустой
+абзац без runs; непустая — ровно один текстовый run. Нативный
+Paragraph хранит run, читается его .text и сохраняется этот же абзац.
+Нет динамических строк, добавления других абзацев/runs, изменения
+объекта, параметров стиля, форматирования или других способов вывода.
+
+Нативный Rust строит действительный DOCX в памяти, 3 OPC части
+[Content_Types].xml, _rels/.rels и word/document.xml; ZIP32 stored
+с точными CRC32, размерами, central/local offsets, EOCD, fixed DOS date,
+без extras или descriptors. WordprocessingML (одно w:p, один w:r/w:t
+или пустой w:p), экранирование &amp;, &lt;, &gt; и xml:space preserve;
+одна фиксированная sectPr с исходным размером Letter, полями документа
+по умолчанию и сеткой. Архив не больше4096 байт. Без макросов, ссылок,
+картинок, внешних ресурсов, произвольной разметки, других форматов,
+загрузки произвольного DOCX, чтения состояния/байтов или файлов,
+сети. Прежние адаптеры не изменены.
+
+**Семантическое совпадение, не идентичность байтов:** Base64,
+структура ZIP/OPC частей, метаданные, styles и сжатие могут
+отличаться от python-docx. Сравниваются точные UTF-8 вывод
+paragraph.text, число абзацев/таблиц, извлечённый текст/run.text,
+число runs и секций, размеры страницы/поля через pinned python-docx.
+Native DOCX до чтения побайтно сверяется с независимо построенной
+канонической структурой; произвольные документы не читаются.
+Не заявлена общая реализация python-docx либо Microsoft Word.
+
+Эталон: официальный [python-docx 1.2.0](https://pypi.org/project/python-docx/1.2.0/)
+и закреплённые колёса зависимостей:
+- `python_docx-1.2.0-py3-none-any.whl`, SHA-256 `3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7`
+- `lxml-6.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl`, SHA-256 `54a7f95e4de5fb94e2f9f4b9055c6ba33bf3d628fd77a1d647c5923caa2cdcdc`
+- `typing_extensions-4.16.0-py3-none-any.whl`, SHA-256 `481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8`
+
+CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
+Готовая программа не требует Python, python-docx, lxml, typing_extensions
+или сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6783,6 +6848,7 @@ python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-
 python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheels-directory
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
+python3 tests/docx_conformance.py --reference /path/to/pinned-docx-wheels-directory
 python3 tests/xlwt_conformance.py --reference /path/to/pinned-xlwt-wheels-directory
 python3 tests/openpyxl_conformance.py --reference /path/to/pinned-openpyxl-wheels-directory
 python3 tests/xlrd_conformance.py --reference /path/to/xlrd-2.0.1-py2.py3-none-any.whl
