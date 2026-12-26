@@ -608,6 +608,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
+    "html2text": ModuleAdapter({}, {"html2text": 1}),
     "markdown": ModuleAdapter({}, {"markdown": 1}),
     "markupsafe": ModuleAdapter({}, {"escape": 1}),
     "cssselect": ModuleAdapter({}, {"GenericTranslator": 0}),
@@ -790,6 +791,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate frontmatter.loads(one positional literal str), exact --- LF opener, 0..32 unique flat key: scalar LF lines and exact --- LF closer, body<=4096 UTF8 bytes/document<=8192 UTF8 bytes. Keys ASCII [a-z][a-z0-9_]{0,31} excluding true,false,null,yes,no,on,off. Scalars explicit double-quoted 0..256 XML-compatible Unicode scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding doublequote/backslash/U+2028/U+2029, canonical 0 or signed nonzero decimal up to18 digits (no plus/-0/leading zero), exact lowercase true/false/null. Body ordinary same XML-compatible Unicode or LF/tab (quote/backslash/U+2028/U+2029 admitted), Python str.strip whitespace normalization. Immediate .content, unshadowed len(.metadata) or literal known key via .metadata[key] or post[key], types str/int/bool/None, full static/native validation. No stored post/mapping, general YAML/tags/anchors/aliases/merge/nested types/comments/directives/dynamic/options/resources/files/network/execution'} if name == "frontmatter" else {}),
                 **({"required_use": 'immediate readOne(one positional literal Unicode str).name, .fn.name or .fn.value -> ordinary str; canonical exact uppercase BEGIN:VCARD, VERSION:3.0, N:;;;; (fixed empty), FN:<TEXT>, END:VCARD; mandatory final uniform LF or CRLF, document<=2048 UTF8 bytes. FN only 0..16 folded continuation lines SP/HT marker plus nonempty remainder, remove exactly one marker then decode one-pass escapes backslash-backslash, backslash-n/N, backslash-comma, backslash-semicolon. Decoded text0..256 Unicode scalars, raw HT/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding raw comma/semicolon/colon/slash/@, no other/dangling escapes or malformed EOL. Unfolded ASCII-case-insensitive quoted-printable substring excluded (reference preprocessing). Exact static/native parser, no other fields/params/URI/contact stores/encoded resources/dynamic input/kwargs/files/network or stored component/property objects'} if name == "vobject" else {}),
                 **({"required_use": "immediate unshadowed str(Calendar.from_ical(one literal Unicode str or strict UTF8 bytes).walk('VEVENT')[0]['SUMMARY']); ordinary literal index 0, no kwargs. Canonical exact uppercase BEGIN:VCALENDAR, VERSION:2.0, PRODID:1..128 ASCII [A-Za-z0-9 ._/-] no leading/trailing space, BEGIN:VEVENT, SUMMARY:<TEXT>, END:VEVENT, END:VCALENDAR; mandatory final uniform LF or CRLF, document<=2048 UTF8 bytes. SUMMARY only 0..16 folded continuation lines SP/HT marker plus nonempty remainder; remove exactly one marker then decode TEXT escapes backslash-backslash, backslash-n/N, backslash-comma, backslash-semicolon in one pass. Decoded text0..256 Unicode scalars, raw HT/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding raw comma/semicolon, no other/dangling escapes, C0/C1/DEL or malformed EOL. Exact static/native parser, no other fields/components/params/dates/timezones/alarms/URI/attachments/dynamic input/file/resources/network or stored calendar/property objects"} if name == "icalendar" else {}),
+                **({"required_use": 'html2text(one positional literal Unicode str), exact lowercase <p>label</p> or <p><a href="#id">label</a></p> with ASCII [a-z][a-z0-9_-]{0,31} local id, default skips link and emits label. No attrs besides exact local href, no other nesting/exterior. Input<=4096 UTF8 bytes, label0..64 scalars default78 width (no wrapping), or0..256 scalars with exact keyword bodywidth=0. Raw ASCII32..126 excluding angle brackets, ampersand, slash/backslash, colon/@, square brackets/backtick/pipe; U+00A0..00FF and U+0400..04FF only. No entities/TAB/LF. Collapse ASCII SP/NBSP runs, leading trim, escape initial + before SP, - before SP or -, ASCII digits plus dot before SP. Default trailing trim except unescaped leading - or * not ** (skipwrap), append LF LF; bodywidth=0 preserve one trailing SP when nonempty, append LF. Empty/all spaces only suffix. Exact static/native parser, no arbitrary HTML/URI/external links/resources/dynamic input/other kwargs/files/network'} if name == "html2text" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1192,6 +1194,7 @@ class Compiler:
         self.needs_markdown_it = False
         self.needs_mistune = False
         self.needs_cssselect2 = False
+        self.needs_html2text = False
         self.needs_markdownify = False
         self.needs_markdown = False
         self.needs_markupsafe = False
@@ -1762,6 +1765,8 @@ class Compiler:
                 self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "html2text" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
             if binding[0] == "markdownify" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"markdownify imports need a public ASCII name not shadowing builtins")
             if binding[0] == "vobject" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8694,6 +8699,31 @@ class Compiler:
             source=self.require(val,Type.STR,arg)
             self.needs_markupsafe=True
             return Value(Type.MARKUP,f"py_markupsafe::escape({source}, {self.location(node)})")
+        if binding == ("html2text","html2text"):
+            invalid="html2text outside bounded paragraph grammar"
+            if (len(node.args)!=1 or not isinstance(src:=node.args[0],ast.Constant) or type(src.value) is not str):
+                self.error(node,"html2text requires one positional literal Unicode str")
+            width=78
+            if node.keywords:
+                if (len(node.keywords)!=1 or node.keywords[0].arg!="bodywidth" or not isinstance(opt:=node.keywords[0].value,ast.Constant)
+                        or type(opt.value) is not int or opt.value!=0):
+                    self.error(node,"html2text supports only exact keyword bodywidth=0")
+                width=0
+            source=src.value
+            try:size=len(source.encode('utf-8'))
+            except UnicodeError:self.error(src,invalid)
+            if size>4096 or not source.startswith('<p>') or not source.endswith('</p>'):self.error(src,invalid)
+            label=source[3:-4]
+            if label.startswith('<a href="#'):
+                ident,sep,rest=label[len('<a href="#'):].partition('\">')
+                if not sep or not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}",ident) or not rest.endswith('</a>'):
+                    self.error(src,invalid)
+                label=rest[:-4]
+            if (len(label)>(64 if width==78 else 256) or any(not (32<=ord(c)<=126 or 0xa0<=ord(c)<=0xff or 0x400<=ord(c)<=0x4ff)
+                    or c in "<>&/\\:@[]`|" for c in label)):
+                self.error(src,invalid)
+            self.needs_html2text=True
+            return Value(Type.STR,f"py_html2text::paragraph({rust_string(source)}, {width}i128, {self.location(node)})")
         if binding == ("markdownify","markdownify"):
             invalid="markdownify outside bounded single emphasis tag grammar"
             if (len(node.args)!=1 or node.keywords or not isinstance(src:=node.args[0],ast.Constant) or type(src.value) is not str):
@@ -11080,6 +11110,7 @@ class Compiler:
                                          (self.needs_cssselect2, "py_cssselect2", "cssselect2.rs"),
                                          (self.needs_markdown, "py_markdown", "markdown.rs"),
                                          (self.needs_markdownify, "py_markdownify", "markdownify.rs"),
+                                         (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
                                          (self.needs_html5lib, "py_html5lib", "html5lib.rs"),
                                          (self.needs_cssselect, "py_cssselect", "cssselect.rs"),

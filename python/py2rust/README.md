@@ -5781,6 +5781,22 @@ CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
 soupsieve, typing_extensions или сторонних Rust-библиотек.
 Windows не проверен.
 
+## html2text: один простой абзац или label локального якоря (2025.4.15)
+
+~~~python
+from html2text import html2text
+print(html2text('<p>Привет  world</p>'), end='')
+print(html2text('<p><a href="#section">Local fragment</a></p>', bodywidth=0), end='')
+~~~
+
+Только одна позиционная обычная строка-литерал, `import html2text [as M]` или `from html2text import html2text [as H]`. Точная форма `<p>label</p>` или `<p><a href="#id">label</a></p>` с локальным ASCII id `[a-z][a-z0-9_-]{0,31}` и двойными кавычками, без других атрибутов/вложений/внешнего текста. Pinned html2text по умолчанию пропускает внутренние ссылки, поэтому в этой форме выводится только label, не URL или Markdown link. Никаких внешних/относительных URL, URI, ресурсов, файлов/сетей; никакой произвольной HTML-разметки/объектов/динамического входа/исполнения.
+
+Вход ≤4096 UTF8 bytes, label 0..64 Unicode scalars при default width78 (вывод до65 символов перед суффиксом, перенос не нужен), или 0..256 при единственном точном keyword `bodywidth=0` (без переносов). Raw ASCII32..126 кроме angle brackets, ampersand, slash/backslash, colon/@, square brackets/backtick/pipe; U+00A0..00FF и U+0400..04FF. Не поддерживаются entities, TAB/LF, CR, другие Unicode, дополнительные kwargs. Весь literal сначала проверяется статически, затем повторно native parser.
+
+ASCII spaces и raw NBSP схлопываются в один SP, ведущий SP удаляется. Escape начального + перед SP, - перед SP или -, ASCII digits plus dot перед SP (например `12. item` → `12\. item`). При default финальный SP удаляется, кроме неэкранированного ведущего `-` или `*` (но не `**`), где reference skipwrap сохраняет SP. Default заканчивается LF LF, `bodywidth=0` сохраняет один trailing SP в непустом label и заканчивается LF. Пустой/только пробельный label даёт только соответствующий суффикс. Точное совпадение вывода для данной ограниченной грамматики, не реализация произвольного HTML→Markdown/переносов.
+
+Эталон: официальный [html2text 2025.4.15](https://pypi.org/project/html2text/2025.4.15/), `html2text-2025.4.15-py3-none-any.whl`, SHA-256 `00569167ffdab3d7767a4cdf589b7f57e777a5ed28d12907d8c58769ec734acc`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; нативная программа не требует Python, reference packages или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -7178,6 +7194,7 @@ python3 tests/pptx_conformance.py --reference /path/to/pinned-pptx-wheels-direct
 python3 tests/vobject_conformance.py --reference /path/to/pinned-vobject-wheels-directory
 python3 tests/icalendar_conformance.py --reference /path/to/pinned-icalendar-wheels-directory
 python3 tests/frontmatter_conformance.py --reference /path/to/pinned-frontmatter-wheels-directory
+python3 tests/html2text_conformance.py --reference /path/to/html2text-2025.4.15-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
 python3 tests/pypdf_conformance.py --reference /path/to/pypdf-7.4.2-py3-none-any.whl
