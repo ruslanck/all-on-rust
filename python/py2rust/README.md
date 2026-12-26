@@ -5625,6 +5625,30 @@ CPython 3.12.16 и Rust 1.96 Linux x86_64. Готовая программа
 не требует Python, chess или сторонних Rust-библиотек.
 Windows не проверен.
 
+## python-frontmatter: метаданные и тело Markdown (1.3.0)
+
+~~~python
+from frontmatter import loads
+print(loads('---\ntitle: "Привет"\ndraft: false\n---\n# Глава\n').content)
+print(loads('---\ntitle: "Привет"\ndraft: false\n---\n# Глава\n')['title'])
+print(loads('---\ntitle: "Привет"\ndraft: false\n---\n# Глава\n').metadata['draft'])
+print(len(loads('---\ntitle: "Привет"\ndraft: false\n---\n# Глава\n').metadata))
+~~~
+
+Только `frontmatter.loads(один позиционный str-литерал)` и непосредственная проекция `.content`, `len(... .metadata)` с незатенённым builtin, `...['known_key']` или `.metadata['known_key']`. `import frontmatter [as M]` или `from frontmatter import loads [as L]`. Не сохраняется объект Post или словарь metadata; неизвестный/вычисляемый ключ, опции/kwargs, обработчики, другие API не поддержаны.
+
+Точная каноническая структура документа — открытие `---` и LF, 0..32 строк `key: scalar` и LF, закрытие `---` и LF, далее тело. Весь literal ≤8192 UTF8 bytes, тело ≤4096 UTF8 bytes. LF обязателен, CR, начальные/конечные пробелы в delimiter/header structure, комментарии, пустые строки header, вложения, flow values, aliases/anchors/merge keys, YAML tags/directives/общий YAML запрещены. Ключи уникальные ASCII `[a-z][a-z0-9_]{0,31}`, исключены YAML 1.1 special keys true,false,null,yes,no,on,off. `.metadata` key обязательно известен статически.
+
+Строго четыре scalar type: явные двойные кавычки и текст 0..256 XML-compatible Unicode scalars U+0020–007E/U+00A0–D7FF/U+E000–FFFD/U+10000–10FFFF без двойных кавычек, обратной косой черты, U+2028/U+2029 (YAML quoted scalar folding), без controls/DEL/C1, суррогатов, FFFE/FFFF; ровно `0` или `-?[1-9][0-9]{0,17}` для int без +/leading zero/-0; ровно lowercase true/false для bool, null для None. Safe YAML-looking strings внутри допустимых кавычек сохраняются буквально.
+
+Тело — обычные XML-compatible Unicode scalars из тех же диапазонов плюс LF/tab (кавычки/backslash/U+2028/U+2029 разрешены), внутреннее содержимое не меняется. Нормализация внешних пробельных символов соответствует Python `str.strip()`; LF/tab/Unicode spaces с краёв удаляются, пустое тело допустимо. Никакого анализа Markdown, выполнения YAML, импорта произвольного пакета, внешних ресурсов, файлов/сетей. Native Rust повторно валидирует весь документ и тип проекции; не копируется CPython PyYAML parser, это независимый bounded grammar.
+
+Эталон: официальный [python-frontmatter 1.3.0](https://pypi.org/project/python-frontmatter/1.3.0/) и PyYAML 6.0.5 CSafeLoader, pinned wheels:
+- `python_frontmatter-1.3.0-py3-none-any.whl`, SHA-256 `9f7dd9260bec99044219159a329f64f039087f9d1a2124c9442556f2fe6f82ec`
+- `pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl`, SHA-256 `16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426`
+
+CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; нативная программа не требует Python, reference packages или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -7018,6 +7042,7 @@ python3 tests/xlrd_conformance.py --reference /path/to/xlrd-2.0.1-py2.py3-none-a
 python3 tests/xlsxwriter_conformance.py --reference /path/to/pinned-xlsxwriter-wheels-directory
 python3 tests/odf_conformance.py --reference /path/to/pinned-odfpy-sdist-and-defusedxml-wheel-directory
 python3 tests/pptx_conformance.py --reference /path/to/pinned-pptx-wheels-directory
+python3 tests/frontmatter_conformance.py --reference /path/to/pinned-frontmatter-wheels-directory
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
 python3 tests/pypdf_conformance.py --reference /path/to/pypdf-7.4.2-py3-none-any.whl

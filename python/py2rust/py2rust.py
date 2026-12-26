@@ -579,6 +579,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
     "docx": ModuleAdapter({}, {"Document": 0}),
     "pptx": ModuleAdapter({}, {"Presentation": 0}),
+    "frontmatter": ModuleAdapter({}, {"loads": 1}),
     "odf": ModuleAdapter({}, {"OpenDocumentText": 0, "P": 0}),
     "xlwt": ModuleAdapter({}, {"Workbook": 0}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
@@ -783,6 +784,7 @@ def capabilities() -> dict:
                 **({"required_use": "whole top-level 1..16 complete five-statement sequences only: d=OpenDocumentText(); d.text.addElement(P(text=literal str)); b=io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Explicit from odf.opendocument import OpenDocumentText and from odf.text import P with optional aliases; ordinary distinct public ASCII nonbuiltin nonimport names, rebind complete groups. Text0..256 XML-compatible scalars HT/LF/CR/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, controls/DEL/C1 and all plane-terminal noncharacters (low16 FFFE/FFFF) excluded. Genuine bounded ODF1.2 one-paragraph ODT stored ZIP32, mimetype first, content/styles/meta/manifest, exact CRC/offsets and XML escaping. Semantic reopened text including spaces and XML line normalization CRLF/CR to LF, not byte/style/metadata identity. No arbitrary ODT load/state/markup/other formatting/macros/links/resources/files/network"} if name == "odf" else {}),
                 **({"required_use": "main-scope Board() zero arguments, named same-type variables/shared aliases/rebind, and immediate Board().fen() or named board.fen() zero args -> ordinary str. Only standalone named board.push_uci(one positional literal exact [a-h][1-8][a-h][1-8]); one legal initial White pawn/knight move per Board (20 legal moves, runtime fail on illegal or second move). Algorithmic standard start board and FEN, w/b, KQkq, legal default en passant '-', halfmove pawn0/knight1, fullmove1. No returned Move, arbitrary FEN/options, further moves, other board state/projections/mutation, equality/identity/display/truth/len, engine/network or generalized chess rules"} if name == "chess" else {}),
                 **({"required_use": 'rtf_to_text(one positional literal printable ASCII str 1..4096 bytes), exact header {\\rtf1\\ansi then one ASCII delimiter space, balanced outer final brace, ordinary nested groups depth<=16 including outer. Plain printable ASCII; escaped backslash/braces; exact lowercase controls par/line->LF, tab->TAB, b/b0/b1/i/i0/i1/ul/ulnone/plain consume no text, maximal letters and digits, one optional delimiter space, signed numeric parameters excluded. Empty body allowed. Raw case-insensitive \\pict/\\bin/\\fonttbl/\\field substrings excluded even if escaped (reference preprocessing). Strict runtime rejection of malformed/header/unknown/control symbols, trailing data and overdepth; no codepages, destinations, object/embed, fields, links, binary, arbitrary RTF, dynamic source, kwargs/files/network'} if name == "striprtf" else {}),
+                **({"required_use": 'immediate frontmatter.loads(one positional literal str), exact --- LF opener, 0..32 unique flat key: scalar LF lines and exact --- LF closer, body<=4096 UTF8 bytes/document<=8192 UTF8 bytes. Keys ASCII [a-z][a-z0-9_]{0,31} excluding true,false,null,yes,no,on,off. Scalars explicit double-quoted 0..256 XML-compatible Unicode scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding doublequote/backslash/U+2028/U+2029, canonical 0 or signed nonzero decimal up to18 digits (no plus/-0/leading zero), exact lowercase true/false/null. Body ordinary same XML-compatible Unicode or LF/tab (quote/backslash/U+2028/U+2029 admitted), Python str.strip whitespace normalization. Immediate .content, unshadowed len(.metadata) or literal known key via .metadata[key] or post[key], types str/int/bool/None, full static/native validation. No stored post/mapping, general YAML/tags/anchors/aliases/merge/nested types/comments/directives/dynamic/options/resources/files/network/execution'} if name == "frontmatter" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1149,6 +1151,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_frontmatter = False
         self.needs_pdfplumber = False
         self.needs_pdfminer = False
         self.needs_xlrd = False
@@ -1750,6 +1753,8 @@ class Compiler:
                 self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "frontmatter" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"frontmatter imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pdfplumber" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "pdfplumber imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pdfminer" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2358,6 +2363,10 @@ class Compiler:
                 self.error(node, "IntEnum members expose only .name and .value in this subset")
             if isinstance(member, ast.Name) and member.id in self.enums:
                 self.error(node, "IntEnum member needs an immediate .name or .value")
+        if isinstance(node,ast.Attribute) and self.frontmatter_call(node.value):
+            if node.attr!="content":self.error(node,"frontmatter requires immediate content or known metadata projection")
+            wire,_=self.frontmatter_literal(node.value)
+            return Value(Type.STR,f"py_frontmatter::content({wire}, {self.location(node)})")
         if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
                 and self.module_member(node.value.func) == ("fractions", "Fraction")):
             return self.fraction_attribute(node, scope)
@@ -2482,6 +2491,10 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.frontmatter_call(node.value):
+                return self.frontmatter_project(node.value,key)
+            if self.frontmatter_metadata(node.value):
+                return self.frontmatter_project(node.value.value,key)
             if isinstance(node.value, ast.Subscript) and self.pdfplumber_chars(node.value.value):
                 return self.pdfplumber_glyph(node.value,key)
             if isinstance(node.value, ast.Subscript) and self.segno_matrix(node.value.value):
@@ -5842,6 +5855,53 @@ class Compiler:
         index=sign*literal.value
         return Value(Type.STR,f"py_pygments::{method}({source}, {index}_i128, {self.location(node)})")
 
+    def frontmatter_call(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("frontmatter","loads")
+
+    def frontmatter_metadata(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Attribute) and node.attr=="metadata" and self.frontmatter_call(node.value)
+
+    def frontmatter_literal(self,node:ast.Call)->tuple[str,dict]:
+        if (len(node.args)!=1 or node.keywords or not isinstance(arg:=node.args[0],ast.Constant) or type(arg.value) is not str):
+            self.error(node,"frontmatter requires one positional literal str without options")
+        text=arg.value
+        def ordinary(c):
+            n=ord(c);return 0x20<=n<=0x7e or 0xa0<=n<=0xd7ff or 0xe000<=n<=0xfffd or 0x10000<=n<=0x10ffff
+        def size(value):
+            try:return len(value.encode('utf-8'))
+            except UnicodeEncodeError:self.error(arg,"frontmatter invalid Unicode scalar")
+        invalid="frontmatter outside bounded canonical grammar"
+        if size(text)>8192 or not text.startswith("---\n"):
+            self.error(arg,invalid)
+        rest=text[4:];fields={}
+        while True:
+            line,sep,rest=rest.partition('\n')
+            if not sep:self.error(arg,invalid)
+            if line=="---":break
+            key,sep,value=line.partition(': ')
+            if (not sep or len(fields)==32 or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}",key)
+                    or key in ("true","false","null","yes","no","on","off") or key in fields):
+                self.error(arg,invalid)
+            if value in ('true','false','null'):
+                fields[key]={'true':True,'false':False,'null':None}[value]
+            elif len(value)>=2 and value[0]==value[-1]=='"':
+                inner=value[1:-1]
+                if len(inner)>256 or any(not ordinary(c) or c in '"\\\u2028\u2029' for c in inner):self.error(arg,invalid)
+                fields[key]=inner
+            elif re.fullmatch(r"0|-?[1-9][0-9]{0,17}",value):
+                fields[key]=int(value)
+            else:self.error(arg,invalid)
+        if size(rest)>4096 or any(not ordinary(c) and c not in '\n\t' for c in rest):self.error(arg,invalid)
+        self.needs_frontmatter=True
+        return rust_string(text),fields
+
+    def frontmatter_project(self,node:ast.Call,key:ast.AST)->Value:
+        wire,fields=self.frontmatter_literal(node)
+        if not (isinstance(key,ast.Constant) and type(key.value) is str and key.value in fields):
+            self.error(key,"frontmatter requires known literal metadata key")
+        kind,method={str:(Type.STR,"str_at"),int:(Type.INT,"int_at"),bool:(Type.BOOL,"bool_at"),type(None):(Type.NONE,"null_at")}[type(fields[key.value])]
+        return Value(kind,f"py_frontmatter::{method}({wire}, {rust_string(key.value)}, {self.location(node)})")
+
     def pdfplumber_chars(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Attribute) and node.attr=="chars" and isinstance(page:=node.value,ast.Subscript)
                 and isinstance(pages:=page.value,ast.Attribute) and pages.attr=="pages"
@@ -7257,6 +7317,13 @@ class Compiler:
         return Value(ty,f"py_xlrd::{method}({data}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
+                and self.frontmatter_metadata(node.args[0])):
+            if (self.shadowed_builtin("len",scope) or self.declared("len") or self.declared("__builtins__")
+                    or "__builtins__" in self.main_builtin_stores or "__builtins__" in scope.builtin_stores):
+                self.error(node,"frontmatter metadata count requires unshadowed len")
+            wire,_=self.frontmatter_literal(node.args[0].value)
+            return Value(Type.INT,f"py_frontmatter::count({wire}, {self.location(node)})")
         if (isinstance(node.func,ast.Attribute) and isinstance(sheet:=node.func.value,ast.Call)
                 and isinstance(sheet.func,ast.Attribute) and isinstance(book:=sheet.func.value,ast.Call)
                 and self.module_member(book.func)==("xlrd","open_workbook")):
@@ -8443,6 +8510,8 @@ class Compiler:
             self.error(node,"pygments lex requires immediate list length or indexed type/text projection; no stored lexer")
         if binding == ("PIL","new"):
             self.error(node,"Pillow requires immediate getpixel; no stored image")
+        if binding == ("frontmatter","loads"):
+            self.error(node,"frontmatter requires immediate content/metadata projection")
         if binding == ("pdfplumber","open"):
             self.error(node,"pdfplumber requires immediate chars len or glyph text/vertical coordinate projection")
         if binding == ("xlsxwriter","Workbook"):
@@ -9201,6 +9270,8 @@ class Compiler:
                 self.error(node, "module annotations with pygments require an unshadowed __annotations__")
             if any(mod == "PIL" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
+            if any(mod == "frontmatter" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with frontmatter require an unshadowed __annotations__")
             if any(mod == "pdfplumber" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with pdfplumber require an unshadowed __annotations__")
             if any(mod == "pdfminer" for mod, _ in self.imports.values()):
@@ -10859,6 +10930,7 @@ class Compiler:
                                          (self.needs_xlrd, "py_xlrd", "xlrd.rs"),
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),
                                          (self.needs_pdfplumber, "py_pdfplumber", "pdfplumber.rs"),
+                                         (self.needs_frontmatter, "py_frontmatter", "frontmatter.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),
