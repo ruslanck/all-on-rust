@@ -3726,6 +3726,60 @@ Unicode (включая NBSP). Нативный Rust заново разбира
 Колёса только для тестов; готовая программа не требует Python
 или сторонних Rust-библиотек. Windows не проверен.
 
+## soupsieve: ограниченный CSS tag.class (4.1.6)
+
+~~~python
+from bs4 import BeautifulSoup
+from soupsieve import select
+print(len(select("div.note", BeautifulSoup("<div class='note'>Первый</div><div class='note'>Второй</div>", "html.parser"))))
+print(select("div.note", BeautifulSoup("<div class='note'>Привет <b>мир</b>!</div>", "html.parser"))[0].get_text())
+~~~
+
+Вызов select принимает ровно два позиционных аргумента, литеральный
+селектор и непосредственный BeautifulSoup(литеральный str,
+'html.parser'). Селектор состоит из одного тега из списка div, span,
+section, article, main, p, b, i, em, strong, ul, ol, li, h1…h6, a,
+точки и имени класса `[A-Za-z_][A-Za-z0-9_-]{0,63}`.
+Имя класса регистрозависимо и сравнивается с целым токеном;
+значение HTML-атрибута class разбивается по Unicode whitespace
+как в Python str.split() в пределах допустимых символов.
+
+Источник HTML: литерал Unicode scalar str до 65536 байт UTF-8,
+сбалансированные парные теги только из этого lowercase списка, от
+нуля до 4096 тегов, максимальная глубина 32. Допускаются несколько
+верхнеуровневых элементов и обычный текст вне элементов. До 32
+уникальных атрибутов на тег, имена `[a-z][a-z0-9_-]{0,63}` кроме
+xmlns; значения строго в одинарных/двойных кавычках, без '<'.
+Символы ASCII control (включая DEL) отклоняются, кроме TAB, LF,
+CR и FF. Весь амперсанд запрещён, включая entity и numeric reference.
+Нет самозакрывающихся/void/raw-text тегов, комментариев, деклараций,
+DTD, namespace, PI, иных конструкций и некорректного HTML.
+
+Только непосредственный незатенённый len результата или индекс
+с литеральным signed i128 int, включая отрицательные, в известном
+допустимом диапазоне, и .get_text() без параметров. Совпадения в
+порядке открывающих тегов (порядок документа), текст выбранного
+элемента включает потомков; фрагмент, содержащий только ASCII
+whitespace (SP/TAB/LF/CR/FF), заменяется LF при наличии LF, иначе SP,
+как в bs4 html.parser. Прочие текстовые фрагменты сохраняются.
+Тип результата проверяет транслятор без HTML-парсера сторонней
+библиотеки; Rust заново разбирает исходный литерал и выполняет
+сопоставление тегов/классов. Отсутствуют хранение DOM/списка/Tag,
+динамические селекторы и данные, полный CSS parser, иные параметры,
+доступ к сети/файлам, выполнение текста и генерация HTML/JS.
+Не заявляется совпадение предупреждений, traceback или прочих API.
+Не помещайте секреты в литералы.
+
+Эталон: официальные wheels для [soupsieve 4.1.6](https://pypi.org/project/soupsieve/4.1.6/),
+[beautifulsoup4 4.15.0](https://pypi.org/project/beautifulsoup4/4.15.0/) и
+typing_extensions 4.16.0:
+- soupsieve-4.1.6-py3-none-any.whl SHA-256 `85558f511c7d71e6695637939f3ff5997d54100abeca44df0d02903fe9368808`
+- beautifulsoup4-4.15.0-py3-none-any.whl SHA-256 `d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9`
+- typing_extensions-4.16.0-py3-none-any.whl SHA-256 `481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8`
+
+Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
+без установки; Windows не проверен. Никаких Python-зависимостей у результата.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5088,6 +5142,7 @@ python3 tests/xmltodict_conformance.py --reference /path/to/xmltodict-1.1.1-py3-
 python3 tests/jmespath_conformance.py --reference /path/to/jmespath-1.1.0-py3-none-any.whl
 python3 tests/defusedxml_conformance.py --reference /path/to/defusedxml-0.7.1-py2.py3-none-any.whl
 python3 tests/lxml_conformance.py --reference /path/to/lxml-6.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+python3 tests/soupsieve_conformance.py --reference /path/to/soupsieve-4.1.6-py3-none-any.whl  # рядом exact bs4/typing_extensions wheels
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

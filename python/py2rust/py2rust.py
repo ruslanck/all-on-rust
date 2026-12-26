@@ -547,6 +547,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jmespath": ModuleAdapter({}, {"search": 2}),
     "xmltodict": ModuleAdapter({}, {"parse": 1}),
     "bs4": ModuleAdapter({}, {"BeautifulSoup": 2}),
+    "soupsieve": ModuleAdapter({}, {"select": 2}),
     "jsonpointer": ModuleAdapter({}, {"resolve_pointer": 2}),
     "referencing": ModuleAdapter({}, {"Registry": 0, "Resource": 0}),
     "fastjsonschema": ModuleAdapter({}, {"compile": 1}),
@@ -690,6 +691,7 @@ def capabilities() -> dict:
                 **({"required_use": "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"}
                    if name == "html" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
+                **({"required_use": "immediate len(select(literal tag.class, BeautifulSoup(literal HTML str <=65536 UTF-8 bytes,'html.parser'))) or select(...)[known literal signed i128 index].get_text(); exact 2 positional args, tag one of div/span/section/article/main/p/b/i/em/strong/ul/ol/li/h1..h6/a, class [A-Za-z_][A-Za-z0-9_-]{0,63} case-sensitive; balanced paired lowercase tags, max depth32/4096 tags/32 unique quoted attrs per tag, lowercase ASCII attr names <=64, Unicode-scalar text (reject ASCII controls other than TAB/LF/CR/FF, including DEL), class split Python Unicode whitespace, descendant text in document order with bs4 ASCII-whitespace-only runs normalized LF or SP; no entities, self-closing/void/raw-text tags, namespaces, other markup, malformed/dynamic input, stored DOM, full CSS or other API"} if name == "soupsieve" else {}),
                 **({"required_use": XML_REQUIRED_USE} if name == "xml" else {}),
                 **({"required_use": 'immediate defusedxml.ElementTree.fromstring(one positional valid literal plain XML str <=65536 UTF-8 bytes, optional exact forbid_dtd=True).tag/.text/get(simple literal ASCII attribute name); root depth1 max depth32, <=4096 elements, <=32 unique attrs/element, ASCII names [A-Za-z_][A-Za-z0-9_-]{0,127}, XML 1.0 allowed scalars, EOL/attribute whitespace normalization; root text before first child or None, absent attribute None; all references, DTD, namespaces, other markup, dynamic input, malformed XML, I/O, stored elements and other API rejected; narrower grammar, not general defusedxml security equivalence'} if name == "defusedxml" else {}),
                 **({"required_use": EMAIL_REQUIRED_USE} if name == "email" else {}),
@@ -1034,6 +1036,7 @@ class Compiler:
         self.needs_re = False
         self.needs_html = False
         self.needs_lxml = False
+        self.needs_soupsieve = False
         self.needs_xml = False
         self.needs_defusedxml = False
         self.needs_email = False
@@ -1441,6 +1444,8 @@ class Compiler:
                 self.error(alias, "rpds imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonpointer" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonpointer imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "soupsieve" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "soupsieve imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "bs4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "bs4 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "xmltodict" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -4938,6 +4943,85 @@ class Compiler:
             self.error(node, f"unsupported INI line {line_num}; use unindented sections and key=value options")
         return rust_string(text)
 
+    def soupsieve_call(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("soupsieve", "select")
+
+    def soupsieve_parse(self, node: ast.Call) -> tuple[str,int]:
+        tags = {"div","span","section","article","main","p","b","i","em","strong",
+                "ul","ol","li","h1","h2","h3","h4","h5","h6","a"}
+        if len(node.args) != 2 or node.keywords or any(isinstance(v, ast.Starred) for v in node.args):
+            self.error(node, "soupsieve.select requires two positional arguments: literal tag.class and inline soup")
+        selector, soup = node.args
+        if not isinstance(selector, ast.Constant) or type(selector.value) is not str:
+            self.error(selector, "soupsieve selector must be literal tag.class")
+        m = re.fullmatch(r"([a-z][a-z0-9]*)\.([A-Za-z_][A-Za-z0-9_-]{0,63})",selector.value)
+        if not m or m[1] not in tags:
+            self.error(selector, "soupsieve selector outside bounded tag.class grammar")
+        want_tag,want_class = m.groups()
+        if (not isinstance(soup, ast.Call) or self.module_member(soup.func) != ("bs4", "BeautifulSoup")
+                or len(soup.args) != 2 or soup.keywords
+                or not isinstance(soup.args[1], ast.Constant) or type(soup.args[1].value) is not str
+                or soup.args[1].value != "html.parser"):
+            self.error(soup, "soupsieve.select requires inline BeautifulSoup(literal HTML str, 'html.parser')")
+        arg = soup.args[0]
+        if (not isinstance(arg, ast.Constant) or type(arg.value) is not str
+                or len(arg.value)>65536 or any(0xd800<=ord(c)<=0xdfff for c in arg.value)
+                or len(arg.value.encode("utf-8"))>65536):
+            self.error(arg, "soupsieve requires literal Unicode scalar HTML <=65536 UTF-8 bytes")
+        source = arg.value
+        if "&" in source or any((ord(c)<32 and c not in "\t\n\r\f") or c=="\x7f" for c in source):
+            self.error(arg, "soupsieve HTML rejects references and disallowed scalar values")
+        # No general parser or execution of the input: only a complete bounded
+        # token grammar and a static count for the projected index type.
+        stack = []
+        at = nodes = count = 0
+        name_re = re.compile(r"[a-z][a-z0-9_-]{0,63}")
+        space_re = re.compile(r"[ \t\n\r\f]*")
+        attr_re = re.compile(r"""([a-z][a-z0-9_-]{0,63})[ \t\n\r\f]*=[ \t\n\r\f]*(?:"([^"<]*)"|'([^'<]*)')""")
+        while at<len(source):
+            if source[at]!="<":
+                end = source.find("<",at)
+                at = len(source) if end<0 else end
+                continue
+            if source.startswith("</",at):
+                name = name_re.match(source,at+2)
+                if not name or not stack or name.group()!=stack[-1]:
+                    self.error(arg,"soupsieve unbalanced or invalid HTML closing tag")
+                at = space_re.match(source,name.end()).end()
+                if not source.startswith(">",at):
+                    self.error(arg,"soupsieve malformed HTML closing tag")
+                stack.pop();at+=1
+                continue
+            name = name_re.match(source,at+1)
+            if not name or name.group() not in tags:
+                self.error(arg,"soupsieve only bounded lowercase paired HTML tags are supported")
+            nodes+=1
+            if nodes>4096 or len(stack)>=32:
+                self.error(arg,"soupsieve HTML depth/tag count limit exceeded")
+            at=name.end()
+            attrs=set()
+            class_hit=False
+            while True:
+                sep=space_re.match(source,at).end()
+                if source.startswith(">",sep):
+                    at=sep+1
+                    break
+                attr=attr_re.match(source,sep) if sep>at else None
+                if not attr or attr[1]=="xmlns" or attr[1] in attrs or len(attrs)>=32:
+                    self.error(arg,"soupsieve malformed, duplicate, namespace or excessive HTML attributes")
+                attrs.add(attr[1])
+                if attr[1]=="class":
+                    value=attr[2] if attr[2] is not None else attr[3]
+                    class_hit=want_class in value.split()
+                at=attr.end()
+            if name.group()==want_tag and class_hit:
+                count+=1
+            stack.append(name.group())
+        if stack:
+            self.error(arg,"soupsieve unclosed HTML elements")
+        self.needs_soupsieve=True
+        return f"py_soupsieve::select({rust_string(source)}, {rust_string(selector.value)}, {self.location(node)})", count
+
     def defusedxml_parse(self, node: ast.Call) -> str:
         # Validate the entire grammar without invoking an XML backend on the input.
         # The emitted native parser independently enforces the same limits.
@@ -5688,6 +5772,30 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Name) and node.func.id == "len"
+                and len(node.args) == 1 and not node.keywords and self.soupsieve_call(node.args[0])):
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin("len", scope)):
+                self.error(node, "soupsieve result length requires unshadowed builtin len")
+            code, _ = self.soupsieve_parse(node.args[0])
+            return Value(Type.INT, f"{code}.len()")
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Subscript)
+                and self.soupsieve_call(node.func.value.value)):
+            if node.func.attr != "get_text" or node.args or node.keywords:
+                self.error(node, "soupsieve requires immediate [known literal index].get_text()")
+            code, count = self.soupsieve_parse(node.func.value.value)
+            key = node.func.value.slice
+            literal = key
+            sign = 1
+            if isinstance(literal, ast.UnaryOp) and isinstance(literal.op,(ast.UAdd,ast.USub)):
+                sign = -1 if isinstance(literal.op,ast.USub) else 1
+                literal = literal.operand
+            if not isinstance(literal, ast.Constant) or type(literal.value) is not int:
+                self.error(key, "soupsieve selection index requires signed integer literal")
+            index = literal.value * sign
+            if not -count <= index < count:
+                self.error(key, "soupsieve selection index must be statically in bounds")
+            return Value(Type.STR, f"{code}.at_text({index}_i128, {self.location(node)})")
         if (isinstance(node.func, ast.Attribute) and node.func.attr == "get_text"
                 and isinstance(node.func.value, ast.Call) and isinstance(node.func.value.func, ast.Attribute)
                 and node.func.value.func.attr == "find" and isinstance(node.func.value.func.value, ast.Call)
@@ -6679,6 +6787,8 @@ class Compiler:
             self.error(node, "use tuple(graphlib.TopologicalSorter(literal graph).static_order()) immediately")
         if binding == ("defusedxml", "fromstring"):
             self.error(node, "defusedxml requires immediate .tag, .text or .get(literal key); no stored elements")
+        if binding == ("soupsieve", "select"):
+            self.error(node, "soupsieve.select requires immediate len(...) or [known literal index].get_text()")
         if binding == ("lxml", "fromstring"):
             self.error(node, "lxml fromstring requires immediate .tag or .text projection")
         if binding == ("xml", "fromstring"):
@@ -7308,6 +7418,8 @@ class Compiler:
                 self.error(node, "module annotations with rpds require an unshadowed __annotations__")
             if any(mod == "jsonpointer" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonpointer require an unshadowed __annotations__")
+            if any(mod == "soupsieve" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with soupsieve require an unshadowed __annotations__")
             if any(mod == "bs4" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with bs4 require an unshadowed __annotations__")
             if any(mod == "xmltodict" for mod, _ in self.imports.values()):
@@ -8307,6 +8419,7 @@ class Compiler:
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_lxml, "py_lxml", "lxml.rs"),
+                                         (self.needs_soupsieve, "py_soupsieve", "soupsieve.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),
                                          (self.needs_defusedxml, "py_defusedxml", "defusedxml.rs"),
                                          (self.needs_email, "py_email", "email_datetime.rs"),
