@@ -552,6 +552,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "xmltodict": ModuleAdapter({}, {"parse": 1}),
     "bs4": ModuleAdapter({}, {"BeautifulSoup": 2}),
     "webencodings": ModuleAdapter({}, {"lookup": 1}),
+    "tinycss2": ModuleAdapter({}, {"parse_declaration_list": 1}),
     "soupsieve": ModuleAdapter({}, {"select": 2}),
     "jsonpointer": ModuleAdapter({}, {"resolve_pointer": 2}),
     "referencing": ModuleAdapter({}, {"Registry": 0, "Resource": 0}),
@@ -821,6 +822,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'} if name == "jsonschema" else {}),
                 **({"required_use": 'immediate Registry().with_resource(literal local ASCII urn, Resource.from_contents(inline flat literal object with exact draft2020-12 $schema) or Resource.opaque(inline flat literal object)); 1..16 registrations may chain; contents(literal known local urn) then known literal key/len/bool only; URIs <=256 ASCII bytes, rstrip # and last registration wins; <=64 unique Unicode-scalar string keys <=256 UTF-8 bytes, literal str/i128/bool/null values, aggregate key/string payload <=4096 bytes per resource; no dynamic input/storage, nesting, network, retrieval/crawl, other dialects/options/API'} if name == "referencing" else {}),
                 **({"required_use": 'apply_patch(typed flat list[int] <=4096, literal patch list 0..64 add/remove/replace dicts, optional in_place literal bool default False); canonical one-level array /0../4096 or /- only add, signed i128 literal value, true mutates list aliases, false detached copy; inline flat literal object <=64 unique Unicode-scalar str keys <=256 UTF-8 bytes and literal str/i128/bool/null values, one RFC6901 token with ~0/~1, valid known remove/replace, add upserts, total key/path/string payload <=4096 bytes, intermediate <=64 fields; immediate known key/len/bool for object only, either in_place bool on fresh literal; no dynamic patch, nested/root paths, objects stored, other ops/hooks/options/files'} if name == "jsonpatch" else {}),
+                **({"required_use": 'immediate len/bool(parse_declaration_list(one literal ASCII CSS <=4096 bytes, skip_whitespace=True, skip_comments=True)) or known literal signed index .name/.lower_name/.important/.source_line/.source_column; 0..64 simple declarations, ASCII CSS identifier properties and one identifier/decimal with optional identifier or percent suffix/3,4,6,8 hex-digit hash value, <=128 bytes each, optional !important and whitespace, semicolon separators; CRLF/CR/FF normalized to LF; no comments, escapes, nested/multi-token values, URLs/resources, dynamic input, stored objects or other API'} if name == "tinycss2" else {}),
                 **({"required_use": 'immediate lookup(one positional typed str <=4096 UTF-8 bytes).name; entire webencodings 0.6.1 table 228 labels/40 canonical names, trim ASCII SP/HT/LF/FF/CR then ASCII lowercase; evaluate once, unknown label exact AttributeError message + native exit, size cap diagnostic; no Encoding object/storage, codec lookup/encoding/decoding, other options or API'} if name == "webencodings" else {}),
                 **({"required_use": "immediate BeautifulSoup(one literal HTML str <=4096 UTF-8 bytes, literal 'html.parser').find('title').get_text(); sole title fragment or html/head/title and optional simple-text body wrapper, fixed ASCII tag names case-insensitive, HTML ASCII whitespace, six fixed named references; preserves mixed Unicode text, normalizes whitespace-only title; no attributes/nested text markup, declarations/comments/PI, other refs, resource loading, dynamic input, stored soup or other API"} if name == "bs4" else {}),
                 **({"required_use": 'parse(one positional literal XML str <=4096 UTF-8 bytes)[literal root][literal @attribute or #text] for attributed root; scalar str or None at attribute-free root; one element, ASCII names <=128 bytes, <=32 unique attrs; XML 1.0 chars, CR normalization, XML whitespace attributes, fixed five predefined entities only, default text stripping; no dynamic input, containers, nested elements, namespaces, DTD, declarations, PI/comments/CDATA, numeric/other entity refs, files, options/hooks or other API'} if name == "xmltodict" else {}),
@@ -1131,6 +1133,7 @@ class Compiler:
         self.needs_xmltodict = False
         self.needs_bs4 = False
         self.needs_webencodings = False
+        self.needs_tinycss2 = False
         self.needs_jsonpointer = False
         self.needs_referencing = False
         self.needs_fastjsonschema = False
@@ -1461,6 +1464,8 @@ class Compiler:
                 self.error(alias, "jsonpointer imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "soupsieve" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "soupsieve imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "tinycss2" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "tinycss2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "webencodings" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "webencodings imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "bs4" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1927,6 +1932,8 @@ class Compiler:
                 src = self.require(self.expr(call.args[0], scope), Type.STR, call.args[0])
                 self.needs_webencodings = True
                 return Value(Type.STR, f"py_webencodings::lookup_name(&({src}), {self.location(call)})")
+            if isinstance(node.value, ast.Subscript) and self.tinycss2_call(node.value.value):
+                return self.tinycss2_projection(node)
             if isinstance(node.value, ast.Subscript) and self.cssselect2_call(node.value.value):
                 return self.cssselect2_projection(node)
             if isinstance(node.value, ast.Subscript) and self.html5lib_call(node.value.value):
@@ -5147,6 +5154,58 @@ class Compiler:
         self.needs_defusedxml = True
         return f"py_defusedxml::fromstring({rust_string(source)}, {self.location(node)})"
 
+    def tinycss2_call(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("tinycss2", "parse_declaration_list")
+
+    def tinycss2_parse(self, node: ast.Call):
+        if (len(node.args)!=1 or not isinstance(node.args[0],ast.Constant) or type(node.args[0].value) is not str
+                or len(node.keywords)!=2 or {k.arg for k in node.keywords}!={"skip_whitespace","skip_comments"}
+                or any(not isinstance(k.value,ast.Constant) or type(k.value.value) is not bool or not k.value.value for k in node.keywords)):
+            self.error(node,"tinycss2 needs literal CSS str and both literal skip_whitespace=True, skip_comments=True")
+        source=node.args[0].value
+        if len(source)>4096 or any(not (c in "\t\n\r\f" or " "<=c<="~") for c in source):
+            self.error(node,"tinycss2 CSS outside byte/character limits")
+        # Validate a small ASCII grammar without importing the reference
+        # tokenizer; the Rust program parses the original literal again.
+        doc=source.replace("\r\n","\n").replace("\r","\n").replace("\f","\n")
+        ident=r"(?:[A-Za-z_][A-Za-z0-9_-]*|-[A-Za-z_][A-Za-z0-9_-]*|--[A-Za-z0-9_-]*)"
+        number=r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:%|"+ident+r")?"
+        value=r"(?:"+ident+r"|"+number+r"|#(?:[A-Fa-f0-9]{3}|[A-Fa-f0-9]{4}|[A-Fa-f0-9]{6}|[A-Fa-f0-9]{8}))"
+        count=0
+        for segment in doc.split(";"):
+            st=segment.strip(" \t\n")
+            if not st:
+                continue
+            count+=1
+            if count>64:
+                self.error(node,"tinycss2 declaration limit exceeded")
+            name,sep,body=st.partition(":")
+            name=name.strip(" \t\n")
+            if not sep or len(name)>128 or re.fullmatch(ident,name) is None:
+                self.error(node,"tinycss2 invalid simple property name")
+            token,bang,flag=body.partition("!")
+            token=token.strip(" \t\n")
+            if bang and flag.strip(" \t\n").lower()!="important":
+                self.error(node,"tinycss2 invalid important flag")
+            if len(token)>128 or re.fullmatch(value,token) is None:
+                self.error(node,"tinycss2 value outside bounded single-token grammar")
+        self.needs_tinycss2=True
+        return f"py_tinycss2::parse({rust_string(source)}, {self.location(node)})",count
+
+    def tinycss2_projection(self,node:ast.Attribute)->Value:
+        field_types={"name":Type.STR,"lower_name":Type.STR,"important":Type.BOOL,"source_line":Type.INT,"source_column":Type.INT}
+        if node.attr not in field_types:
+            self.error(node,"tinycss2 supports only immediate declaration metadata fields")
+        code,count=self.tinycss2_parse(node.value.value)
+        key=node.value.slice
+        sign=1
+        if isinstance(key,ast.UnaryOp) and isinstance(key.op,(ast.UAdd,ast.USub)):
+            sign=-1 if isinstance(key.op,ast.USub) else 1
+            key=key.operand
+        if not isinstance(key,ast.Constant) or type(key.value) is not int or not -count<=sign*key.value<count:
+            self.error(node.value.slice,"tinycss2 requires an in-range literal signed declaration index")
+        return Value(field_types[node.attr],f"{code}.{node.attr}({sign*key.value}_i128)")
+
     def cssselect2_call(self, node: ast.AST) -> bool:
         return isinstance(node, ast.Call) and self.module_member(node.func) == ("cssselect2", "compile_selector_list")
 
@@ -5897,6 +5956,14 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Name) and node.func.id in {"len","bool"}
+                and len(node.args)==1 and not node.keywords and self.tinycss2_call(node.args[0])):
+            name=node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name,scope)):
+                self.error(node,"tinycss2 result length/truth requires unshadowed builtin len/bool")
+            code,_=self.tinycss2_parse(node.args[0])
+            return Value(Type.INT if name=="len" else Type.BOOL,f"{code}.len()" if name=="len" else f"({code}.len() != 0)")
         if (isinstance(node.func, ast.Name) and node.func.id == "len"
                 and len(node.args) == 1 and not node.keywords and self.cssselect2_call(node.args[0])):
             if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
@@ -7246,6 +7313,8 @@ class Compiler:
             return self.jsonpointer_result(node)
         if binding == ("jsonschema", "Draft202012Validator"):
             self.error(node, "jsonschema validator must be used directly with .is_valid(literal instance)")
+        if binding == ("tinycss2", "parse_declaration_list"):
+            self.error(node, "tinycss2 requires immediate len/bool or indexed metadata projection")
         if binding == ("webencodings", "lookup"):
             self.error(node, "webencodings.lookup requires immediate .name projection")
         if binding == ("bs4", "BeautifulSoup"):
@@ -7583,6 +7652,8 @@ class Compiler:
                 self.error(node, "module annotations with jsonpointer require an unshadowed __annotations__")
             if any(mod == "soupsieve" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with soupsieve require an unshadowed __annotations__")
+            if any(mod == "tinycss2" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with tinycss2 require an unshadowed __annotations__")
             if any(mod == "webencodings" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with webencodings require an unshadowed __annotations__")
             if any(mod == "bs4" for mod, _ in self.imports.values()):
@@ -8580,6 +8651,7 @@ class Compiler:
                                          (self.needs_xmltodict, "py_xmltodict", "xmltodict.rs"),
                                          (self.needs_bs4, "py_bs4", "bs4.rs"),
                                          (self.needs_webencodings, "py_webencodings", "webencodings.rs"),
+                                         (self.needs_tinycss2, "py_tinycss2", "tinycss2.rs"),
                                          (self.needs_jsonpointer, "py_jsonpointer", "jsonpointer.rs"),
                                          (self.needs_referencing, "py_referencing", "referencing.rs"),
                                          (self.needs_fastjsonschema, "py_fastjsonschema", "fastjsonschema.rs"),

@@ -3999,6 +3999,60 @@ Unicode-идентификаторов, динамического ввода, �
 CPython 3.12.16 Linux x86_64; нативная программа не требует Python
 или сторонних Rust-библиотек. Windows не проверен.
 
+## tinycss2: метаданные простых деклараций (1.5.1)
+
+~~~python
+from tinycss2 import parse_declaration_list as parse
+print(len(parse("color:red; Width:12px !IMPORTANT", skip_whitespace=True, skip_comments=True)))  # 2
+print(parse("color:red; Width:12px !IMPORTANT", skip_whitespace=True, skip_comments=True)[-1].lower_name)
+print(parse("color:red; Width:12px !IMPORTANT", skip_whitespace=True, skip_comments=True)[-1].important)
+print(parse("a:b;\r\n width:1px", skip_whitespace=True, skip_comments=True)[1].source_line)
+~~~
+
+Ровно один позиционный литеральный str (0..4096 байт ASCII)
+и оба явных литеральных True параметра `skip_whitespace=True`,
+`skip_comments=True` в любом порядке. Ввод — печатные ASCII и
+SP/HT/LF/CR/FF; перед разбором CRLF/CR/FF нормализуются в LF.
+От 0 до 64 деклараций вида `name:value [!important]`,
+разделённых точкой с запятой (допустимы пустые разделители и
+последняя точка с запятой). Пробелы SP/HT/LF вокруг имени, двоеточия,
+значения, ! и important опциональны; important без учёта ASCII регистра.
+
+Имя — один ASCII CSS идентификатор:
+`[A-Za-z_][A-Za-z0-9_-]*`, `-[A-Za-z_][A-Za-z0-9_-]*`
+или `--[A-Za-z0-9_-]*`, длина до 128 байт.
+Значение — ровно один такой идентификатор, либо десятичное число
+с необязательным знаком (целые цифры, цифры.цифры или .цифры) с
+необязательным суффиксом идентификатора или %, либо # с 3, 4, 6, 8
+шестнадцатеричными цифрами. Значение до 128 байт. Это синтаксическое
+подмножество; вычисление чисел, семантика свойства, применение
+CSS и полноценная токенизация не выполняются.
+
+Непосредственные `len/bool` (встроенные, не переопределённые)
+или литеральный signed индекс в границах (включая отрицательный)
+и одно из полей `.name/.lower_name/.important/.source_line/.source_column`.
+Оригинальный регистр имени сохраняется; lower_name ASCII-lower;
+позиции строки/столбца начинаются с 1 и соответствуют
+началу имени после нормализации, табуляция считается одним столбцом.
+Нативный Rust заново разбирает исходный литерал, статическая
+проверка отклоняет недопустимую грамматику/индекс.
+Комментарии, даже при skip_comments=True, escape-последовательности,
+не-ASCII CSS, строки, несколько токенов значения, функции/URL,
+блоки, вложенные правила, ресурсы, динамический ввод, сохранение
+объектов/списка и прочие API внутри подмножества не поддерживаются.
+Полной эквивалентности CSS-токенизатора, ParseError или его
+диагностики не заявляется. Секреты в литерале попадут в Rust.
+
+Эталон: официальный [tinycss2 1.5.1](https://pypi.org/project/tinycss2/1.5.1/),
+`tinycss2-1.5.1-py3-none-any.whl`, SHA-256
+`3415ba0f5839c062696996998176c4a3751d18b7edaaeeb658c9ce21ec150661`;
+эталонная зависимость [webencodings 0.6.1](https://pypi.org/project/webencodings/0.6.1/)
+`webencodings-0.6.1-py3-none-any.whl` SHA-256
+`7fab6269c8bf237c657876b52058ccb182e861518d1c695c1a9aaa8c1c105d5b`.
+Сверка на CPython 3.12.16 и Rust 1.96 Linux x86_64.
+Колёса только для тестов; готовая программа не требует Python
+или сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5356,6 +5410,7 @@ python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pi
 python3 tests/referencing_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/rpds_conformance.py --reference-wheel /path/to/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/jsonpatch_conformance.py --reference-dir /path/to/pinned-wheels
+python3 tests/tinycss2_conformance.py --reference /path/to/pinned-tinycss2-wheels-directory
 python3 tests/webencodings_conformance.py --reference /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/bs4_conformance.py --reference /path/to/pinned-beautifulsoup-wheels-directory
 python3 tests/xmltodict_conformance.py --reference /path/to/xmltodict-1.1.1-py3-none-any.whl
