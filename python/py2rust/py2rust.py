@@ -573,6 +573,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
     "docx": ModuleAdapter({}, {"Document": 0}),
+    "pptx": ModuleAdapter({}, {"Presentation": 0}),
     "xlwt": ModuleAdapter({}, {"Workbook": 0}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
     "xlrd": ModuleAdapter({}, {"open_workbook": 1}),
@@ -772,6 +773,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate pdfplumber.open(inline io.BytesIO(one literal canonical PDF bytes)).pages[0/-1 signed literal].chars, only unshadowed len(chars) or immediate known signed literal glyph index and literal field 'text', 'y0', 'y1', 'top', 'bottom', 'doctop', 'height', 'size'; exact fixed vertical coordinates from Helvetica descent -207/1000, baseline720, font12 and page height792; exactly same bounded canonical pypdf grammar, one page fixed Helvetica WinAnsiEncoding Tj text1..256 ASCII32..126 except parentheses/backslash, max1024 wire bytes, full static and native validation; no horizontal coordinates/other glyph fields, stored objects/dicts, tables/layout inference, dynamic source, arbitrary PDF/files/network/actions/JavaScript/encryption/attachments/resources/options or other API"} if name == "pdfplumber" else {}),
                 **({"required_use": 'immediate xlrd.open_workbook(file_contents=literal bytes).sheet_by_index(0).cell_value(0,0), exact ordinary nonbool int literals0, no extra kwargs. Canonical raw BIFF2 30..285 bytes fixed BOF version2 worksheet0x10 and CODEPAGE1252; one A1 LABEL record (id4 length8+N, row/col0, three zero attrs, u8 N0..255, bytes20..7E/A0..FF) -> str incl empty, or INTEGER record(id2 length9 same zero attrs LE unsigned16) -> exact float; final empty EOF, no other records/trailing. Whole wire/type static and native validation; no CFB/OLE/XLSX/unknown records/formulas/macros/external resources/dynamic source/stored book/sheet/options/files/network or general XLS parser'} if name == "xlrd" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: b=io.BytesIO(); w=Workbook(b,{'in_memory':True}); s=w.add_worksheet(); s.write_string(0,0,literal str); w.close(); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text1..256 scalars U+0020..007E/U+00A0..00FF/U+0400..04FF; reject ASCII case-insensitive _xHHHH_ (4 hex digits) and x005f_ anywhere, preserving exact reader text; initial '=' and error/URL-like text explicitly string type. Row/col ordinary integer literal zero, exact single-key literal in_memory True dict, no options/kwargs. Canonical real one-sheet one-cell XLSX stored ZIP32 and OOXML shared string, exact CRC/offsets and XML escaping, Base64 semantics Sheet1/A1 type/value/default style/no hyperlink not byte/metadata identity. No arbitrary state/load, formulas/other cells/sheets/formats/macros/resources/files/network"} if name == "xlsxwriter" else {}),
+                **({"required_use": "whole top-level 1..16 complete eight-statement sequences only: p=Presentation(); s=p.slides.add_slide(p.slide_layouts[6]); t=s.shapes.add_textbox(x,y,w,h); t.text=literal str; print(len(p.slides),len(s.shapes),t.left,t.top,t.width,t.height,t.text); b=io.BytesIO(); p.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind complete groups. x/y ordinary nonnegative integer literals, w/h positive integer literals, x+w<=9144000/y+h<=6858000 EMU, no unary/boolean/dynamic. Text0..256 XML-compatible scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, exclude ASCII case-insensitive _xHHHH_ escape-like sequences, controls/surrogates/FFFE/FFFF. One blank slide default size 9144000x6858000, one TextBox 1 nonplaceholder shape type17, empty text zero runs else one run; exact text/space/geometry/slide count projection plus Base64 canonical real stored ZIP32 OPC/PresentationML including minimal master/layout/theme and internal relationships. Semantics not byte/style/template/metadata identity. No arbitrary PPTX load/state/other layouts/shapes/options/formatting/links/media/macros/resources/files/network"} if name == "pptx" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1140,6 +1142,7 @@ class Compiler:
         self.needs_pdfminer = False
         self.needs_xlrd = False
         self.needs_xlsxwriter = False
+        self.needs_pptx = False
         self.needs_docx = False
         self.needs_xlwt = False
         self.needs_openpyxl = False
@@ -1724,6 +1727,8 @@ class Compiler:
                 self.error(alias,"xlrd imports need a public ASCII name not shadowing builtins")
             if binding[0] == "xlsxwriter" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"xlsxwriter imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "pptx" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"pptx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "docx" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"docx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "xlwt" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8395,6 +8400,8 @@ class Compiler:
             self.error(node,"pdfplumber requires immediate chars len or glyph text/vertical coordinate projection")
         if binding == ("xlsxwriter","Workbook"):
             self.error(node,"xlsxwriter Workbook requires complete top-level XLSX output sequence")
+        if binding == ("pptx","Presentation"):
+            self.error(node,"pptx Presentation requires complete top-level PPTX output sequence")
         if binding == ("docx","Document"):
             self.error(node,"docx Document requires complete top-level DOCX output sequence")
         if binding == ("xlwt","Workbook"):
@@ -10451,6 +10458,93 @@ class Compiler:
         self.used_byte_codecs.add("base64")
         return out
 
+    def pptx_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func)==("pptx","Presentation")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod not in ("pptx","io","base64") for mod,_ in self.imports.values())):
+            self.error(calls[0],"pptx requires only top-level Presentation output sequences and their three imports")
+        if not 8<=len(main_nodes)<=128 or len(main_nodes)%8:
+            self.error(calls[0],"pptx requires 1..16 complete eight-statement output sequences")
+        for builtin in ("print","len"):
+            if self.declared(builtin) or self.shadowed_builtin(builtin,scope) or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores:
+                self.error(calls[0],"pptx requires unshadowed print and len")
+        def assignment(node):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1
+                    or not isinstance(target:=node.targets[0],ast.Name)
+                    or not self.public_record_name(target.id) or target.id in vars(builtins)
+                    or self.declared(target.id) or not isinstance(ctor:=node.value,ast.Call)):
+                self.error(node,"pptx requires simple public nonbuiltin assignment to constructor")
+            return target.id,ctor
+        def call(node):
+            if not isinstance(node,ast.Expr) or not isinstance(node.value,ast.Call):
+                self.error(node,"pptx requires the exact standalone call sequence")
+            return node.value
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def literal(node,expected):
+            return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        def attribute(node,name,member):
+            return isinstance(node,ast.Attribute) and node.attr==member and isname(node.value,name)
+        def named_method(node,name,member,n):
+            return attribute(node.func,name,member) and len(node.args)==n and not node.keywords
+        def nested_method(node,name,collection,member,n):
+            return (isinstance(node.func,ast.Attribute) and node.func.attr==member
+                    and attribute(node.func.value,name,collection) and len(node.args)==n and not node.keywords)
+        def length(node,name,member):
+            return isinstance(node,ast.Call) and isname(node.func,"len") and len(node.args)==1 and not node.keywords and attribute(node.args[0],name,member)
+        out=[]
+        for start in range(0,len(main_nodes),8):
+            initial,new_slide,new_box,write,show,buffer,save,printnode=main_nodes[start:start+8]
+            name,ctor=assignment(initial)
+            if self.module_member(ctor.func)!=("pptx","Presentation") or ctor.args or ctor.keywords:
+                self.error(initial,"pptx requires Presentation()")
+            slide,ctor=assignment(new_slide)
+            if (slide==name or not nested_method(ctor,name,"slides","add_slide",1)
+                    or not isinstance(layout:=ctor.args[0],ast.Subscript) or not attribute(layout.value,name,"slide_layouts") or not literal(layout.slice,6)):
+                self.error(new_slide,"pptx requires slide=presentation.slides.add_slide(presentation.slide_layouts[6])")
+            box,ctor=assignment(new_box)
+            if box in (name,slide) or not nested_method(ctor,slide,"shapes","add_textbox",4):
+                self.error(new_box,"pptx requires distinct textbox=slide.shapes.add_textbox(x,y,w,h)")
+            if any(not isinstance(a,ast.Constant) or type(a.value) is not int for a in ctor.args):
+                self.error(new_box,"pptx EMU geometry requires four ordinary unsigned integer literals")
+            x,y,w,h=(a.value for a in ctor.args)
+            if not (0<=x<=9144000 and 0<=y<=6858000 and 1<=w<=9144000 and 1<=h<=6858000 and x+w<=9144000 and y+h<=6858000):
+                self.error(new_box,"pptx textbox outside bounded slide EMU geometry")
+            if (not isinstance(write,ast.Assign) or len(write.targets)!=1 or not attribute(write.targets[0],box,"text")
+                    or not isinstance(value:=write.value,ast.Constant) or type(value.value) is not str):
+                self.error(write,"pptx requires textbox.text=literal str")
+            text=value.value
+            if (len(text)>256 or any(not (32<=ord(c)<=126 or 0xa0<=ord(c)<=0xd7ff or 0xe000<=ord(c)<=0xfffd or 0x10000<=ord(c)<=0x10ffff) for c in text)
+                    or re.search(r"_[xX][0-9A-Fa-f]{4}_",text)):
+                self.error(write,"pptx requires bounded XML-compatible literal text excluding escape-like sequences")
+            shown=call(show)
+            if (not isname(shown.func,"print") or len(shown.args)!=7 or shown.keywords
+                    or not length(shown.args[0],name,"slides") or not length(shown.args[1],slide,"shapes")
+                    or not all(attribute(a,box,f) for a,f in zip(shown.args[2:],("left","top","width","height","text")))):
+                self.error(show,"pptx requires exact direct print of slide count, shape count, left/top/width/height/text")
+            buf,ctor=assignment(buffer)
+            if buf in (name,slide,box) or self.module_member(ctor.func)!=("io","BytesIO") or ctor.args or ctor.keywords:
+                self.error(buffer,"pptx requires distinct new empty io.BytesIO()")
+            saved=call(save)
+            if not named_method(saved,name,"save",1) or not isname(saved.args[0],buf):
+                self.error(save,"pptx requires presentation.save(new_buffer)")
+            pr=call(printnode)
+            if not isname(pr.func,"print") or len(pr.args)!=1 or pr.keywords:
+                self.error(printnode,"pptx requires direct Base64 PPTX print output")
+            outer=pr.args[0]
+            if (not isinstance(outer,ast.Call) or not isinstance(outer.func,ast.Attribute) or outer.func.attr!="decode"
+                    or len(outer.args)!=1 or outer.keywords or not literal(outer.args[0],"ascii")
+                    or not isinstance(enc:=outer.func.value,ast.Call) or self.module_member(enc.func)!=("base64","b64encode")
+                    or len(enc.args)!=1 or enc.keywords or not isinstance(get:=enc.args[0],ast.Call)
+                    or not isinstance(get.func,ast.Attribute) or get.func.attr!="getvalue"
+                    or not isname(get.func.value,buf) or get.args or get.keywords):
+                self.error(printnode,"pptx requires print(base64.b64encode(buffer.getvalue()).decode('ascii'))")
+            out.append(f'{{ let (t,b)=py_pptx::workflow({x}i128,{y}i128,{w}i128,{h}i128,{rust_string(text)},{self.location(new_box)}); py_rt::print(&[t]," ","\n"); py_rt::print(&[b]," ","\n"); }}')
+        self.needs_pptx=self.needs_bytes=True
+        self.used_byte_codecs.add("base64")
+        return out
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
         main_nodes: list[ast.stmt] = []
         entries = self.strip_docstring(tree.body)
@@ -10520,7 +10614,8 @@ class Compiler:
         xlsxwriter_body = self.xlsxwriter_main(tree,main_nodes,scope)
         xlwt_body = self.xlwt_main(tree,main_nodes,scope)
         docx_body = self.docx_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and docx_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,docx_body) if body is not None)
+        pptx_body = self.pptx_main(tree,main_nodes,scope)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and docx_body is None and pptx_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,docx_body,pptx_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -10607,6 +10702,7 @@ class Compiler:
                                          (self.needs_openpyxl, "py_openpyxl", "openpyxl.rs"),
                                          (self.needs_xlwt, "py_xlwt", "xlwt.rs"),
                                          (self.needs_docx, "py_docx", "docx.rs"),
+                                         (self.needs_pptx, "py_pptx", "pptx.rs"),
                                          (self.needs_xlsxwriter, "py_xlsxwriter", "xlsxwriter.rs"),
                                          (self.needs_xlrd, "py_xlrd", "xlrd.rs"),
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),

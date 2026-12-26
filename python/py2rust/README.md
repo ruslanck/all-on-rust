@@ -5464,6 +5464,39 @@ CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
 Готовая программа не требует Python, python-docx, lxml, typing_extensions
 или сторонних Rust-библиотек. Windows не проверен.
 
+## python-pptx: один пустой слайд и текстовое поле (1.0.2)
+
+~~~python
+from pptx import Presentation
+import io
+import base64
+p = Presentation()
+s = p.slides.add_slide(p.slide_layouts[6])
+t = s.shapes.add_textbox(100, 200, 3000000, 1000000)
+t.text = "Привет & 😀"
+print(len(p.slides), len(s.shapes), t.left, t.top, t.width, t.height, t.text)
+b = io.BytesIO()
+p.save(b)
+print(base64.b64encode(b.getvalue()).decode("ascii"))
+~~~
+
+Только 1..16 полных групп из восьми последовательных операторов верхнего уровня как выше. Импорты pptx/io/base64 и начальная docstring разрешены, другие исполняемые операторы нет. `p`, `s`, `t`, `b` — разные публичные ASCII имена, не затеняющие импорты/builtins; повторное использование имён между полными группами допустимо. `from pptx import Presentation [as P]`, `import pptx [as X]`, соответствующие io/base64 from-import/алиасы. Конструктор Presentation() без аргументов, точный add_slide(p.slide_layouts[6]), add_textbox(x,y,w,h) с четырьмя обычными целыми AST литералами: x,y≥0, w,h≥1, x+w≤9144000 и y+h≤6858000 EMU, не bool, не унарный/вычисляемый аргумент. Только присваивание t.text=literal str, точная проекция print с двумя len/четырьмя координатами/text, новый пустой BytesIO(), save(buffer), непосредственный Base64 print. Нет произвольного сохранённого объекта, динамического state или других проекций.
+
+Текст 0..256 XML-compatible Unicode scalars U+0020–007E, U+00A0–D7FF, U+E000–FFFD, U+10000–10FFFF; пробелы, NBSP, Unicode, supplementary scalars сохраняются, пустой текст даёт один paragraph с нулём runs, иначе один run. Исключаются ASCII controls/DEL/C1, суррогаты, FFFE/FFFF и escape-lookalikes `_xHHHH_` (четыре hex, ASCII case-insensitive). XML escaping &amp; &lt; &gt;. Никаких внешних ссылок, embedded media, macro/action/script, внешних ресурсов, других layout/shapes/formatting, файлов, сети или произвольного PPTX load.
+
+Нативный Rust строит настоящий PPTX в памяти, строго 11 ZIP32 stored entries, CRC32, размеры, local/central offsets, EOCD, deterministic DOS date; без extras/comments/descriptors. OPC content types/root relationship, presentation + relations, slide + relations, master + relations, layout + relations и небольшой оригинальный neutral theme. Все relationships внутренние, пустой master/layout с group tree и безопасный blank layout, ровно один слайд и один TextBox 1 (shape_id 2, TEXT_BOX=17, nonplaceholder), default размер 9144000×6858000, точная geometry/text в исходных EMU, без внешнего template/artifact. Архив ≤32768 bytes. Прежние адаптеры не изменены.
+
+**Семантическое совпадение, не byte/style/template/metadata identity:** проверяются точная проекция stdout и повторное открытие actual pinned python-pptx: размеры, один слайд/shape, layout Blank, тип/id/name/nonplaceholder, geometry, paragraph/run/text, отсутствие hyperlink. Native ZIP сначала проверен независимо с CRC/local/central/EOCD, 11 fixed OPC parts, relationships и XML shape structure. Это не общий PowerPoint/PPTX editor, не реализация остальных API и не утверждение pixel parity.
+
+Эталон: официальный [python-pptx 1.0.2](https://pypi.org/project/python-pptx/1.0.2/) и pinned wheels:
+- `python_pptx-1.0.2-py3-none-any.whl`, SHA-256 `160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba`
+- `lxml-6.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl`, SHA-256 `54a7f95e4de5fb94e2f9f4b9055c6ba33bf3d628fd77a1d647c5923caa2cdcdc`
+- `pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`, SHA-256 `42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca`
+- `typing_extensions-4.16.0-py3-none-any.whl`, SHA-256 `481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8`
+- `xlsxwriter-3.3.5-py3-none-any.whl`, SHA-256 `655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e`
+
+CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; нативная программа не требует Python, reference packages или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6853,6 +6886,7 @@ python3 tests/xlwt_conformance.py --reference /path/to/pinned-xlwt-wheels-direct
 python3 tests/openpyxl_conformance.py --reference /path/to/pinned-openpyxl-wheels-directory
 python3 tests/xlrd_conformance.py --reference /path/to/xlrd-2.0.1-py2.py3-none-any.whl
 python3 tests/xlsxwriter_conformance.py --reference /path/to/pinned-xlsxwriter-wheels-directory
+python3 tests/pptx_conformance.py --reference /path/to/pinned-pptx-wheels-directory
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
 python3 tests/pypdf_conformance.py --reference /path/to/pypdf-7.4.2-py3-none-any.whl
