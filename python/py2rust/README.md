@@ -4663,6 +4663,65 @@ Unicode 0..0x10ffff без surrogates) с ненулевыми допустим�
 фикстур на CPython3.12.16 Linux x86_64 через изолированный PYTHONPATH.
 Нативный Rust не требует CPython или сторонних crate. Windows не проверен.
 
+## CairoSVG: вывод PNG одного прямоугольника (2.9.1)
+
+~~~python
+import base64
+import cairosvg
+print(base64.b64encode(cairosvg.svg2png(bytestring=b'<svg xmlns="http://www.w3.org/2000/svg" width="3" height="2"><rect x="1" y="0" width="2" height="2" fill="#12ABCF"/></svg>')).decode('ascii'))
+~~~
+
+Только точная непосредственная цепочка `print(base64.b64encode(cairosvg.svg2png(bytestring=literal bytes)).decode('ascii'))`
+с одним позиционным аргументом print и стандартным завершающим LF.
+Доступны модульные импорты и `from cairosvg import svg2png`,
+`from base64 import b64encode` с алиасами, не затеняющими встроенные
+имена. PNG и текст Base64 не хранятся и не допускают произвольной
+интроспекции, сравнения байтов, размера/сжатия, альтернативных параметров
+или иных операций. Вывод — строка Base64 для последующего внешнего
+декодирования PNG. Обычные ранее поддержанные base64 API не изменены.
+
+Литерал не более 256 байт, точный канонический ASCII SVG:
+`<svg xmlns="http://www.w3.org/2000/svg" width="W" height="H"><rect x="X" y="Y" width="RW" height="RH" fill="#RRGGBB"/></svg>`.
+Не меняются пробелы, кавычки, порядок атрибутов, теги. Целые размеры
+W,H,RW,RH от 1 до 256, X,Y от 0 до 255; канонические десятичные
+числа без знаков/ведущих нулей. Прямоугольник целиком внутри холста;
+одноцветная непрозрачная заливка шестью шестнадцатеричными цифрами,
+любой регистр. При полном покрытии RGB8, иначе RGBA8 и прозрачный
+чёрный фон (внутри alpha255, снаружи alpha0). Нативная растеризация
+целочисленных пикселей, PNG signature/IHDR/IDAT/IEND с CRC32,
+filter0, zlib stored DEFLATE и Adler32, потом Base64. Все проверки
+в компиляторе и в Rust; не запускаются XML-парсеры или Cairo в готовой
+программе.
+
+**Только семантика декодированного изображения:** размеры, режим и
+точные пиксели совпадают с эталоном. PNG сжатие и метаданные могут
+отличаться, поэтому байты/строка Base64 не обещаны одинаковыми.
+Не поддерживаются другие SVG/XML, стили CSS, трансформации, ссылки,
+сущности, DTD, сеть, файлы, внешние ресурсы, шрифты, динамические
+литералы, произвольные параметры, другие поверхности и общий CairoSVG.
+Это не утверждение общей совместимости или безопасности SVG-движка.
+
+Эталон: официальный [CairoSVG 2.9.1](https://pypi.org/project/CairoSVG/2.9.1/)
+с зафиксированными колёсами зависимостей:
+- `cairocffi-1.7.1-py3-none-any.whl`, SHA-256 `9803a0e11f6c962f3b0ae2ec8ba6ae45e957a146a004697a1ac1bbf16b073b3f`
+- `cairosvg-2.9.1-py3-none-any.whl`, SHA-256 `f91c5628e834be024a0ed4544d76261cd84016a4c73bcdf26c386495825c05a1`
+- `cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl`, SHA-256 `c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf`
+- `cssselect2-0.10.1-py3-none-any.whl`, SHA-256 `25cc4494d55985d6a6da359be48da6ce98c28dcbafa2314c383ace3fc32ec868`
+- `defusedxml-0.7.1-py2.py3-none-any.whl`, SHA-256 `a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61`
+- `pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`, SHA-256 `42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca`
+- `pycparser-3.0-py3-none-any.whl`, SHA-256 `b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992`
+- `tinycss2-1.5.1-py3-none-any.whl`, SHA-256 `3415ba0f5839c062696996998176c4a3751d18b7edaaeeb658c9ce21ec150661`
+- `webencodings-0.6.1-py3-none-any.whl`, SHA-256 `7fab6269c8bf237c657876b52058ccb182e861518d1c695c1a9aaa8c1c105d5b`
+
+Нативная библиотека Cairo 1.18.4 на Linux x86_64,
+`libcairo.so.2.11804.4`, SHA-256 `55e6961d9c35923426aca75b85e10d69977428ffb6569719be13a87eb4fcab66`.
+Эталонные колёса только для проверок, CPython 3.12.16; запускаются только
+синтетические канонические SVG. Недопустимые источники не исполняются
+эталоном. Rust 1.96 debug/optimized проверяет декодированные PNG
+через строгий независимый PNG parser и закреплённый Pillow.
+Готовая программа не требует Python, Cairo либо сторонних Rust-библиотек.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6044,6 +6103,7 @@ python3 tests/imageio_conformance.py --reference /path/to/imageio-2.38.2-py3-non
 python3 tests/tifffile_conformance.py --reference /path/to/pinned-tifffile-numpy-wheels-directory
 python3 tests/pypng_conformance.py --reference /path/to/pypng-0.20220715.0-py3-none-any.whl
 python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl
+python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheels-directory
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
