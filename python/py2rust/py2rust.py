@@ -579,6 +579,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "imageio_ffmpeg": ModuleAdapter({}, {"count_frames_and_secs": 1}),
     "svgwrite": ModuleAdapter({}, {"Drawing": 0}),
     "qrcode": ModuleAdapter({"ERROR_CORRECT_L": Value(Type.INT,"1_i128")}, {"QRCode": 0}),
+    "barcode": ModuleAdapter({}, {"get_barcode_class": 1}),
     "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
@@ -748,6 +749,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate parse_path(one positional literal ASCII str).length() without options; 1..128 source bytes, exactly one explicit absolute M x y L x y segment, tokens separated by SP/TAB/LF/CR (optional same outer whitespace), coordinates canonical 1..4 decimal digits optional +/- including signed zero, no leading zero except 0, magnitude<=1024, exact f64 Euclidean length including 0.0 on tested Linux CPython/Rust hypot. No decimal/exponent, comma, adjacent commands, implicit/multiple/relative segments, curves/arcs/closepath, dynamic data, stored path, SVG document/rendering, files/network or other API'} if name == "svgpathtools" else {}),
                 **({"required_use": "immediate make_qr(one positional literal ASCII str or bytes 1..17 octets 0..127, version=1,error='L',mode='byte',mask=0,boost_error=False,encoding='iso-8859-1' exact six literal kwargs in any order).matrix[row][col] ordinary int 0/1, unshadowed list(matrix[row]) fresh list[int], unshadowed len(matrix) or len(matrix[row]) int21; signed literal row/col -21..20 nonbool. Genuine common QR version1 L mask0 byte encoder, 21x21 no quiet border. No empty/nonASCII/dynamic input, MicroQR, automatic mode/mask/version/ECC boost, other options, ECI, stored QR/matrix/bytearray, image output/files/network or other API"} if name == "segno" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
+                **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
                 **({"required_use": "immediate Drawing().rect(insert=(x,y),size=(w,h),fill='#RRGGBB').tostring(); exact keyword set in any order, or two positional literal tuples and only fill keyword; zero-argument Drawing() and tostring(), ordinary nonbool signed integer literals x/y -1000000..1000000, w/h 0..1000000, exact ASCII '#' + six hex digits with case preserved. Serialize one rect element string only, exact sorted fill/height/width/x/y attributes, decimal integers, double quotes, self-closing space, no namespace or final LF; no stored drawing/rectangle, full document/DOM, dynamic values, other modes/options/attributes, arbitrary XML/CSS/refs/paths, rendering or I/O"} if name == "svgwrite" else {}),
                 **({"required_use": "immediate count_frames_and_secs(one literal positional 'clip.avi')[signed literal 0/-2 or 1/-1] returns ordinary int frame count or float seconds; Linux x86_64 owner-private cwd0700, owned nonsymlink regular single-link fixed basename, O_PATH/NOFOLLOW verified inode reopened via procfs, bounded read-only <=4194304 bytes, no same-UID mutation/race. Strict synthetic RIFF AVI only: RIFF AVI form, LIST hdrl(avih56, LIST strl(strh56,strf40)), LIST movi of exact 00db frame chunks and no other data/index/audio; single positive-height DIB BGR24, width/height1..64, frames1..256, integer fps in 1,2,4,5,10,20,25,50,100; exact main/stream/bitmap header fields, aligned stride and frame sizes/count, duration n/fps (pinned FFmpeg hundredths). No stored tuple, other filename/paths, options, codecs, generic AVI, rendering/playback, writes, network, subprocess or runtime FFmpeg"} if name == "imageio_ffmpeg" else {}),
@@ -1122,6 +1124,7 @@ class Compiler:
         self.needs_imageio_ffmpeg = False
         self.needs_svgwrite = False
         self.needs_qrcode = False
+        self.needs_barcode = False
         self.needs_pillow = False
         self.needs_jinja2 = False
         self.needs_pygments = False
@@ -1650,6 +1653,8 @@ class Compiler:
                 self.error(alias, "pygments imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "PIL" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "PIL imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "barcode" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"barcode imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "qrcode" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"qrcode imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "svgwrite" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -5749,6 +5754,19 @@ class Compiler:
         self.needs_tifffile=True
         return 'b"'+''.join(f"\\x{n:02x}" for n in wire)+'"',h,w
 
+    def barcode_fullcode(self,node:ast.Call,construct:ast.Call,factory:ast.Call)->Value:
+        if (node.func.attr!="get_fullcode" or node.args or node.keywords
+                or len(factory.args)!=1 or factory.keywords
+                or not isinstance(factory.args[0],ast.Constant) or type(factory.args[0].value) is not str
+                or factory.args[0].value!="ean13" or len(construct.args)!=1 or construct.keywords):
+            self.error(node,"barcode requires immediate get_barcode_class('ean13')(one literal digits).get_fullcode()")
+        arg=construct.args[0]
+        if not (isinstance(arg,ast.Constant) and type(arg.value) is str
+                and re.fullmatch(r"[0-9]{12,13}",arg.value)):
+            self.error(arg,"barcode ean13 requires literal exactly 12 or 13 ASCII digits")
+        self.needs_barcode=True
+        return Value(Type.STR,f"py_barcode::ean13({rust_string(arg.value)}, {self.location(node)})")
+
     def qrcode_constructor(self,node:ast.Call)->Value:
         settings={"version":1,"box_size":1,"border":0,"mask_pattern":0}
         if (node.args or len(node.keywords)!=5 or {k.arg for k in node.keywords}!=set(settings)|{"error_correction"}):
@@ -6990,6 +7008,10 @@ class Compiler:
         return Value(Type.NONE,f"({receiver}).append({x}_i128,{y}_i128,{w}_i128,{h}_i128,{color},{self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Attribute) and isinstance(construct:=node.func.value,ast.Call)
+                and isinstance(factory:=construct.func,ast.Call)
+                and self.module_member(factory.func)==("barcode","get_barcode_class")):
+            return self.barcode_fullcode(node,construct,factory)
         if (isinstance(node.func, ast.Name) and node.func.id in ("list", "len")
                 and len(node.args) == 1 and not node.keywords
                 and ((isinstance(node.args[0], ast.Subscript) and self.segno_matrix(node.args[0].value))
@@ -8140,6 +8162,8 @@ class Compiler:
             self.error(node,"CairoSVG supports only immediate printed Base64 PNG text")
         if binding == ("tifffile","imread"):
             self.error(node,"tifffile requires immediate shape/dtype/int(pixel) projection")
+        if binding==("barcode","get_barcode_class"):
+            self.error(node,"barcode requires immediate get_barcode_class('ean13')(literal digits).get_fullcode()")
         if binding==("qrcode","QRCode"):
             return self.qrcode_constructor(node)
         if binding==("qrcode","<QRData>"):
@@ -8854,6 +8878,8 @@ class Compiler:
                 self.error(node,"module annotations with cairosvg require an unshadowed __annotations__")
             if any(mod == "tifffile" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with tifffile require an unshadowed __annotations__")
+            if any(mod == "barcode" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with barcode require an unshadowed __annotations__")
             if any(mod == "qrcode" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with qrcode require an unshadowed __annotations__")
             if any(mod == "svgwrite" for mod, _ in self.imports.values()):
@@ -9885,6 +9911,7 @@ class Compiler:
                                          (self.needs_qrcode or self.needs_segno, "py_qr_v1", "qr_v1.rs"),
                                          (self.needs_segno, "py_segno", "segno.rs"),
                                          (self.needs_qrcode, "py_qrcode", "qrcode.rs"),
+                                         (self.needs_barcode, "py_barcode", "barcode.rs"),
                                          (self.needs_tifffile, "py_tifffile", "tifffile.rs"),
                                          (self.needs_cairosvg, "py_cairosvg", "cairosvg.rs"),
                                          (self.needs_drawsvg, "py_drawsvg", "drawsvg.rs"),

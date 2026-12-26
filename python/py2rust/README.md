@@ -4932,6 +4932,35 @@ CPython3.12.16 Linux x86_64 через изолированный PYTHONPATH, т
 байт, контрольные октеты и все ASCII одно-/двухбайтовые комбинации.
 Нативный Rust не требует CPython или сторонних crate. Windows не проверен.
 
+## python-barcode: ограниченный EAN-13, get_fullcode (0.16.1)
+
+~~~python
+from barcode import get_barcode_class
+print(get_barcode_class('ean13')('400638133393').get_fullcode())
+print(get_barcode_class('ean13')('4006381333939').get_fullcode())
+~~~
+
+Оба примера возвращают строку `4006381333931`. Только непосредственный
+вызов get_barcode_class('ean13') с точным литералом в нижнем регистре,
+затем один позиционный литерал str из ровно 12 или 13 ASCII цифр
+[0-9], затем get_fullcode() без аргументов. Первые 12 цифр и ведущие
+нули сохраняются; сумма цифр с чередующимися весами 1,3 слева,
+контрольная цифра (10-sum%10)%10. Если передана 13-я цифра, она
+игнорируется и пересчитывается как в эталоне, даже если неверна.
+Это вычисление полной строки, а не проверка supplied checksum.
+
+Другие длины, Unicode-цифры, динамические данные, хранимые классы/
+barcode/writer, другие символогии, options, изображения/SVG,
+генерация/запись файлов, пути/сеть и иные API не поддерживаются.
+Транслятор проверяет грамматику; нативная Rust функция независимо
+проверяет ограничения и вычисляет checksum.
+
+Эталон: официальный [python-barcode 0.16.1](https://pypi.org/project/python-barcode/0.16.1/),
+wheel `python_barcode-0.16.1-py3-none-any.whl`, SHA-256
+`5776567478c9a0dae473374bb86631ba0b5ea99aaf302763b364e367ac51f367`.
+Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
+без установки; Windows не проверен. Никаких Python-зависимостей у результата.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6320,6 +6349,7 @@ python3 tests/drawsvg_conformance.py --reference /path/to/drawsvg-2.5.1-py3-none
 python3 tests/svgpathtools_conformance.py --reference /path/to/svgpathtools-1.8.0-py2.py3-none-any.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --scipy /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --svgwrite /path/to/svgwrite-1.4.3-py3-none-any.whl
 python3 tests/qrcode_conformance.py --reference /path/to/qrcode-8.3.1-py3-none-any.whl
 python3 tests/segno_conformance.py --reference /path/to/segno-1.6.6-py3-none-any.whl
+python3 tests/barcode_conformance.py --reference /path/to/python_barcode-0.16.1-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
