@@ -292,6 +292,9 @@ COLORAMA_CONSTANTS = {
 
 DEFUSEDXML_IMPORT = "defusedxml.ElementTree"
 DEFUSEDXML_PACKAGE = ("defusedxml", "<package>")
+LXML_IMPORT = "lxml.etree"
+LXML_PACKAGE = ("lxml", "<package>")
+LXML_REQUIRED_USE = 'immediate etree.fromstring(one positional literal XML str or strict UTF-8 bytes).tag/.text; one root, <=65536 UTF-8 bytes, ASCII names <=128 bytes, depth<=32, elements<=4096, <=32 unique quoted attributes per element; ordinary XML 1.0 raw characters, normalized CRLF/CR, first root text before child or None; no references, BOM prefix, DTD, declarations, comments, PI, CDATA, namespaces, other options, dynamic data, stored elements, I/O or APIs'
 XML_IMPORT = "xml.etree.ElementTree"
 XML_PACKAGE = ("xml", "<package>")
 XML_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,127}")
@@ -530,6 +533,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
     "html": ModuleAdapter({}, {"escape": 1}),
     "http": ModuleAdapter({}, {"HTTPStatus": 1}),
+    "lxml": ModuleAdapter({}, {"fromstring": 1}),
     "xml": ModuleAdapter({}, {"fromstring": 1}),
     "defusedxml": ModuleAdapter({}, {"fromstring": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
@@ -684,6 +688,7 @@ def capabilities() -> dict:
                    if name == "codecs" else {}),
                 **({"required_use": "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"}
                    if name == "html" else {}),
+                **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": XML_REQUIRED_USE} if name == "xml" else {}),
                 **({"required_use": 'immediate defusedxml.ElementTree.fromstring(one positional valid literal plain XML str <=65536 UTF-8 bytes, optional exact forbid_dtd=True).tag/.text/get(simple literal ASCII attribute name); root depth1 max depth32, <=4096 elements, <=32 unique attrs/element, ASCII names [A-Za-z_][A-Za-z0-9_-]{0,127}, XML 1.0 allowed scalars, EOL/attribute whitespace normalization; root text before first child or None, absent attribute None; all references, DTD, namespaces, other markup, dynamic input, malformed XML, I/O, stored elements and other API rejected; narrower grammar, not general defusedxml security equivalence'} if name == "defusedxml" else {}),
                 **({"required_use": EMAIL_REQUIRED_USE} if name == "email" else {}),
@@ -1026,6 +1031,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_lxml = False
         self.needs_xml = False
         self.needs_defusedxml = False
         self.needs_email = False
@@ -1263,6 +1269,11 @@ class Compiler:
                     continue
                 if alias.name == "defusedxml":
                     self.error(alias, f"import the supported {DEFUSEDXML_IMPORT} module explicitly")
+                if alias.name == LXML_IMPORT:
+                    bindings.append((alias, ("lxml", None) if alias.asname else LXML_PACKAGE))
+                    continue
+                if alias.name == "lxml":
+                    self.error(alias, "import the supported lxml.etree module explicitly")
                 if alias.name == XML_IMPORT:
                     bindings.append((alias, ("xml", None) if alias.asname else XML_PACKAGE))
                     continue
@@ -1352,6 +1363,11 @@ class Compiler:
                     if alias.name != "ElementTree":
                         self.error(alias, "defusedxml exposes only the ElementTree module in this subset")
                     bindings.append((alias, ("defusedxml", None)))
+            elif module == "lxml":
+                for alias in node.names:
+                    if alias.name != "etree":
+                        self.error(alias, "lxml exposes only the etree module in this subset")
+                    bindings.append((alias, ("lxml", None)))
             elif module == "xml.etree":
                 for alias in node.names:
                     if alias.name != "ElementTree":
@@ -1380,7 +1396,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {DEFUSEDXML_IMPORT: "defusedxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {DEFUSEDXML_IMPORT: "defusedxml", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1391,7 +1407,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (DEFUSEDXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (DEFUSEDXML_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding == MSGSPEC_PACKAGE and alias.name == "msgspec.json":
                 name = "msgspec"
             if binding == RUAMEL_PACKAGE:
@@ -1426,6 +1442,8 @@ class Compiler:
                 self.error(alias, "xmltodict imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "defusedxml" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "defusedxml imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "lxml" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "lxml imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jmespath" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jmespath imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1676,7 +1694,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (DEFUSEDXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (DEFUSEDXML_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1688,6 +1706,10 @@ class Compiler:
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == DEFUSEDXML_PACKAGE):
                 return "defusedxml", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "etree"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == LXML_PACKAGE):
+                return "lxml", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "ElementTree"
                     and isinstance(receiver.value, ast.Attribute) and receiver.value.attr == "etree"
                     and isinstance(receiver.value.value, ast.Name)
@@ -1864,6 +1886,9 @@ class Compiler:
                 if name not in COLORAMA_CONSTANTS:
                     self.error(node, f"unsupported colorama constant {name!r}")
                 return COLORAMA_CONSTANTS[name]
+            if (isinstance(node.value, ast.Call)
+                    and self.module_member(node.value.func) == ("lxml", "fromstring")):
+                return self.lxml_projection(node)
             if (isinstance(node.value, ast.Call)
                     and self.module_member(node.value.func) == ("munch", "Munch")):
                 return self.munch_field(node, scope)
@@ -4918,6 +4943,36 @@ class Compiler:
         self.needs_defusedxml = True
         return f"py_defusedxml::fromstring({rust_string(source)}, {self.location(node)})"
 
+    def lxml_projection(self, node: ast.Attribute) -> Value:
+        call = node.value
+        if node.attr not in ("tag", "text"):
+            self.error(node, "lxml supports only immediate .tag or .text")
+        if len(call.args) != 1 or call.keywords or not isinstance(call.args[0], ast.Constant):
+            self.error(call, "lxml etree.fromstring requires one positional literal XML str or UTF-8 bytes")
+        arg = call.args[0]
+        source = arg.value
+        if type(source) is bytes:
+            if len(source) > 65536:
+                self.error(arg, "lxml XML literal exceeds 65536 UTF-8 bytes")
+            try:
+                source = source.decode("utf-8", "strict")
+            except UnicodeDecodeError:
+                self.error(arg, "lxml XML bytes must be strict UTF-8")
+        elif type(source) is not str:
+            self.error(arg, "lxml etree.fromstring requires literal XML str or strict UTF-8 bytes")
+        if (len(source) > 65536 or any(not (
+                ord(c) in (9, 10, 13) or 0x20 <= ord(c) <= 0xd7ff
+                or 0xe000 <= ord(c) <= 0xfffd or 0x10000 <= ord(c) <= 0x10ffff
+                ) for c in source)):
+            self.error(arg, "lxml XML literal exceeds character or size limits")
+        if len(source.encode("utf-8")) > 65536:
+            self.error(arg, "lxml XML literal exceeds 65536 UTF-8 bytes")
+        if source.startswith("\ufeff") or any(token in source for token in ("&", "<!", "<?")):
+            self.error(arg, "lxml rejects BOM, XML references, DTD, declarations and special markup")
+        self.needs_lxml = True
+        kind = Type.STR if node.attr == "tag" else Type.XML_TEXT
+        return Value(kind, f"py_lxml::{node.attr}({rust_string(source)}, {self.location(node)})")
+
     def xml_fromstring(self, node: ast.Call) -> Value:
         if len(node.args) != 1 or node.keywords:
             self.error(node, "XML fromstring needs one positional XML str literal")
@@ -6546,6 +6601,8 @@ class Compiler:
             self.error(node, "use tuple(graphlib.TopologicalSorter(literal graph).static_order()) immediately")
         if binding == ("defusedxml", "fromstring"):
             self.error(node, "defusedxml requires immediate .tag, .text or .get(literal key); no stored elements")
+        if binding == ("lxml", "fromstring"):
+            self.error(node, "lxml fromstring requires immediate .tag or .text projection")
         if binding == ("xml", "fromstring"):
             return self.xml_fromstring(node)
         if binding == ("email", "format_datetime"):
@@ -7175,6 +7232,8 @@ class Compiler:
                 self.error(node, "module annotations with xmltodict require an unshadowed __annotations__")
             if any(mod == "defusedxml" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with defusedxml require an unshadowed __annotations__")
+            if any(mod == "lxml" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with lxml require an unshadowed __annotations__")
             if any(mod == "jmespath" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jmespath require an unshadowed __annotations__")
             if any(mod == "jsonschema" for mod, _ in self.imports.values()):
@@ -8164,6 +8223,7 @@ class Compiler:
                                          (self.needs_orjson, "py_orjson", "orjson.rs"),
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
+                                         (self.needs_lxml, "py_lxml", "lxml.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),
                                          (self.needs_defusedxml, "py_defusedxml", "defusedxml.rs"),
                                          (self.needs_email, "py_email", "email_datetime.rs"),

@@ -3638,6 +3638,47 @@ namespace, XInclude, неподдерживаемые символы и неко
 Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
 без установки; Windows не проверен.
 
+## lxml: ограниченные etree.fromstring, .tag и .text (6.1.1)
+
+~~~python
+from lxml import etree
+print(etree.fromstring('<root id="1">Привет<child/>tail</root>').tag)  # root
+print(etree.fromstring('<root>Привет<child/>tail</root>').text)  # Привет
+print(etree.fromstring(b'<root/>').text)  # None
+~~~
+
+Только непосредственная проекция .tag или .text результата
+`etree.fromstring(литеральный str или строгие UTF-8 bytes)`, один
+позиционный аргумент без опций. Импорты `import lxml.etree [as E]`,
+`from lxml import etree [as E]`, `from lxml.etree import fromstring [as f]`.
+Один корень, допускается окружающий XML-пробел; исходный документ
+не длиннее 65536 UTF-8 байт. Имена элементов и атрибутов — ASCII
+`[A-Za-z_][A-Za-z0-9_.-]{0,127}`; глубина ≤32 (корень уровень 1),
+не более 4096 элементов, до 32 уникальных атрибутов в кавычках на элемент.
+Разрешён только сырой текст из допустимых XML 1.0 скалярных символов;
+CRLF и CR преобразуются в LF. Корневой .tag возвращает имя,
+.text — первый непустой текст перед дочерним элементом, иначе None.
+Текст потомков и tails не включаются. Вся структура должна быть корректна,
+в том числе вложенные элементы, даже если проецируется только имя.
+
+Нет ссылки на сущность или символ даже для стандартных &amp;/&#x41;,
+DTD, XML-деклараций, BOM в начале, комментариев, PI, CDATA, пространств
+имён (xmlns и имена с ':' запрещены), XInclude, парсера из внешнего
+файла/сети, XPath/XSLT, пользовательских резолверов, хранения элементов,
+динамического ввода, мутаций или иных API. Опасная специальная разметка
+и ссылки отклоняются до структурного разбора; Rust проверяет весь документ
+самостоятельно. Неверная структура, неподдерживаемые имена или превышение
+структурных лимитов завершают нативное выполнение диагностикой Py2Rust;
+точная эквивалентность XMLSyntaxError или всей политики libxml2
+не заявляется. Нет общих гарантий для произвольного XML.
+
+Эталон: официальный [lxml 6.1.1](https://pypi.org/project/lxml/6.1.1/),
+`lxml-6.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl`,
+SHA-256 `54a7f95e4de5fb94e2f9f4b9055c6ba33bf3d628fd77a1d647c5923caa2cdcdc`.
+Извлекается только для сравнения на CPython 3.12.16 Linux x86_64;
+скомпилированный Rust не использует Python, libxml2 или сторонние crate.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4998,6 +5039,7 @@ python3 tests/jsonpatch_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/xmltodict_conformance.py --reference /path/to/xmltodict-1.1.1-py3-none-any.whl
 python3 tests/jmespath_conformance.py --reference /path/to/jmespath-1.1.0-py3-none-any.whl
 python3 tests/defusedxml_conformance.py --reference /path/to/defusedxml-0.7.1-py2.py3-none-any.whl
+python3 tests/lxml_conformance.py --reference /path/to/lxml-6.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
