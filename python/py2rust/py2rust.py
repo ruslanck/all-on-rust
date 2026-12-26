@@ -296,6 +296,8 @@ MAKO_IMPORT = "mako.template"
 MAKO_PACKAGE = ("mako", "<package>")
 DEFUSEDXML_IMPORT = "defusedxml.ElementTree"
 DEFUSEDXML_PACKAGE = ("defusedxml", "<package>")
+DOCUTILS_IMPORT = "docutils.core"
+DOCUTILS_PACKAGE = ("docutils", "<package>")
 LXML_IMPORT = "lxml.etree"
 LXML_PACKAGE = ("lxml", "<package>")
 LXML_REQUIRED_USE = 'immediate etree.fromstring(one positional literal XML str or strict UTF-8 bytes).tag/.text; one root, <=65536 UTF-8 bytes, ASCII names <=128 bytes, depth<=32, elements<=4096, <=32 unique quoted attributes per element; ordinary XML 1.0 raw characters, normalized CRLF/CR, first root text before child or None; no references, BOM prefix, DTD, declarations, comments, PI, CDATA, namespaces, other options, dynamic data, stored elements, I/O or APIs'
@@ -553,6 +555,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cssselect2": ModuleAdapter({}, {"compile_selector_list": 1}),
     "markdown_it": ModuleAdapter({}, {"MarkdownIt": 1}),
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
+    "docutils": ModuleAdapter({}, {"publish_parts": 1}),
     "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
@@ -712,6 +715,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate MarkdownIt('commonmark').render(one positional literal Unicode str); 1..65536 UTF-8 bytes/512 lines, CRLF/CR normalized LF, one or more flat ATX headings 1..6 # or unordered -/+/* or canonical ordered 0..999999999 . or ) list items; exactly one space then plain body <=4096 bytes, ASCII initial alnum or non-whitespace XML-compatible Unicode >=U+00A0, restricted punctuation and literal spaced ampersand, no trailing space; blank lines empty/ASCII spaces, same list style across blanks loose, distinct list styles require blank separator or heading, first ordered number determines start, no nested numeric-list body; fixed escaped HTML LF output, no inline markup, entities, raw HTML, URLs, links, nesting, options/hooks/plugins, dynamic input, stored parser or other API"} if name == "markdown_it" else {}),
                 **({"required_use": 'immediate mako.template.Template(one positional literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, <=256 exact ${name} placeholders, literal text excludes angle brackets, hash, percent, backslash, dollar/braces outside placeholder and C0/C1/DEL except TAB/CR/LF; preserve source EOL/BOM and raw name verbatim, result <=1048576 UTF-8 bytes, evaluate name once even without placeholders; no autoescaping, template controls/evaluation/imports/filters/loader/resources, dynamic template, stored template, other kwargs/API'} if name == "mako" else {}),
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
+                **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "len(list(lex(literal, PythonLexer()))) or list(lex(...))[signed literal known in-range index][1] text or str(list(lex(...))[signed literal known in-range index][0]) token type name; exact PythonLexer() no options from pygments.lexers; source ASCII 1..4096 UTF-8 bytes, 1..16 nonblank assignment lines, CRLF/CR normalize LF, optional one terminal LF; lines SP/TAB* lowercase ASCII name [a-z][a-z0-9_]{0,63} excluding hard keywords and fixed special-name roster, SP/TAB* '=' SP/TAB* optional adjacent +/- then canonical decimal 0 or 1..64 digits starting 1..9, SP/TAB*; preserve grouped horizontal whitespace, Name/Operator/Literal.Number.Integer/Text/Text.Whitespace, one LF token each line. Only immediate projections with unshadowed list/len/str; no lexer/generator/list/tuple/token storage, dynamic source, general Python lexer, execution, I/O, options/hooks or other API"} if name == "pygments" else {}),
                 **({"required_use": 'escape(one positional typed ordinary Unicode-scalar str <=4096 UTF-8 bytes) returns bounded immutable distinct Markup; exact & < > apostrophe double-quote escapes, other scalars unchanged; escape(Markup) preserves escaped content without re-escaping (identity unsupported); inferred same-type aliases/rebind, plain str/print/interpolation, len scalar count and truth; str(Markup) loses marker and re-escape obeys ordinary-string cap; reject unsupported constructors, raw safe assertions, objects/__html__/hooks/options, comparisons/identity, concatenation/methods, indexing/iteration, markup templates, rendering, I/O; no general HTML security claim'} if name == "markupsafe" else {}),
@@ -1065,6 +1069,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_docutils = False
         self.needs_jinja2 = False
         self.needs_pygments = False
         self.needs_mako = False
@@ -1322,6 +1327,11 @@ class Compiler:
                     continue
                 if alias.name == "defusedxml":
                     self.error(alias, f"import the supported {DEFUSEDXML_IMPORT} module explicitly")
+                if alias.name == DOCUTILS_IMPORT:
+                    bindings.append((alias, ("docutils", None) if alias.asname else DOCUTILS_PACKAGE))
+                    continue
+                if alias.name == "docutils":
+                    self.error(alias, "import the supported docutils.core module explicitly")
                 if alias.name == LXML_IMPORT:
                     bindings.append((alias, ("lxml", None) if alias.asname else LXML_PACKAGE))
                     continue
@@ -1426,6 +1436,11 @@ class Compiler:
                     if alias.name != "ElementTree":
                         self.error(alias, "defusedxml exposes only the ElementTree module in this subset")
                     bindings.append((alias, ("defusedxml", None)))
+            elif module == "docutils":
+                for alias in node.names:
+                    if alias.name != "core":
+                        self.error(alias, "docutils exposes only the core module in this subset")
+                    bindings.append((alias, ("docutils", None)))
             elif module == "lxml":
                 for alias in node.names:
                     if alias.name != "etree":
@@ -1459,7 +1474,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", DOCUTILS_IMPORT: "docutils", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1470,7 +1485,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (MAKO_PACKAGE, DEFUSEDXML_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding == MSGSPEC_PACKAGE and alias.name == "msgspec.json":
                 name = "msgspec"
             if binding == RUAMEL_PACKAGE:
@@ -1525,6 +1540,8 @@ class Compiler:
                 self.error(alias, "mako imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "pygments" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "pygments imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "docutils" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "docutils imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jinja2" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jinja2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "markdown_it" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1785,7 +1802,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (MAKO_PACKAGE, DEFUSEDXML_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1801,6 +1818,10 @@ class Compiler:
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == DEFUSEDXML_PACKAGE):
                 return "defusedxml", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "core"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == DOCUTILS_PACKAGE):
+                return "docutils", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "etree"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == LXML_PACKAGE):
@@ -2192,6 +2213,9 @@ class Compiler:
                 return self.referencing_projection(node.value, key)
             if self.json5_load_call(node.value):
                 return self.json5_projection(node.value, key)
+            if (isinstance(node.value, ast.Call)
+                    and self.module_member(node.value.func) == ("docutils", "publish_parts")):
+                return self.docutils_projection(node.value, key)
             if self.ujson_load_call(node.value):
                 return self.ujson_projection(node.value, key)
             if self.parsedatetime_call(node.value):
@@ -5431,6 +5455,44 @@ class Compiler:
         index=sign*literal.value
         return Value(Type.STR,f"py_pygments::{method}({source}, {index}_i128, {self.location(node)})")
 
+    def docutils_projection(self, node: ast.Call, key: ast.expr) -> Value:
+        if not (isinstance(key, ast.Constant) and type(key.value) is str
+                and key.value in ("title", "html_title")):
+            self.error(key, "docutils.publish_parts requires immediate literal title or html_title projection")
+        kwargs = {kw.arg: kw.value for kw in node.keywords}
+        if len(kwargs) != len(node.keywords):
+            self.error(node, "docutils duplicate keywords are unsupported")
+        if len(node.args) == 1 and set(kwargs) == {"writer_name", "settings_overrides"}:
+            arg = node.args[0]
+        elif not node.args and set(kwargs) == {"source", "writer_name", "settings_overrides"}:
+            arg = kwargs["source"]
+        else:
+            self.error(node, "docutils.publish_parts requires literal source, writer_name='html5', exact settings_overrides")
+        writer = kwargs["writer_name"]
+        if not (isinstance(writer, ast.Constant) and type(writer.value) is str and writer.value == "html5"):
+            self.error(writer, "docutils requires literal writer_name='html5'")
+        settings = kwargs["settings_overrides"]
+        expected = {"file_insertion_enabled": False, "raw_enabled": False, "stylesheet_path": "",
+                    "embed_stylesheet": False, "halt_level": 2, "_disable_config": True}
+        if not isinstance(settings, ast.Dict) or len(settings.keys) != len(expected):
+            self.error(settings, "docutils requires the exact six safe literal settings")
+        seen = set()
+        for k, v in zip(settings.keys, settings.values):
+            if (not isinstance(k, ast.Constant) or type(k.value) is not str
+                    or k.value not in expected or k.value in seen or not isinstance(v, ast.Constant)
+                    or type(v.value) is not type(expected[k.value]) or v.value != expected[k.value]):
+                self.error(settings, "docutils requires the exact six safe literal settings")
+            seen.add(k.value)
+        if not isinstance(arg, ast.Constant) or type(arg.value) is not str:
+            self.error(arg, "docutils requires one literal Unicode source str")
+        source = arg.value
+        if (len(source) > 4096 or any(0xd800 <= ord(c) <= 0xdfff for c in source)
+                or len(source.encode("utf-8")) > 4096):
+            self.error(arg, "docutils source exceeds 4096 UTF-8 bytes or contains a Unicode surrogate")
+        self.needs_docutils = True
+        html = "true" if key.value == "html_title" else "false"
+        return Value(Type.STR, f"py_docutils::render({rust_string(source)}, {html}, {self.location(node)})")
+
     def jinja2_render(self, node: ast.Call, scope: Scope) -> Value:
         template_call = node.func.value
         constructor = template_call.func.value
@@ -7316,6 +7378,8 @@ class Compiler:
             self.error(node, "mako Template requires immediate render(name=ordinary str)")
         if binding in (("pygments","lex"),("pygments","<PythonLexer>")):
             self.error(node,"pygments lex requires immediate list length or indexed type/text projection; no stored lexer")
+        if binding == ("docutils", "publish_parts"):
+            self.error(node, "docutils.publish_parts requires immediate literal title or html_title projection; no stored parts")
         if binding == ("jinja2", "Environment"):
             self.error(node, "jinja2 Environment requires immediate from_string(literal str).render(name=str)")
         if binding == ("markdown_it", "MarkdownIt"):
@@ -7999,6 +8063,8 @@ class Compiler:
                 self.error(node, "module annotations with mako require an unshadowed __annotations__")
             if any(mod == "pygments" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with pygments require an unshadowed __annotations__")
+            if any(mod == "docutils" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with docutils require an unshadowed __annotations__")
             if any(mod == "jinja2" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jinja2 require an unshadowed __annotations__")
             if any(mod == "markdown_it" for mod, _ in self.imports.values()):
@@ -9001,6 +9067,7 @@ class Compiler:
                                          (self.needs_orjson, "py_orjson", "orjson.rs"),
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
+                                         (self.needs_docutils, "py_docutils", "docutils.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),
                                          (self.needs_mako, "py_mako", "mako.rs"),

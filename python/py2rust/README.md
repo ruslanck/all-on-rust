@@ -4369,6 +4369,49 @@ wheel `pygments-2.21.0-py3-none-any.whl`, SHA-256
 Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
 без установки; Windows не проверен. Никаких Python-зависимостей у результата.
 
+## Docutils: ограниченные заголовки reStructuredText (0.23.2)
+
+~~~python
+from docutils.core import publish_parts
+print(publish_parts('Привет мир\n==========', writer_name='html5',
+    settings_overrides={'file_insertion_enabled': False, 'raw_enabled': False,
+                        'stylesheet_path': '', 'embed_stylesheet': False,
+                        'halt_level': 2, '_disable_config': True})['html_title'])
+~~~
+
+Только непосредственная проекция `publish_parts(...)[литеральный 'title' или 'html_title']`
+с одним позиционным литералом source str или keyword source, обязательным keyword
+writer_name='html5' и точным литеральным словарём шести уникальных параметров
+settings_overrides, показанным выше (любой порядок ключей; строго указанные типы/значения).
+Параметры отключают raw, файловые включения, чтение конфигурации пользователя и
+загрузку/встраивание stylesheet; эталонный HTML writer использует только свой
+встроенный шаблон из официального колеса. Прямой вызов с сохранением parts,
+другие ключи, parser/writer, настройки, загрузчики или динамический ввод не поддерживаются.
+
+Source до 4096 UTF-8 байт; CRLF/CR нормализуются в LF, ровно две строки
+(заголовок и подчёркивание) с необязательным конечным LF. Заголовок 1..512
+символов, начинается и заканчивается ASCII-буквой/цифрой или русской буквой
+А-Я/а-я/Ё/ё; внутри те же символы, ASCII-пробел и знаки
+`, . ! ? ' " ( ) + - = &`. Не допускается www. (в любом ASCII-регистре),
+остальные символы, пустые строки, абзацы, директивы, пути, URL, ссылки,
+подстановки, inline/raw markup, Unicode прочих диапазонов или отступы.
+Подчёркивание состоит только из знаков = либо только из знаков -
+от числа символов заголовка до 512 включительно. `title` — экранированный
+текст (& и двойная кавычка → &amp; и &quot;, апостроф сохраняется);
+`html_title` — тот же текст внутри фиксированного h1 class="title" и LF.
+
+Нативный Rust проверяет весь литерал и формирует строку без CPython,
+сторонних crate, DOM, чтения файлов, сети или выполнения содержания.
+Неподдерживаемые конструкции завершаются отдельной диагностикой;
+это не универсальный рендерер reStructuredText и не эквивалент безопасности Docutils.
+
+Эталон: официальный [Docutils 0.23.2](https://pypi.org/project/docutils/0.23.2/),
+колесо `docutils-0.23.2-py3-none-any.whl`, SHA-256
+`6a1fd7a2f948c0f79c004e7667a1e33a7bd201c3eacdcdede797bf5d5ac23d57`.
+Изолированный PYTHONPATH, извлечён только пакет docutils из проверенного колеса
+для чтения встроенного шаблона, CPython 3.12.16 Linux x86_64.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5744,6 +5787,7 @@ python3 tests/markdown_it_conformance.py --reference /path/to/markdown_it_py-4.4
 python3 tests/markupsafe_conformance.py --reference /path/to/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/jinja2_conformance.py --reference /path/to/jinja2-3.1.6-py3-none-any.whl --markupsafe /path/to/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/pygments_conformance.py --reference /path/to/pygments-2.21.0-py3-none-any.whl
+python3 tests/docutils_conformance.py --reference /path/to/docutils-0.23.2-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
