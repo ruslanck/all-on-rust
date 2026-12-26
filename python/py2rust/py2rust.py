@@ -305,6 +305,8 @@ PIL_IMAGE_IMPORT = "PIL.Image"
 PIL_PACKAGE = ("PIL", "<package>")
 IMAGEIO_IMPORT = "imageio.v3"
 IMAGEIO_PACKAGE = ("imageio", "<package>")
+REPORTLAB_IMPORT = "reportlab.pdfgen.canvas"
+REPORTLAB_PACKAGE = ("reportlab", "<package>")
 FONTTOOLS_IMPORT = "fontTools.ttLib"
 FONTTOOLS_PACKAGE = ("fontTools", "<package>")
 PDFMINER_IMPORT = "pdfminer.high_level"
@@ -570,6 +572,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
+    "reportlab": ModuleAdapter({}, {"Canvas": 1}),
     "pypdf": ModuleAdapter({}, {"PdfReader": 1}),
     "pdfplumber": ModuleAdapter({}, {"open": 1}),
     "pdfminer": ModuleAdapter({}, {"extract_text": 1}),
@@ -746,6 +749,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
                 **({"required_use": "immediate PIL.Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y)); all positional literal ordinary ints, width/height 1..256, RGB 0..255, 0<=x<width, 0<=y<height. Native uniform RGB representation, pixel tuple print/str/len/bool/signed literal indexing; no stored images, dynamic arguments, options, other modes, mutation, comparison, decoding/encoding/save or I/O"} if name == "PIL" else {}),
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
+                **({"required_use": "whole top-level 1..16 complete six-statement sequences only: buf=io.BytesIO(); c=Canvas(buf,pagesize=(612,792),invariant=1,pageCompression=0); c.setFont('Helvetica',12); c.drawString(72,720,literal str); c.save(); print(base64.b64encode(buf.getvalue()).decode('ascii')). Ordinary distinct names within group, rebind allowed across complete groups; exact literal ordinary ints/options, text1..256 ASCII32..126 excluding parentheses/backslash. Native one-page PDF1.4 Helvetica12 WinAnsi canonical xref/stream, MediaBox612x792 text at72,720; Base64 emitted semantic page/text/font/coords, not byte/metadata identity. No arbitrary buffers/Canvas state observation, stored results, byte introspection, other geometry/fonts/options/markup/actions/formats/resources/files/network"} if name == "reportlab" else {}),
                 **({"required_use": 'immediate PdfReader(inline io.BytesIO(one positional literal PDF bytes)).pages[0/-1 signed literal].extract_text() or unshadowed len(... .pages); max1024 wire bytes, exact synthetic PDF1.4 LF five objects Catalog/Pages/Page/Type1 Helvetica WinAnsiEncoding/single uncompressed text stream, fixed MediaBox and F1/font/BT Td Tj ET; text1..256 ASCII32..126 excluding parentheses/backslash, preserve spaces no LF. Exact object order/length/xref offsets/free entry/trailer/startxref/EOF validated before translation and native revalidated. No dynamic source, stored reader/pages/page, encryption/actions/links/JavaScript/attachments/metadata/general PDF/fonts/filters/options/resources/files/network'} if name == "pypdf" else {}),
                 **({"required_use": "Drawing(literal width,height), named Drawing bindings/aliases, append(inline Rectangle(literal x,y,width,height,fill=literal '#RRGGBB')), as_svg() after exactly one append; dimensions1..256, x/y0..255, all nonbool integer constants, rect inside drawing, six ASCII hex digits preserve case. Native shared state, append returns None, repeated as_svg snapshots exact SVG text. Static syntax/ranges and native containment/empty/repeated append checks; no stored Rectangle, other geometry/options/markup/resources/files/network/mutation apart from one append or drawing introspection/comparison/truth/formatting"} if name == "drawsvg" else {}),
                 **({"required_use": 'direct unshadowed print(base64.b64encode(cairosvg.svg2png(bytestring=literal bytes)).decode(\'ascii\')) exactly one positional print arg/default LF, no kwargs except bytestring constructor. Canonical ASCII <svg xmlns="http://www.w3.org/2000/svg" width="W" height="H"><rect x="X" y="Y" width="RW" height="RH" fill="#RRGGBB"/></svg> exact order/quotes/spaces, decimal 1..256 dimensions canonical, X/Y0..255, rect inside, 6 hex digits either case; max256 bytes. Native PNG RGB8 if fully opaque, RGBA8 otherwise transparent black background, exact decoded pixel semantics, not byte/base64 identity; deterministic stored DEFLATE, no other XML/CSS/links/entities/options/dynamic source/resources/files/stored result/byte introspection'} if name == "cairosvg" else {}),
@@ -1122,6 +1126,7 @@ class Compiler:
         self.needs_html = False
         self.needs_pdfplumber = False
         self.needs_pdfminer = False
+        self.needs_reportlab = False
         self.needs_pypdf = False
         self.needs_drawsvg = False
         self.needs_cairosvg = False
@@ -1405,6 +1410,11 @@ class Compiler:
                 if alias.name == IMAGEIO_IMPORT or alias.name=="imageio":
                     bindings.append((alias,("imageio",None) if alias.name==IMAGEIO_IMPORT and alias.asname else IMAGEIO_PACKAGE))
                     continue
+                if alias.name == REPORTLAB_IMPORT:
+                    bindings.append((alias,("reportlab",None) if alias.asname else REPORTLAB_PACKAGE))
+                    continue
+                if alias.name == "reportlab":
+                    self.error(alias,"import the supported reportlab.pdfgen.canvas module explicitly")
                 if alias.name == FONTTOOLS_IMPORT:
                     bindings.append((alias, ("fontTools", None) if alias.asname else FONTTOOLS_PACKAGE))
                     continue
@@ -1554,6 +1564,10 @@ class Compiler:
                     if alias.name!="v3":
                         self.error(alias,"imageio exposes only v3 in this subset")
                     bindings.append((alias,("imageio",None)))
+            elif module == "reportlab.pdfgen":
+                for alias in node.names:
+                    if alias.name!="canvas":self.error(alias,"reportlab.pdfgen exposes only canvas module")
+                    bindings.append((alias,("reportlab",None)))
             elif module == "fontTools":
                 for alias in node.names:
                     if alias.name != "ttLib":
@@ -1602,7 +1616,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {IMAGEIO_IMPORT:"imageio", MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", FONTTOOLS_IMPORT: "fontTools", PDFMINER_IMPORT: "pdfminer", DOCUTILS_IMPORT: "docutils", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {REPORTLAB_IMPORT:"reportlab", IMAGEIO_IMPORT:"imageio", MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", FONTTOOLS_IMPORT: "fontTools", PDFMINER_IMPORT: "pdfminer", DOCUTILS_IMPORT: "docutils", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1613,7 +1627,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding==IMAGEIO_PACKAGE:
                 name=alias.asname or "imageio"
             if binding==("qrcode",None) and alias.name in ("qrcode.util","qrcode.constants"):
@@ -1688,6 +1702,8 @@ class Compiler:
                 self.error(alias, "pdfplumber imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pdfminer" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "pdfminer imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "reportlab" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"reportlab imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pypdf" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"pypdf imports need a public ASCII name not shadowing builtins")
             if binding[0] == "drawsvg" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1966,7 +1982,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1984,6 +2000,11 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="canvas"
+                    and isinstance(receiver.value,ast.Attribute) and receiver.value.attr=="pdfgen"
+                    and isinstance(receiver.value.value,ast.Name)
+                    and self.imports.get(receiver.value.value.id)==REPORTLAB_PACKAGE):
+                return "reportlab",node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "template"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == MAKO_PACKAGE):
@@ -8309,6 +8330,8 @@ class Compiler:
             self.error(node,"Pillow requires immediate getpixel; no stored image")
         if binding == ("pdfplumber","open"):
             self.error(node,"pdfplumber requires immediate chars len or glyph text/vertical coordinate projection")
+        if binding == ("reportlab","Canvas"):
+            self.error(node,"reportlab Canvas requires complete top-level PDF output sequence")
         if binding == ("pypdf","PdfReader"):
             self.error(node,"pypdf requires immediate page text or page count projection")
         if binding == ("cairosvg","svg2png"):
@@ -9930,6 +9953,79 @@ class Compiler:
         self.needs_typer = self.needs_sys = True
         return [*prefix, lowered]
 
+    def reportlab_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func)==("reportlab","Canvas")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod not in ("reportlab","io","base64") for mod,_ in self.imports.values())):
+            self.error(calls[0],"reportlab requires only top-level Canvas output sequences and their three imports")
+        if not 6<=len(main_nodes)<=96 or len(main_nodes)%6:
+            self.error(calls[0],"reportlab requires 1..16 complete six-statement Canvas output sequences")
+        if self.declared("print") or self.shadowed_builtin("print",scope) or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores:
+            self.error(calls[0],"reportlab requires unshadowed print")
+        def assignment(node):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1 or not isinstance(name:=node.targets[0],ast.Name)
+                    or not self.public_record_name(name.id) or name.id in vars(builtins) or self.declared(name.id)
+                    or not isinstance(node.value,ast.Call)):
+                self.error(node,"reportlab requires a simple public nonbuiltin assignment to the expected constructor")
+            return name.id,node.value
+        def call(node):
+            if not isinstance(node,ast.Expr) or not isinstance(node.value,ast.Call):
+                self.error(node,"reportlab requires the exact standalone call sequence")
+            return node.value
+        def method(node,name,member,n):
+            v=call(node)
+            if (not isinstance(v.func,ast.Attribute) or v.func.attr!=member
+                    or not isinstance(v.func.value,ast.Name) or v.func.value.id!=name
+                    or len(v.args)!=n or v.keywords):
+                self.error(node,f"reportlab requires {name}.{member} with exact positional arguments")
+            return v.args
+        def literal(node,expected):
+            return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        out=[]
+        for start in range(0,len(main_nodes),6):
+            b,cv,font,draw,save,printnode=main_nodes[start:start+6]
+            buf,ctor=assignment(b)
+            if self.module_member(ctor.func)!=("io","BytesIO") or ctor.args or ctor.keywords:
+                self.error(b,"reportlab requires empty io.BytesIO()")
+            canvas,ctor=assignment(cv)
+            if (buf==canvas or self.module_member(ctor.func)!=("reportlab","Canvas")
+                    or len(ctor.args)!=1 or not isinstance(ctor.args[0],ast.Name) or ctor.args[0].id!=buf
+                    or len(ctor.keywords)!=3 or {k.arg for k in ctor.keywords}!={"pagesize","invariant","pageCompression"}):
+                self.error(cv,"reportlab Canvas requires the new buffer and exact literal kwargs")
+            opts={k.arg:k.value for k in ctor.keywords}
+            size=opts["pagesize"]
+            if (not isinstance(size,ast.Tuple) or len(size.elts)!=2
+                    or not literal(size.elts[0],612) or not literal(size.elts[1],792)
+                    or not literal(opts["invariant"],1) or not literal(opts["pageCompression"],0)):
+                self.error(cv,"reportlab requires pagesize=(612,792), invariant=1, pageCompression=0")
+            args=method(font,canvas,"setFont",2)
+            if not literal(args[0],"Helvetica") or not literal(args[1],12):
+                self.error(font,"reportlab requires setFont('Helvetica',12)")
+            args=method(draw,canvas,"drawString",3)
+            text=args[2]
+            if (not literal(args[0],72) or not literal(args[1],720) or not isinstance(text,ast.Constant)
+                    or type(text.value) is not str or not 1<=len(text.value)<=256
+                    or any(ord(ch)<32 or ord(ch)>126 or ch in "()\\" for ch in text.value)):
+                self.error(draw,"reportlab drawString requires (72,720,literal restricted ASCII text)")
+            method(save,canvas,"save",0)
+            pr=call(printnode)
+            if not isinstance(pr.func,ast.Name) or pr.func.id!="print" or len(pr.args)!=1 or pr.keywords:
+                self.error(printnode,"reportlab requires direct Base64 PDF print output")
+            outer=pr.args[0]
+            if (not isinstance(outer,ast.Call) or not isinstance(outer.func,ast.Attribute) or outer.func.attr!="decode"
+                    or len(outer.args)!=1 or outer.keywords or not literal(outer.args[0],"ascii")
+                    or not isinstance(enc:=outer.func.value,ast.Call) or self.module_member(enc.func)!=("base64","b64encode")
+                    or len(enc.args)!=1 or enc.keywords or not isinstance(get:=enc.args[0],ast.Call)
+                    or not isinstance(get.func,ast.Attribute) or get.func.attr!="getvalue"
+                    or not isinstance(get.func.value,ast.Name) or get.func.value.id!=buf or get.args or get.keywords):
+                self.error(printnode,"reportlab requires print(base64.b64encode(buffer.getvalue()).decode('ascii'))")
+            out.append(f'{{ let t=py_reportlab::render({rust_string(text.value)}, {self.location(draw)}); py_rt::print(&[t]," ","\n"); }}')
+        self.needs_reportlab=self.needs_bytes=True
+        self.used_byte_codecs.add("base64")
+        return out
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
         main_nodes: list[ast.stmt] = []
         entries = self.strip_docstring(tree.body)
@@ -9993,7 +10089,8 @@ class Compiler:
             self.matplotlib_plot, self.matplotlib_save = matplotlib_calls
         funcs = [self.compile_function(fn) for fn in (*self.functions.values(), *self.async_functions.values())]
         scope = Scope(self)
-        main_body = self.block(main_nodes, scope)
+        reportlab_body = self.reportlab_main(tree,main_nodes,scope)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None else reportlab_body
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -10075,6 +10172,7 @@ class Compiler:
                                          (self.needs_cairosvg, "py_cairosvg", "cairosvg.rs"),
                                          (self.needs_drawsvg, "py_drawsvg", "drawsvg.rs"),
                                          (self.needs_pypdf, "py_pypdf", "pypdf.rs"),
+                                         (self.needs_reportlab, "py_reportlab", "reportlab.rs"),
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),
                                          (self.needs_pdfplumber, "py_pdfplumber", "pdfplumber.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),

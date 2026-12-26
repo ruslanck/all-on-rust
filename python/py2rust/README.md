@@ -5069,6 +5069,75 @@ CPython, этих зависимостей или сторонних crate. Wind
 
 CPython3.12.16 Linux x86_64 через изолированный PYTHONPATH; только безопасные синтетические canonical PDFs передаются эталону. Нативный Rust не требует CPython, зависимостей или сторонних crate. Windows не проверен.
 
+## ReportLab: один текстовый PDF (4.4.10)
+
+~~~python
+import io
+import base64
+from reportlab.pdfgen.canvas import Canvas
+buf = io.BytesIO()
+c = Canvas(buf, pagesize=(612, 792), invariant=1, pageCompression=0)
+c.setFont("Helvetica", 12)
+c.drawString(72, 720, "Hello PDF!")
+c.save()
+print(base64.b64encode(buf.getvalue()).decode("ascii"))
+~~~
+
+Только 1..16 **полных последовательных групп из шести операторов верхнего уровня**,
+как в примере, кроме импортов/начальной строки документации никаких
+других исполняемых операторов. `buf` и `c` — два разных обычных
+публичных ASCII имени, не затеняющих импорты/встроенные имена;
+можно повторно использовать имена в следующей полной группе, которая
+создаёт новый буфер и Canvas. Импорты: `from reportlab.pdfgen.canvas import Canvas [as C]`,
+`from reportlab.pdfgen import canvas [as cv]`,
+`import reportlab.pdfgen.canvas [as cv]`, io и base64 с обычными
+алиасами/эквивалентными from-import. Другие импорты в программе
+с Canvas не поддерживаются. Порядок трёх keyword параметров Canvas
+свободный, сами параметры точно как в примере: pagesize tuple(612,792),
+invariant=1, pageCompression=0, обычные int-литералы без bool/унарных
+знаков. Аналогично setFont Helvetica12, drawString (72,720,text),
+save() без аргументов. text — 1..256 печатных ASCII32..126,
+кроме круглых скобок и обратной косой черты; сохраняются все пробелы.
+Нет переноса строк или дополнительных текстовых операций.
+
+Нативное Rust Canvas создаёт одну текстовую запись, сохраняет
+реальные PDF-байты в память и выводит только строку Base64 со
+стандартным LF через точный print-выражение. Не существует общего
+хранимого объекта BytesIO/Canvas, доступного программе между этими
+операторами; вся последовательность проверяется до трансляции.
+Нет альтернативного вывода, произвольных getvalue/read/seek,
+сохранения в переменную, доступа к байтам, сравнения/измерения
+сырого PDF и прочих наблюдений внутреннего состояния.
+Прежний read-only io.BytesIO и base64 API не изменены.
+
+PDF1.4 один лист MediaBox[0 0 612 792], стандартный Type1 Helvetica
+WinAnsiEncoding (не встраивается файл шрифта), размер12, координаты
+72,720, CM identity и непрозрачный чёрный текст, один синтетический
+несжатый поток BT/F1 Tf/Td/Tj/ET. Проверяются точные структуры и
+xref-смещения/длина потока/trailer. Без вложений/ссылок/действий,
+других форматов/шрифтов/графики/разметки/объектов, динамических
+аргументов/ресурсов, файлов или сети.
+
+**Семантика PDF, не идентичность байтов:** PDF-метаданные, структура
+потоков, номер объектов, заголовок/сжатие и Base64 строка могут
+отличаться от ReportLab; сравниваются число/размер страницы,
+точный текст, матрица координат текста/преобразования, имя и размер
+шрифта через pypdf. Не заявлена полная реализация ReportLab.
+
+Эталон: официальный [reportlab 4.4.10](https://pypi.org/project/reportlab/4.4.10/)
+и закреплённые официальные колёса зависимостей/проверочного pypdf:
+- `reportlab-4.4.10-py3-none-any.whl`, SHA-256 `5abc815746ae2bc44e7ff25db96814f921349ca814c992c7eac3c26029bf7c24`
+- `charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl`, SHA-256 `e5e4785d8a0adeadfbdf75f4efc357911842674651cbafd7e97f69b11ec3cbc6`
+- `pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`, SHA-256 `42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca`
+- `pypdf-7.4.2-py3-none-any.whl`, SHA-256 `50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7`
+
+Исполнение эталона только с синтетическими проверенными шестью
+операторами. Native PDF сначала сверяется с точной независимо
+собранной канонической структурой, только после этого передаётся
+проверочному pypdf. CPython 3.12.16 и Rust 1.96 Linux x86_64,
+debug/optimized. Готовая программа не требует Python, ReportLab,
+pypdf, Cairo или сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6453,6 +6522,7 @@ python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-
 python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheels-directory
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
+python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
 python3 tests/pypdf_conformance.py --reference /path/to/pypdf-7.4.2-py3-none-any.whl
 python3 tests/drawsvg_conformance.py --reference /path/to/drawsvg-2.5.1-py3-none-any.whl
 python3 tests/svgpathtools_conformance.py --reference /path/to/svgpathtools-1.8.0-py2.py3-none-any.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --scipy /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --svgwrite /path/to/svgwrite-1.4.3-py3-none-any.whl
