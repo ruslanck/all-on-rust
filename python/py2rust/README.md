@@ -4797,6 +4797,55 @@ M x y L x y, явно указанные абсолютные команды M �
 Проверка изолированным PYTHONPATH на CPython3.12.16 Linux x86_64, нативный
 Rust не требует CPython или сторонних crate. Windows/другие libm не проверены.
 
+## drawsvg: Drawing с одним прямоугольником (2.5.1)
+
+~~~python
+import drawsvg as draw
+d = draw.Drawing(4, 3)
+alias = d
+alias.append(draw.Rectangle(1, 0, 3, 2, fill="#12aBcF"))
+print(d.as_svg())
+~~~
+
+Поддерживаются `import drawsvg [as draw]` и
+`from drawsvg import Drawing/Rectangle [as alias]`. Конструктор
+`Drawing(width,height)` — два позиционных литерала int 1..256.
+Именованная переменная Drawing, присваивание/алиасы и повторное
+присваивание нового Drawing того же типа. Нативное общее состояние
+объекта хранится в `Rc<RefCell<...>>` с неизменными размерами;
+алиас видит добавленный элемент. Только один непосредственный
+`d.append(Rectangle(x,y,width,height,fill="#RRGGBB"))` (возвращает
+None); Rectangle не хранится отдельно. Ровно четыре позиционных
+целых литерала, x,y0..255, размеры1..256, один ключ fill (шесть
+ASCII шестнадцатеричных цифр любого регистра, регистр сохраняется).
+bool и унарные знаки не допускаются, произвольные вычисления
+аргументов не допускаются. Прямоугольник целиком внутри Drawing.
+
+`d.as_svg()` без аргументов после одного append, можно повторять;
+возвращает обычную строку-снимок. Точная сериализация XML declaration,
+xmlns/xlink, viewBox, defs, rect, пробелы, LF, кавычки и отсутствие
+конечного LF (print добавляет LF). Статические ограничения
+конструкторов проверяются до генерации Rust; границы относительно
+конкретного Drawing, пустой Drawing при as_svg и второй append
+проверяются нативно с явной ошибкой. Эти ошибки ограниченного
+подмножества не заявлены как ошибки Python/drawsvg: библиотека
+в общем случае допускает соответствующие операции.
+
+Нет других фигур, атрибутов, произвольной разметки/CSS, файлов,
+сетевых ресурсов, ссылок, сохранения/растеризации, общего DOM,
+хранимых Rectangle, других методов, сравнения/булевой проверки
+или форматирования Drawing без as_svg. Полной совместимости или
+универсальной безопасности SVG не заявляется.
+
+Эталон: официальный [drawsvg 2.5.1](https://pypi.org/project/drawsvg/2.5.1/),
+`drawsvg-2.5.1-py3-none-any.whl`, SHA-256 `0792ffe1946e6f0d5aba1c2c90ac51cbc1a4a352a9a46b3fc56751197e6fc4e9`. Базовая библиотека не требует
+сторонних пакетов; опциональные raster/color extra не используются.
+Эталон исполняет только безопасные синтетические прямоугольники.
+CPython 3.12.16 и Rust 1.96 Linux x86_64, точное сравнение stdout
+debug/optimized, алиасы, перепривязки и повторная сериализация.
+Готовая программа не требует Python и сторонних Rust-библиотек.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6181,6 +6230,7 @@ python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-
 python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheels-directory
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
+python3 tests/drawsvg_conformance.py --reference /path/to/drawsvg-2.5.1-py3-none-any.whl
 python3 tests/svgpathtools_conformance.py --reference /path/to/svgpathtools-1.8.0-py2.py3-none-any.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --scipy /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --svgwrite /path/to/svgwrite-1.4.3-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl

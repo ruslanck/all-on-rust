@@ -65,6 +65,7 @@ STRING_CONSTANTS = {
 class Type(Enum):
     INT = ("int", "i128")
     FLOAT = ("float", "f64")
+    DRAWSVG_DRAWING = ("drawsvg Drawing", "py_drawsvg::Drawing")
     PIL_PIXEL = ("Pillow RGB pixel tuple[int, int, int]", "py_pillow::Pixel")
     CSS_SPECIFICITY = ("cssselect2 specificity tuple[int, int, int]", "py_cssselect2::Specificity")
     HSV = ("colorsys tuple[float, float, float]", "py_colorsys::Hsv")
@@ -564,6 +565,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
+    "drawsvg": ModuleAdapter({}, {"Drawing": 2, "Rectangle": 4}),
     "cairosvg": ModuleAdapter({}, {"svg2png": 1}),
     "tifffile": ModuleAdapter({}, {"imread": 1}),
     "png": ModuleAdapter({}, {"Reader": 1}),
@@ -733,6 +735,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
                 **({"required_use": "immediate PIL.Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y)); all positional literal ordinary ints, width/height 1..256, RGB 0..255, 0<=x<width, 0<=y<height. Native uniform RGB representation, pixel tuple print/str/len/bool/signed literal indexing; no stored images, dynamic arguments, options, other modes, mutation, comparison, decoding/encoding/save or I/O"} if name == "PIL" else {}),
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
+                **({"required_use": "Drawing(literal width,height), named Drawing bindings/aliases, append(inline Rectangle(literal x,y,width,height,fill=literal '#RRGGBB')), as_svg() after exactly one append; dimensions1..256, x/y0..255, all nonbool integer constants, rect inside drawing, six ASCII hex digits preserve case. Native shared state, append returns None, repeated as_svg snapshots exact SVG text. Static syntax/ranges and native containment/empty/repeated append checks; no stored Rectangle, other geometry/options/markup/resources/files/network/mutation apart from one append or drawing introspection/comparison/truth/formatting"} if name == "drawsvg" else {}),
                 **({"required_use": 'direct unshadowed print(base64.b64encode(cairosvg.svg2png(bytestring=literal bytes)).decode(\'ascii\')) exactly one positional print arg/default LF, no kwargs except bytestring constructor. Canonical ASCII <svg xmlns="http://www.w3.org/2000/svg" width="W" height="H"><rect x="X" y="Y" width="RW" height="RH" fill="#RRGGBB"/></svg> exact order/quotes/spaces, decimal 1..256 dimensions canonical, X/Y0..255, rect inside, 6 hex digits either case; max256 bytes. Native PNG RGB8 if fully opaque, RGBA8 otherwise transparent black background, exact decoded pixel semantics, not byte/base64 identity; deterministic stored DEFLATE, no other XML/CSS/links/entities/options/dynamic source/resources/files/stored result/byte introspection'} if name == "cairosvg" else {}),
                 **({"required_use": 'immediate tifffile.imread(inline io.BytesIO(one positional literal TIFF bytes)) .shape[signed literal axis -2..1], str(... .dtype), int(...[known signed literal row,column]); no stored ndarray/dtype/scalar/BytesIO source. Classic II/MM, magic42, IFD offset8 exactly ten sorted count1 tags 256/257/273/278/279 LONG, 258/259/262/277/284 SHORT with zero padding; width/height1..256, bits8/compression1/photometric1/samples1/planar1, rows=height, strip offset134, count=width*height, next IFD0, exact wire length134+pixels. Native revalidates entire wire and projects row-major grayscale8. No paths/files/network/multi-page/compression/metadata/dynamic input/other options/plugins/mutation or general TIFF decoder'} if name == "tifffile" else {}),
                 **({"required_use": "immediate Reader(bytes=literal PNG bytes).read()[0/1 or -4/-3] dimensions; [3/-1][literal greyscale/alpha/planes/bitdepth/interlace] or [3/-1]['size'][0/1/-2/-1]; unshadowed list(list(...read()[2/-2])[signed literal row index -256..255]) returns fresh list[int]. Entire PNG checked for every projection: grayscale8 color0 noninterlaced, dimensions1..256, wire <=1048576 bytes, <=1024 chunks, signature/IHDR/one or more consecutive IDAT/IEND only, no ancillary/trailing, strict CRC/zlib Adler32/default 32KiB window, filters0..4 and exact decoded row lengths, shared inflate <=4MiB. No filesystem/network/dynamic source, other options/format, stored reader/tuple/generator/meta/bytearray, arbitrary runtime or general malformed/diagnostic parity"} if name == "png" else {}),
@@ -978,6 +981,8 @@ class Scope:
             self.compiler.error(name, "cannot use a UTC timedelta as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.CONFIG:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.DRAWSVG_DRAWING:
+            self.compiler.error(name,"cannot use drawsvg Drawing as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.PIL_PIXEL:
             self.compiler.error(name, "cannot use Pillow pixel tuple as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.CSS_SPECIFICITY:
@@ -1096,6 +1101,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_drawsvg = False
         self.needs_cairosvg = False
         self.needs_tifffile = False
         self.needs_svgpathtools = False
@@ -1616,6 +1622,8 @@ class Compiler:
                 self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "drawsvg" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"drawsvg imports need a public ASCII name not shadowing builtins")
             if binding[0] == "cairosvg" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"cairosvg imports need a public ASCII name not shadowing builtins")
             if binding[0] == "tifffile" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2560,6 +2568,8 @@ class Compiler:
         raise AssertionError("unreachable")
 
     def truth(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.DRAWSVG_DRAWING:
+            self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
         if value.kind == Type.MARKUP:
             return f"({s}).truth()"
@@ -2603,6 +2613,8 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind == Type.DRAWSVG_DRAWING:
+            self.error(node,"drawsvg Drawing requires as_svg() for formatting")
         if value.kind == Type.MARKUP:
             return f"({value.text}).text()"
         if value.kind in (Type.CSS_SPECIFICITY,Type.PIL_PIXEL):
@@ -2762,6 +2774,8 @@ class Compiler:
     ) -> Value:
         if Type.MARKUP in (left.kind, right.kind):
             self.error(node, "Markup comparisons and identity are unsupported; use str(Markup) for ordinary string comparisons")
+        if Type.DRAWSVG_DRAWING in (left.kind,right.kind):
+            self.error(node,"drawsvg Drawing comparisons unsupported")
         if Type.PIL_PIXEL in (left.kind,right.kind):
             self.error(node,"whole Pillow pixel tuple comparisons unsupported")
         if Type.CSS_SPECIFICITY in (left.kind, right.kind):
@@ -6780,7 +6794,46 @@ class Compiler:
         vals=", ".join(f"{n}_i128" for n in (w,h,red,green,blue,x,y))
         return Value(Type.PIL_PIXEL,f"py_pillow::getpixel({vals}, {self.location(node)})")
 
+    def drawsvg_int(self,node:ast.AST,lo:int,hi:int)->int:
+        if not isinstance(node,ast.Constant) or type(node.value) is not int or not lo<=node.value<=hi:
+            self.error(node,"drawsvg requires nonbool integer literal in restricted bounds")
+        return node.value
+
+    def drawsvg_ctor(self,node:ast.Call)->Value:
+        if len(node.args)!=2 or node.keywords:
+            self.error(node,"drawsvg Drawing requires two positional literal dimensions")
+        w,h=(self.drawsvg_int(a,1,256) for a in node.args)
+        self.needs_drawsvg=True
+        return Value(Type.DRAWSVG_DRAWING,f"py_drawsvg::Drawing::new({w}_i128,{h}_i128,{self.location(node)})")
+
+    def drawsvg_method(self,node:ast.Call,scope:Scope)->Value:
+        receiver=self.require(self.expr(node.func.value,scope),Type.DRAWSVG_DRAWING,node.func.value)
+        if node.func.attr=="as_svg":
+            if node.args or node.keywords:
+                self.error(node,"drawsvg as_svg requires no arguments")
+            return Value(Type.STR,f"({receiver}).as_svg({self.location(node)})")
+        if node.func.attr!="append" or len(node.args)!=1 or node.keywords:
+            self.error(node,"drawsvg Drawing only supports append(inline Rectangle(...)) and as_svg()")
+        rect=node.args[0]
+        if (not isinstance(rect,ast.Call) or self.module_member(rect.func)!=("drawsvg","Rectangle")
+                or len(rect.args)!=4 or len(rect.keywords)!=1 or rect.keywords[0].arg!="fill"):
+            self.error(rect,"drawsvg append requires inline Rectangle(x,y,width,height,fill=literal hex color)")
+        x,y,w,h=(self.drawsvg_int(a,0 if i<2 else 1,255 if i<2 else 256) for i,a in enumerate(rect.args))
+        fill=rect.keywords[0].value
+        if not isinstance(fill,ast.Constant) or type(fill.value) is not str or not re.fullmatch(r"#[0-9A-Fa-f]{6}",fill.value):
+            self.error(fill,"drawsvg requires literal #RRGGBB fill")
+        color=rust_string(fill.value)
+        return Value(Type.NONE,f"({receiver}).append({x}_i128,{y}_i128,{w}_i128,{h}_i128,{color},{self.location(node)})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.module_member(node.func)==("drawsvg","Drawing"):
+            return self.drawsvg_ctor(node)
+        if self.module_member(node.func)==("drawsvg","Rectangle"):
+            self.error(node,"drawsvg Rectangle only supported inline in Drawing.append")
+        if (isinstance(node.func,ast.Attribute)
+                and isinstance(receiver:=node.func.value,ast.Name)
+                and receiver.id in scope.variables and scope.variables[receiver.id].kind==Type.DRAWSVG_DRAWING):
+            return self.drawsvg_method(node,scope)
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func) == ("svgpathtools", "parse_path")):
             return self.svgpathtools_length(node)
@@ -8617,6 +8670,8 @@ class Compiler:
                 self.error(node, "module annotations with pygments require an unshadowed __annotations__")
             if any(mod == "PIL" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
+            if any(mod == "drawsvg" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with drawsvg require an unshadowed __annotations__")
             if any(mod == "cairosvg" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with cairosvg require an unshadowed __annotations__")
             if any(mod == "tifffile" for mod, _ in self.imports.values()):
@@ -9647,6 +9702,7 @@ class Compiler:
                                          (self.needs_svgwrite, "py_svgwrite", "svgwrite.rs"),
                                          (self.needs_tifffile, "py_tifffile", "tifffile.rs"),
                                          (self.needs_cairosvg, "py_cairosvg", "cairosvg.rs"),
+                                         (self.needs_drawsvg, "py_drawsvg", "drawsvg.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),
