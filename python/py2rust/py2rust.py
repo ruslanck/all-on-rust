@@ -72,6 +72,9 @@ class Type(Enum):
     COMPLEX = ("complex", "py_rt::Complex")
     BOOL = ("bool", "bool")
     STR = ("str", "String")
+    QRCODE = ("qrcode.QRCode", "py_qrcode::Code")
+    QRMATRIX = ("qrcode matrix", "py_qrcode::Matrix")
+    QRROW = ("qrcode matrix row", "py_qrcode::Row")
     MARKUP = ("markupsafe.Markup", "py_markupsafe::Markup")
     NONE = ("None", "()")
     INT_LIST = ("list[int]", "py_rt::IntList")
@@ -574,6 +577,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "imageio": ModuleAdapter({}, {"imread": 1}),
     "imageio_ffmpeg": ModuleAdapter({}, {"count_frames_and_secs": 1}),
     "svgwrite": ModuleAdapter({}, {"Drawing": 0}),
+    "qrcode": ModuleAdapter({"ERROR_CORRECT_L": Value(Type.INT,"1_i128")}, {"QRCode": 0}),
     "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
@@ -742,6 +746,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate TTFont(io.BytesIO(literal bytes),checkChecksums=2).getBestCmap()[literal Unicode scalar nonbool int] or unshadowed len(...); wire<=16384, canonical TrueType SFNT1.0 six sorted tables cmap/glyf/head/loca/maxp/post, contiguous aligned zero pad/checksums incl head adjustment and global sum, fixed synthetic head/no outlines, maxp v1 numGlyphs1..64 all other fields zero, short all-zero loca and empty glyf, post format2 .notdef and sequential unique custom ASCII identifiers1..32, cmap single Windows platform3 encoding10 format12 lang0 sorted singleton scalar groups0..64 valid nonzero glyph IDs, missing key KeyError decimal. No arbitrary fonts, outlines/instructions/shaping, dynamic bytes, files/network, options, stored font/cmap or other APIs'} if name == "fontTools" else {}),
                 **({"required_use": 'immediate parse_path(one positional literal ASCII str).length() without options; 1..128 source bytes, exactly one explicit absolute M x y L x y segment, tokens separated by SP/TAB/LF/CR (optional same outer whitespace), coordinates canonical 1..4 decimal digits optional +/- including signed zero, no leading zero except 0, magnitude<=1024, exact f64 Euclidean length including 0.0 on tested Linux CPython/Rust hypot. No decimal/exponent, comma, adjacent commands, implicit/multiple/relative segments, curves/arcs/closepath, dynamic data, stored path, SVG document/rendering, files/network or other API'} if name == "svgpathtools" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
+                **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
                 **({"required_use": "immediate Drawing().rect(insert=(x,y),size=(w,h),fill='#RRGGBB').tostring(); exact keyword set in any order, or two positional literal tuples and only fill keyword; zero-argument Drawing() and tostring(), ordinary nonbool signed integer literals x/y -1000000..1000000, w/h 0..1000000, exact ASCII '#' + six hex digits with case preserved. Serialize one rect element string only, exact sorted fill/height/width/x/y attributes, decimal integers, double quotes, self-closing space, no namespace or final LF; no stored drawing/rectangle, full document/DOM, dynamic values, other modes/options/attributes, arbitrary XML/CSS/refs/paths, rendering or I/O"} if name == "svgwrite" else {}),
                 **({"required_use": "immediate count_frames_and_secs(one literal positional 'clip.avi')[signed literal 0/-2 or 1/-1] returns ordinary int frame count or float seconds; Linux x86_64 owner-private cwd0700, owned nonsymlink regular single-link fixed basename, O_PATH/NOFOLLOW verified inode reopened via procfs, bounded read-only <=4194304 bytes, no same-UID mutation/race. Strict synthetic RIFF AVI only: RIFF AVI form, LIST hdrl(avih56, LIST strl(strh56,strf40)), LIST movi of exact 00db frame chunks and no other data/index/audio; single positive-height DIB BGR24, width/height1..64, frames1..256, integer fps in 1,2,4,5,10,20,25,50,100; exact main/stream/bitmap header fields, aligned stride and frame sizes/count, duration n/fps (pinned FFmpeg hundredths). No stored tuple, other filename/paths, options, codecs, generic AVI, rendering/playback, writes, network, subprocess or runtime FFmpeg"} if name == "imageio_ffmpeg" else {}),
                 **({"required_use": "immediate imageio.v3.imread(one explicit literal PNG bytes, extension='.png', plugin='pillow' both required) .shape[signed literal axis -3..2] -> int, str(... .dtype) -> 'uint8', int(...[known signed literal row,column,channel]) -> ordinary int; no stored ndarray/dtype/NumPy scalar. Strict PNG wire <=1048576 bytes, 1..256 width/height, RGB8 noninterlaced color2, compression/filter method0, exactly signature + IHDR13 + 1..1022 consecutive IDAT (combined nonempty) + empty final IEND, max1024 chunks, CRC all chunks, no ancillary/trailing, default32KiB dictionary-free zlib with strict DEFLATE/Adler32 and exact decoded scanlines, filters0..4, row-major RGB. Literal framing/CRC/IHDR/index checked before emission; bounded native full decode validates compression/filter and scanlines. No paths/files/network, dynamic input, arbitrary plugins/options, full ndarray API or general image decoder"} if name == "imageio" else {}),
@@ -983,6 +988,8 @@ class Scope:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.DRAWSVG_DRAWING:
             self.compiler.error(name,"cannot use drawsvg Drawing as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.QRCODE,Type.QRMATRIX,Type.QRROW):
+            self.compiler.error(name,"cannot use qrcode objects as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.PIL_PIXEL:
             self.compiler.error(name, "cannot use Pillow pixel tuple as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.CSS_SPECIFICITY:
@@ -1111,6 +1118,7 @@ class Compiler:
         self.needs_imageio = False
         self.needs_imageio_ffmpeg = False
         self.needs_svgwrite = False
+        self.needs_qrcode = False
         self.needs_pillow = False
         self.needs_jinja2 = False
         self.needs_pygments = False
@@ -1309,6 +1317,9 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name in ("qrcode.util","qrcode.constants"):
+                    bindings.append((alias,("qrcode","<util>" if alias.name.endswith(".util") else "<constants>") if alias.asname else ("qrcode",None)))
+                    continue
                 if alias.name == "importlib.resources":
                     # Context-only bindings; these never expose a general importlib adapter.
                     bindings.append((alias, ("tzdata", "<resources>" if alias.asname else "<importlib>")))
@@ -1411,7 +1422,25 @@ class Compiler:
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            if module == "importlib":
+            if module == "qrcode":
+                for alias in node.names:
+                    if alias.name in ("util","constants"):
+                        bindings.append((alias,("qrcode","<"+alias.name+">")))
+                    elif alias.name in ("QRCode","ERROR_CORRECT_L"):
+                        bindings.append((alias,("qrcode",alias.name)))
+                    else:
+                        self.error(alias,"qrcode exposes only QRCode, ERROR_CORRECT_L, util and constants")
+            elif module == "qrcode.util":
+                for alias in node.names:
+                    if alias.name not in ("QRData","MODE_8BIT_BYTE"):
+                        self.error(alias,"qrcode.util exposes only QRData and MODE_8BIT_BYTE")
+                    bindings.append((alias,("qrcode","<"+alias.name+">")))
+            elif module == "qrcode.constants":
+                for alias in node.names:
+                    if alias.name!="ERROR_CORRECT_L":
+                        self.error(alias,"qrcode.constants exposes only ERROR_CORRECT_L")
+                    bindings.append((alias,("qrcode","ERROR_CORRECT_L")))
+            elif module == "importlib":
                 for alias in node.names:
                     if alias.name != "resources":
                         self.error(alias, "importlib supports only resources for the tzdata UTC subset")
@@ -1560,6 +1589,8 @@ class Compiler:
             name = binding[0] if binding in (FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding==IMAGEIO_PACKAGE:
                 name=alias.asname or "imageio"
+            if binding==("qrcode",None) and alias.name in ("qrcode.util","qrcode.constants"):
+                name="qrcode"
             if binding == MSGSPEC_PACKAGE and alias.name == "msgspec.json":
                 name = "msgspec"
             if binding == RUAMEL_PACKAGE:
@@ -1616,6 +1647,8 @@ class Compiler:
                 self.error(alias, "pygments imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "PIL" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "PIL imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "qrcode" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"qrcode imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "svgwrite" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"svgwrite imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio_ffmpeg" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1902,8 +1935,18 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("qrcode","<util>") and node.attr in ("QRData","MODE_8BIT_BYTE"):
+                    return "qrcode","<"+node.attr+">"
+                if binding==("qrcode","<constants>") and node.attr=="ERROR_CORRECT_L":
+                    return "qrcode",node.attr
                 if binding is not None and binding[1] is None:
                     return binding[0], node.attr
+            elif (isinstance(receiver,ast.Attribute) and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("qrcode",None)):
+                if receiver.attr=="util" and node.attr in ("QRData","MODE_8BIT_BYTE"):
+                    return "qrcode","<"+node.attr+">"
+                if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
+                    return "qrcode",node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "template"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == MAKO_PACKAGE):
@@ -2441,6 +2484,10 @@ class Compiler:
                 method = ("table" if isinstance(field, TomlTableType) else
                           {Type.INT: "int", Type.BOOL: "boolean", Type.STR: "string"}[field])
                 return Value(field, f"({obj.text}).{method}({rust_string(key.value)})")
+            if obj.kind in (Type.QRMATRIX,Type.QRROW):
+                index=self.cssselect2_index(key,-21,20,"qrcode matrix")
+                return Value(Type.QRROW if obj.kind==Type.QRMATRIX else Type.BOOL,
+                             f"({obj.text}).at({index}_i128, {self.location(node)})")
             if obj.kind == Type.PIL_PIXEL:
                 index=self.cssselect2_index(key,INT_MIN,INT_MAX,"Pillow pixel tuple")
                 rendered="i128::MIN" if index==INT_MIN else f"{index}_i128"
@@ -2571,6 +2618,10 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind==Type.QRCODE:
+            self.error(node,"qrcode QRCode object truth is outside subset")
+        if value.kind in (Type.QRMATRIX,Type.QRROW):
+            return f"{{ let _ = {s}; true }}"
         if value.kind == Type.MARKUP:
             return f"({s}).truth()"
         if value.kind in (Type.CSS_SPECIFICITY,Type.PIL_PIXEL):
@@ -2613,6 +2664,10 @@ class Compiler:
         return f"{{ {s}; false }}"
 
     def stringify(self, value: Value, node: ast.AST) -> str:
+        if value.kind==Type.QRCODE:
+            self.error(node,"qrcode QRCode object display is unsupported; use get_matrix()")
+        if value.kind in (Type.QRMATRIX,Type.QRROW):
+            return f"({value.text}).text()"
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing requires as_svg() for formatting")
         if value.kind == Type.MARKUP:
@@ -2776,6 +2831,8 @@ class Compiler:
             self.error(node, "Markup comparisons and identity are unsupported; use str(Markup) for ordinary string comparisons")
         if Type.DRAWSVG_DRAWING in (left.kind,right.kind):
             self.error(node,"drawsvg Drawing comparisons unsupported")
+        if any(v.kind in (Type.QRCODE,Type.QRMATRIX,Type.QRROW) for v in (left,right)):
+            self.error(node,"qrcode object/matrix/row comparison or identity outside subset")
         if Type.PIL_PIXEL in (left.kind,right.kind):
             self.error(node,"whole Pillow pixel tuple comparisons unsupported")
         if Type.CSS_SPECIFICITY in (left.kind, right.kind):
@@ -3363,6 +3420,8 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if arg.kind in (Type.QRMATRIX,Type.QRROW):
+                return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind == Type.MARKUP:
                 return Value(Type.INT, f"({arg.text}).len()")
             if arg.kind in (Type.CSS_SPECIFICITY,Type.PIL_PIXEL):
@@ -5683,6 +5742,44 @@ class Compiler:
         self.needs_tifffile=True
         return 'b"'+''.join(f"\\x{n:02x}" for n in wire)+'"',h,w
 
+    def qrcode_constructor(self,node:ast.Call)->Value:
+        settings={"version":1,"box_size":1,"border":0,"mask_pattern":0}
+        if (node.args or len(node.keywords)!=5 or {k.arg for k in node.keywords}!=set(settings)|{"error_correction"}):
+            self.error(node,"qrcode requires explicit version=1,error_correction=ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0")
+        opts={k.arg:k.value for k in node.keywords}
+        if (any(not isinstance(opts[k],ast.Constant) or type(opts[k].value) is not int or opts[k].value!=v
+                for k,v in settings.items()) or self.module_member(opts["error_correction"])!=("qrcode","ERROR_CORRECT_L")):
+            self.error(node,"qrcode requires literal fixed version1-L mask0 box1 border0")
+        self.needs_qrcode=True
+        return Value(Type.QRCODE,"py_qrcode::Code::new()")
+
+    def qrcode_method(self,node:ast.Call,scope:Scope,receiver:ast.Name)->Value:
+        code=self.require(self.expr(receiver,scope),Type.QRCODE,receiver)
+        method=node.func.attr
+        if method=="add_data":
+            if (len(node.args)!=1 or len(node.keywords)!=1 or node.keywords[0].arg!="optimize"
+                    or not isinstance(node.keywords[0].value,ast.Constant)
+                    or type(node.keywords[0].value.value) is not int or node.keywords[0].value.value!=0):
+                self.error(node,"qrcode add_data requires one inline forced QRData and optimize=0")
+            data=node.args[0]
+            if (not isinstance(data,ast.Call) or self.module_member(data.func)!=("qrcode","<QRData>")
+                    or len(data.args)!=1 or len(data.keywords)!=1 or data.keywords[0].arg!="mode"
+                    or self.module_member(data.keywords[0].value)!=("qrcode","<MODE_8BIT_BYTE>")):
+                self.error(data,"qrcode requires inline QRData(literal bytes,mode=MODE_8BIT_BYTE)")
+            arg=data.args[0]
+            if not (isinstance(arg,ast.Constant) and type(arg.value) is bytes and 1<=len(arg.value)<=17 and arg.value.isascii()):
+                self.error(arg,"qrcode requires literal 1..17 ASCII bytes")
+            escaped="".join(f"\\x{n:02x}" for n in arg.value)
+            return Value(Type.NONE,f'({code}).add_data(b"{escaped}", {self.location(node)})')
+        if method=="make":
+            if (node.args or len(node.keywords)!=1 or node.keywords[0].arg!="fit"
+                    or not isinstance(node.keywords[0].value,ast.Constant) or node.keywords[0].value.value is not False):
+                self.error(node,"qrcode make requires fit=False literal")
+            return Value(Type.NONE,f"({code}).make({self.location(node)})")
+        if method=="get_matrix" and not node.args and not node.keywords:
+            return Value(Type.QRMATRIX,f"({code}).matrix({self.location(node)})")
+        self.error(node,"qrcode supports only add_data, make, get_matrix in the bounded subset")
+
     def svgwrite_rect(self,node:ast.Call,rect:ast.Call,ctor:ast.Call)->Value:
         if (ctor.args or ctor.keywords or rect.func.attr!="rect" or node.func.attr!="tostring"
                 or node.args or node.keywords):
@@ -7971,6 +8068,13 @@ class Compiler:
             self.error(node,"CairoSVG supports only immediate printed Base64 PNG text")
         if binding == ("tifffile","imread"):
             self.error(node,"tifffile requires immediate shape/dtype/int(pixel) projection")
+        if binding==("qrcode","QRCode"):
+            return self.qrcode_constructor(node)
+        if binding==("qrcode","<QRData>"):
+            self.error(node,"qrcode QRData requires immediate add_data(...,optimize=0)")
+        if (isinstance(node.func,ast.Attribute) and isinstance(receiver:=node.func.value,ast.Name)
+                and receiver.id in scope.variables and scope.variables[receiver.id].kind==Type.QRCODE):
+            return self.qrcode_method(node,scope,receiver)
         if binding == ("svgwrite", "Drawing"):
             self.error(node,"svgwrite requires immediate Drawing().rect(...).tostring()")
         if binding == ("imageio_ffmpeg", "count_frames_and_secs"):
@@ -8676,6 +8780,8 @@ class Compiler:
                 self.error(node,"module annotations with cairosvg require an unshadowed __annotations__")
             if any(mod == "tifffile" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with tifffile require an unshadowed __annotations__")
+            if any(mod == "qrcode" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with qrcode require an unshadowed __annotations__")
             if any(mod == "svgwrite" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with svgwrite require an unshadowed __annotations__")
             if any(mod == "imageio_ffmpeg" for mod, _ in self.imports.values()):
@@ -9700,6 +9806,8 @@ class Compiler:
                                          (self.needs_imageio, "py_imageio", "imageio.rs"),
                                          (self.needs_imageio_ffmpeg, "py_imageio_ffmpeg", "imageio_ffmpeg.rs"),
                                          (self.needs_svgwrite, "py_svgwrite", "svgwrite.rs"),
+                                         (self.needs_qrcode, "py_qr_v1", "qr_v1.rs"),
+                                         (self.needs_qrcode, "py_qrcode", "qrcode.rs"),
                                          (self.needs_tifffile, "py_tifffile", "tifffile.rs"),
                                          (self.needs_cairosvg, "py_cairosvg", "cairosvg.rs"),
                                          (self.needs_drawsvg, "py_drawsvg", "drawsvg.rs"),

@@ -4846,6 +4846,49 @@ debug/optimized, алиасы, перепривязки и повторная с
 Готовая программа не требует Python и сторонних Rust-библиотек.
 Windows не проверен.
 
+## qrcode: настоящий ограниченный QR Code v1-L mask 0 (8.3.1)
+
+~~~python
+from qrcode import QRCode, ERROR_CORRECT_L
+from qrcode.util import QRData, MODE_8BIT_BYTE
+q = QRCode(version=1, error_correction=ERROR_CORRECT_L, box_size=1, border=0, mask_pattern=0)
+q.add_data(QRData(b'HELLO', mode=MODE_8BIT_BYTE), optimize=0)
+q.make(fit=False)
+print(q.get_matrix())
+print(len(q.get_matrix()), q.get_matrix()[0][0])
+~~~
+
+Ровно пять именованных параметров QRCode с указанными литеральными
+значениями, error_correction — импортированный ERROR_CORRECT_L
+(доступен через qrcode или qrcode.constants, включая псевдонимы).
+Один QRCode в именованной переменной, псевдонимы разделяют состояние.
+Один вызов add_data с непосредственным QRData(литерал bytes из 1..17
+ASCII байт 0..127, mode=импортированный MODE_8BIT_BYTE), optimize=0.
+Явно принудительный byte mode, включая numeric/alphanumeric-looking
+байты, без автоматического выбора режима. Затем ровно один make(fit=False),
+только после него get_matrix() без аргументов. Native guard отклоняет
+неверный порядок, повторные add_data/make. Нет пустых данных,
+байтов >127, Unicode, ECI, dynamic/options/других версий/ECC/масок.
+
+Алгоритм нативного Rust: 4-bit byte-mode, 8-bit count, payload MSB-first,
+terminator, byte padding, чередующиеся EC/11 до 19 data codewords;
+GF(256) с полиномом 0x11d, генератор Reed-Solomon 7 roots alpha^0..6,
+7 ECC codewords. Построение finder/separators/timing, тёмного модуля,
+BCH формата L-mask0 и zigzag-размещение 208 бит с mask (x+y)%2==0.
+Не используется готовая матрица/предварительно вычисленное содержимое.
+Результат — отдельная неизменяемая нативная матрица 21x21 bool и
+строка из 21 bool (read-only snapshots). Разрешено хранение/aliases,
+print/str/plain f-string, len/truth, известный signed literal индекс
+-21..20 (nonbool) для строки/ячейки. Вывод точно как Python bool lists.
+Нет изменения/итерации/сравнения/identity, общего ndarray/list API,
+QRData storage, экспорта/изображений/файлов/сети или иных API.
+
+Эталон: официальный [qrcode 8.3.1](https://pypi.org/project/qrcode/8.3.1/),
+wheel `qrcode-8.3.1-py3-none-any.whl`, SHA-256
+`2676ce398e63997f1b56398940dd7371188de4953c6443f42f4d039f17a0f905`.
+Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
+без установки; Windows не проверен. Никаких Python-зависимостей у результата.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6232,6 +6275,7 @@ python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
 python3 tests/drawsvg_conformance.py --reference /path/to/drawsvg-2.5.1-py3-none-any.whl
 python3 tests/svgpathtools_conformance.py --reference /path/to/svgpathtools-1.8.0-py2.py3-none-any.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --scipy /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --svgwrite /path/to/svgwrite-1.4.3-py3-none-any.whl
+python3 tests/qrcode_conformance.py --reference /path/to/qrcode-8.3.1-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
