@@ -324,6 +324,7 @@ def main():
                 "itertools": ([], ["repeat", "islice"]),
                 "csv": ([], ["reader"]),
                 "json": ([], ["dumps"]),
+                "msgspec": ([], ["decode", "encode"]),
                 "msgpack": ([], ["packb", "unpackb"]),
                 "ujson": ([], ["dumps", "loads"]),
                 "orjson": ([], ["dumps", "loads"]),
@@ -681,6 +682,8 @@ def main():
                     expected["required_use"] = 'packb(one positional typed str/bytes/int, optional literal bool use_bin_type, default True; payload <=4096 bytes, int [-2^63,2^64-1]); unpackb(one literal bytes <=4101 bytes, optional literal bool raw, default False; exactly one valid str/raw/bin/int scalar, payload <=4096 bytes, UTF-8 scalar str when raw=False); no collections, float/bool/null, trailing bytes, dynamic unpack, other options or APIs'
                 if name == "ujson":
                     expected["required_use"] = 'dumps(one inline literal dict; optional literal bool ensure_ascii/escape_forward_slashes), 0..64 unique Unicode-scalar literal str keys, literal str/signed i128/bool/None values, <=4096 total UTF-8 bytes of keys/string values; loads(one literal valid flat JSON object str <=4096 UTF-8 bytes), <=64 unique decoded keys, scalar values only; immediate known key subscript or direct len/bool; no stored mapping, duplicates, nested objects, arrays, floats, malformed JSON or other API'
+                if name == "msgspec":
+                    expected["required_use"] = 'msgspec.json.encode(one positional typed str <=4096 UTF-8 bytes, signed i128 int, bool, None or flat list[int] <=4096 elements) returns compact UTF-8 bytes; decode(one literal str/UTF-8 bytes <=4096 bytes; valid JSON null/bool/i128/Unicode scalar str/flat int-list, optional literal type=int/bool/str/list[int] exactly matching inferred type, unshadowed builtins); no floats, bytes encode, other options, dynamic decode, maps, nested values, surrogate code points, schemas or other API'
                 if name == "json":
                     expected["required_use"] = "dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False)"
                 if name == "stringprep":
@@ -6491,6 +6494,57 @@ print(d(-9223372036854775808), d(18446744073709551615))
             path.write_text(oj+'print(1)\n',encoding='utf-8');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_orjson' not in b.stdout
         check('orjson: unused imports do not embed serializer',orjson_lazy)
+        ms = "import msgspec as m\nimport msgspec.json as j\nfrom msgspec import json as jj\nfrom msgspec.json import encode as e,decode as d\n"
+        def msgspec_native():
+            folder,path=case(ms+"""
+def first() -> int:
+    print("first")
+    return -2
+print(m.json.encode(True), j.encode(-170141183460469231731687303715884105728))
+print(jj.encode("a\\t\\n\\x7f🦀"), e([1,first(),3]), e(None))
+a=d(b'[1, -2, 3]',type=list[int])
+b=a
+print(a,b,e(a),len(a))
+print(d('  "\\\\ud83e\\\\udd80\\\\t" \\n', type=str),j.decode(b'false',type=bool))
+print(d('null'),d('18446744073709551616',type=int))
+""")
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_msgspec' in rust.read_bytes() and b'mod py_simplejson' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            expected=("b'true' b'-170141183460469231731687303715884105728'\nfirst\n"+
+                      repr(b'"a\\t\\n\x7f\xf0\x9f\xa6\x80"')+" b'[1,-2,3]' b'null'\n"
+                      +"[1, -2, 3] [1, -2, 3] b'[1,-2,3]' 3\n🦀\t False\nNone 18446744073709551616\n")
+            assert got.returncode==0 and not got.stderr and got.stdout==expected.encode(),desc(got)
+        check('msgspec: native compact bytes and typed/untyped literal scalar/list decode',msgspec_native)
+        for statement in (
+            "e()", "e(1,2)", "e(obj=1)", "e(1,order='sorted')", "e(*[1])",
+            "e(1.5)", "e(1j)", "e(b'x')", "e({'x':1})", "e([True])","e([1,'x'])","e([[1]])",
+            "e('\\ud800')","e("+repr('x'*4097)+")",
+            "e("+repr([0]*4097)+")",
+            "d()", "d('1',2)", "d(buf='1')", "d('1',strict=False)", "d(*['1'])", "d('1'+'2')",
+            "d('{}')", "d('[1,true]')", "d('[[]]')", "d('1.5')", "d('NaN')", "d('Infinity')",
+            "d('-170141183460469231731687303715884105729')", "d('170141183460469231731687303715884105728')",
+            "d('01')", "d('+1')", "d('true false')","d('')","d('\\ufeff1')","d(b'\\xff')",
+            "d("+repr('"\\ud800"')+")", "d("+repr('"\\udc00"')+")", "d("+repr('"\ud800"')+")",
+            "d(" + repr(' '*4096+'1') + ")",
+            "d('true',type=int)", "d('1',type=bool)", "d('1',type=str)", "d('1',type=list[int])",
+            "d('1',type=float)", "d('1',type=None)", "d('1',type=int,strict=True)", "d('[]',type=list[str])",
+            "d('1',type=int,type=int)", "d('1',type='int')","m.encode(1)","m.json.Encoder()",
+            "e(open('MUST_NOT_EXIST','w'))","d(open('MUST_NOT_EXIST','w'))",
+            "from msgspec import *","from msgspec import encode","from msgspec.json import *",
+            "from msgspec.json import Encoder","import msgspec as print",
+            "from msgspec.json import encode as __builtins__","m=1","e=2",
+        ):
+            check('msgspec: atomic reject '+statement[:90],rejection,ms+statement+'\n',line=5,marker='MUST_NOT_EXIST')
+        def msgspec_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(ms+'print(1)\n',encoding='utf-8');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_msgspec' not in b.stdout
+        check('msgspec: unused imports do not embed serializer',msgspec_lazy)
         tl = "from tomllib import loads as parse\n"
         check("tomllib: look up typed root and table keys with alias", positive, tl + """
 x = parse('color="blue"\\n[room]\\nChecked=true\\nlevel=+1_000')

@@ -3047,6 +3047,52 @@ SHA-256 `c4d5bbdbea8f5669b3a734d6c226772804fb120848f99cbe63a0ddee63b049c9`.
 скомпилированный Rust не требует Python или сторонних crate.
 Windows не проверен.
 
+## msgspec: JSON-подмножество msgspec 0.23.0
+
+~~~python
+import msgspec
+from msgspec.json import encode, decode
+print(encode([1, -2, 3]))  # b'[1,-2,3]'
+data = msgspec.json.decode(b'[1, -2, 3]', type=list[int])
+print(data, decode('"desk"'))
+~~~
+
+`msgspec.json.encode` принимает одно позиционное типизированное
+выражение: str (до 4096 байт UTF-8), signed i128 int, bool, None
+или плоский list[int] (до 4096 элементов). Результат — immutable
+bytes с компактным UTF-8 JSON, сохраняется порядок списка,
+стандартное экранирование управляющих символов ASCII,
+кавычек и обратной косой черты, остальной Unicode без экранирования.
+Значение вычисляется один раз; слишком длинные литеральные
+строки/списки отвергаются при переводе, динамические — при выполнении.
+Для скаляров используется проверенный общий модуль json.rs;
+компактная сериализация списка выполняется в Rust.
+
+`msgspec.json.decode` принимает только один литеральный str или
+bytes в строгом UTF-8 до 4096 байт: корректный JSON-скаляр
+null/bool/signed i128/Unicode scalar str либо плоский массив i128.
+Допускается один именованный параметр `type=` только в форме
+непереопределённого встроенного `int`, `bool`, `str`, `list[int]`,
+с точным совпадением типа JSON без преобразований; mismatch
+отвергается при переводе. Результаты массивов — свежие обычные
+нативные IntList с поддерживаемыми операциями и алиасами.
+Поддерживаются обычные JSON-экранирования, валидные surrogate
+pairs, пробелы SP/TAB/LF/CR. В переводчике определяется только
+тип и допустимость; разбор исходной строки выполняет ранее
+проверенный нативный parser simplejson.rs. Некорректный и
+неподдерживаемый JSON отвергается при переводе, без утверждения
+совместимости с DecodeError/ValidationError.
+Нет float, bytes при encode, смешанных/вложенных массивов,
+объектов, динамического JSON, schemas/Struct, coercion,
+Encoder/Decoder, опций или иных API.
+
+Проверено на CPython 3.12.16 Linux x86_64 с официальным
+[msgspec 0.23.0](https://pypi.org/project/msgspec/0.23.0/),
+колесо `msgspec-0.23.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl`,
+SHA-256 `c08f294663135183bd633efd843645687285a445054a876c37506d4e9de7d80b`.
+Колесо только для независимой проверки; скомпилированный Rust
+не использует Python, msgspec или сторонние crates. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4387,6 +4433,7 @@ python3 tests/tzdata_conformance.py --reference /path/to/tzdata-2026.6-py2.py3-n
 python3 tests/yaml_conformance.py --reference /path/to/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/ruamel_yaml_conformance.py --reference /path/to/ruamel_yaml-0.19.1-py3-none-any.whl
 python3 tests/orjson_conformance.py --reference /path/to/orjson-3.13.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+python3 tests/msgspec_conformance.py --reference /path/to/msgspec-0.23.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/tomli_w_conformance.py --reference /path/to/tomli_w-1.2.0-py3-none-any.whl
 python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
 python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl

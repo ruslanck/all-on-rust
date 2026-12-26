@@ -322,6 +322,7 @@ PENDULUM_REQUIRED_USE = 'immediate date(year, month, day).add(days=n).isoformat(
 DATEPARSER_REQUIRED_USE = "immediate parse(one positional str, languages=['en']).isoformat(); exact valid Gregorian ASCII YYYY-MM-DD, years 0001..9999; naive midnight ISO timestamp; no invalid dates, other parser forms, languages, arguments, stored datetime objects or APIs"
 RUAMEL_IMPORT = "ruamel.yaml"
 RUAMEL_PACKAGE = ("ruamel.yaml", "<package>")
+MSGSPEC_PACKAGE = ("msgspec", "<json-package>")
 RUAMEL_REQUIRED_USE = "immediate YAML(typ='safe').load(one positional literal str); 1..4096 ASCII bytes, signed decimal i128 (leading zeros decimal), exact true/True/TRUE false/False/FALSE, null/Null/NULL/~, alphabetic words separated by spaces (YAML 1.2 yes/on are strings); returns native int/bool/None/str; no dynamic input, other scalar forms, collections, tags, anchors, aliases, directives, streams, saved loaders, options or APIs"
 PARSEDATETIME_REQUIRED_USE = 'immediate Calendar().parse(one str, sourceTime=inline naive datetime(3..6 positional signed i32 literals))[1] or [0][literal 0..8]; strict valid ASCII YYYY-MM-DD target year 1000..9999, source Gregorian years 0001..9999; successful date-only status and numeric struct_time fields, preserving source clock and weekday/year-day; no relative/invalid targets, clocks, options, stored objects or APIs'
 YAML_REQUIRED_USE = 'safe_load(one positional explicit str literal): canonical ASCII signed i128 decimal or YAML 1.1 true/false/yes/no/on/off in lower/title/upper case, optional LF or LF...LF; safe_dump(one positional int or bool expression): exact canonical scalar with LF...LF; no other types, grammar, documents, tags, aliases, streams, options or API'
@@ -528,6 +529,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "xml": ModuleAdapter({}, {"fromstring": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "json": ModuleAdapter({}, {"dumps": 1}),
+    "msgspec": ModuleAdapter({}, {"encode": 1, "decode": 1}),
     "msgpack": ModuleAdapter({}, {"packb": 1, "unpackb": 1}),
     "ujson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
@@ -773,6 +775,7 @@ def capabilities() -> dict:
                 **({"required_use": 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'} if name == "toml" else {}),
                 **({"required_use": 'loads(one positional ASCII TOML literal <=4096 bytes); LF/CRLF, spaces, comments, bare names 1..64, unique one-level tables and keys, canonical signed decimal i128/bool/restricted quoted ASCII str without escapes; known literal subscripts, len/truth, read-only; no files, duplicates or other syntax/API'} if name == "tomli" else {}),
                 **({"required_use": 'dumps(one positional str/int/bool/None or inline flat dict 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and scalar values), returns bytes; str <=4096 UTF-8 bytes, int [-2^63,2^64-1], left-to-right once, default compact UTF-8; loads(one literal str/UTF-8 bytes <=4096 bytes, valid JSON scalar only str/int/bool/null in same range); no floats, arrays, nested values, duplicate keys, dynamic loads, surrogate code points, kwargs or other API'} if name == "orjson" else {}),
+                **({"required_use": 'msgspec.json.encode(one positional typed str <=4096 UTF-8 bytes, signed i128 int, bool, None or flat list[int] <=4096 elements) returns compact UTF-8 bytes; decode(one literal str/UTF-8 bytes <=4096 bytes; valid JSON null/bool/i128/Unicode scalar str/flat int-list, optional literal type=int/bool/str/list[int] exactly matching inferred type, unshadowed builtins); no floats, bytes encode, other options, dynamic decode, maps, nested values, surrogate code points, schemas or other API'} if name == "msgspec" else {}),
                 **({"required_use": 'dumps(one positional inline dict display of 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and typed str/i128/bool values); each value evaluated once in order, str <=4096 UTF-8 bytes; default key quoting and escaping, no kwargs, duplicates, floats, unpacking, nested values, files or other API'} if name == "tomli_w" else {}),
                 **({"required_use": 'immediate dumps(parse(one positional ASCII TOML literal <=4096 bytes)); printable ASCII, LF/CRLF, comments, unique bare keys and one-level tables, canonical signed decimal i128/bool/restricted quoted str without escapes; unchanged source only, no stored documents or other grammar/API'} if name == "tomlkit" else {}),
                 **({"required_use": 'dumps(one inline literal dict; optional literal bool ensure_ascii/escape_forward_slashes), 0..64 unique Unicode-scalar literal str keys, literal str/signed i128/bool/None values, <=4096 total UTF-8 bytes of keys/string values; loads(one literal valid flat JSON object str <=4096 UTF-8 bytes), <=64 unique decoded keys, scalar values only; immediate known key subscript or direct len/bool; no stored mapping, duplicates, nested objects, arrays, floats, malformed JSON or other API'} if name == "ujson" else {}),
@@ -1073,6 +1076,7 @@ class Compiler:
         self.needs_struct = False
         self.used_byte_codecs: set[str] = set()
         self.needs_json = False
+        self.needs_msgspec = False
         self.needs_orjson = False
         self.needs_simplejson_loads = False
         self.needs_pprint = False
@@ -1167,6 +1171,12 @@ class Compiler:
                     # Context-only bindings; these never expose a general importlib adapter.
                     bindings.append((alias, ("tzdata", "<resources>" if alias.asname else "<importlib>")))
                     continue
+                if alias.name == "msgspec":
+                    bindings.append((alias, MSGSPEC_PACKAGE))
+                    continue
+                if alias.name == "msgspec.json":
+                    bindings.append((alias, ("msgspec", None) if alias.asname else MSGSPEC_PACKAGE))
+                    continue
                 if alias.name == RUAMEL_IMPORT:
                     bindings.append((alias, (RUAMEL_IMPORT, None) if alias.asname else RUAMEL_PACKAGE))
                     continue
@@ -1241,6 +1251,16 @@ class Compiler:
                     if alias.name != "logger":
                         self.error(alias, "loguru exposes only the logger singleton in this subset")
                     bindings.append((alias, ("loguru", "logger")))
+            elif module == "msgspec":
+                for alias in node.names:
+                    if alias.name != "json":
+                        self.error(alias, "msgspec exposes only the json module in this subset")
+                    bindings.append((alias, ("msgspec", None)))
+            elif module == "msgspec.json":
+                for alias in node.names:
+                    if alias.name not in ("encode", "decode"):
+                        self.error(alias, "msgspec.json exposes only encode and decode in this subset")
+                    bindings.append((alias, ("msgspec", alias.name)))
             elif module == "ruamel":
                 for alias in node.names:
                     if alias.name != "yaml":
@@ -1321,6 +1341,8 @@ class Compiler:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
             name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            if binding == MSGSPEC_PACKAGE and alias.name == "msgspec.json":
+                name = "msgspec"
             if binding == RUAMEL_PACKAGE:
                 name = "ruamel"
             if binding == ("tzdata", "<importlib>"):
@@ -1341,6 +1363,8 @@ class Compiler:
                 self.error(alias, "ujson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "msgpack" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "msgpack imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "msgspec" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "msgspec imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
@@ -1577,7 +1601,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1590,6 +1614,10 @@ class Compiler:
                     and isinstance(receiver.value.value, ast.Name)
                     and self.imports.get(receiver.value.value.id) == XML_PACKAGE):
                 return "xml", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "json"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == MSGSPEC_PACKAGE):
+                return "msgspec", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "yaml"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == RUAMEL_PACKAGE):
@@ -3013,6 +3041,75 @@ class Compiler:
                 kind, suffix = Type.STR, "str"
         value = self.require(self.expr(arg, scope), Type.BYTES, arg)
         return Value(kind, f"py_msgpack::unpack_{suffix}({value}, {self.location(node)})")
+
+    def msgspec_call(self, method: str, node: ast.Call, scope: Scope) -> Value:
+        if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
+            self.error(node, f"msgspec.json.{method} requires exactly one positional argument")
+        arg = node.args[0]
+        if method == "encode":
+            if node.keywords:
+                self.error(node, "msgspec.json.encode accepts no options in this subset")
+            val = self.expr(arg, scope)
+            names = {Type.STR: "str", Type.INT: "int", Type.BOOL: "bool",
+                     Type.NONE: "null", Type.INT_LIST: "int_list"}
+            encoder = names.get(val.kind)
+            if encoder is None:
+                self.error(arg, "msgspec.json.encode supports str, signed i128, bool, None, and flat list[int]")
+            if isinstance(arg, ast.Constant) and type(arg.value) is str and len(arg.value.encode("utf-8")) > 4096:
+                self.error(arg, "msgspec string exceeds 4096 UTF-8 bytes")
+            if isinstance(arg, ast.List) and len(arg.elts) > 4096:
+                self.error(arg, "msgspec list exceeds 4096 elements")
+            self.needs_msgspec = self.needs_json = self.needs_bytes = True
+            extra = f", {self.location(node)}" if val.kind in (Type.STR, Type.INT_LIST) else ""
+            return Value(Type.BYTES, f"py_msgspec::encode_{encoder}({val.text}{extra})")
+        if len(node.keywords) > 1 or any(k.arg != "type" for k in node.keywords):
+            self.error(node, "msgspec.json.decode accepts only optional literal type=")
+        if not isinstance(arg, ast.Constant) or type(arg.value) not in (str, bytes):
+            self.error(arg, "msgspec.json.decode requires one literal str or UTF-8 bytes")
+        try:
+            doc = arg.value.decode("utf-8") if isinstance(arg.value, bytes) else arg.value
+            encoded = doc.encode("utf-8")
+        except UnicodeError:
+            self.error(arg, "msgspec.json.decode requires Unicode scalar UTF-8 text")
+        if len(encoded) > 4096:
+            self.error(arg, "msgspec.json.decode literal must not exceed 4096 UTF-8 bytes")
+        # Validate data and infer its static type only; the Rust binary
+        # parses the original JSON with the shared verified subset parser.
+        try:
+            value = json.loads(doc)
+        except (ValueError, RecursionError):
+            self.error(arg, "msgspec.json.decode requires valid JSON in the supported grammar")
+        if type(value) is int and INT_MIN <= value <= INT_MAX:
+            kind, decoder = Type.INT, "int"
+        elif type(value) is bool:
+            kind, decoder = Type.BOOL, "bool"
+        elif value is None:
+            kind, decoder = Type.NONE, "null"
+        elif type(value) is str and not any(0xd800 <= ord(c) <= 0xdfff for c in value):
+            kind, decoder = Type.STR, "str"
+        elif type(value) is list and all(type(n) is int and INT_MIN <= n <= INT_MAX for n in value):
+            kind, decoder = Type.INT_LIST, "int_list"
+        else:
+            self.error(arg, "msgspec.json.decode supports only JSON null/bool/i128/string/flat i128 array")
+        if node.keywords:
+            annotation = node.keywords[0].value
+            if isinstance(annotation, ast.Name) and annotation.id in ("int", "bool", "str"):
+                names = (annotation.id,)
+                wanted = {"int": Type.INT, "bool": Type.BOOL, "str": Type.STR}[annotation.id]
+            elif (isinstance(annotation, ast.Subscript)
+                  and isinstance(annotation.value, ast.Name) and annotation.value.id == "list"
+                  and isinstance(annotation.slice, ast.Name) and annotation.slice.id == "int"):
+                names, wanted = ("list", "int"), Type.INT_LIST
+            else:
+                self.error(annotation, "msgspec.json.decode type= supports only literal int/bool/str/list[int]")
+            for name in (*names, "__builtins__"):
+                if (self.declared(name) or name in scope.variables or name in scope.builtin_stores
+                        or name in self.main_builtin_stores):
+                    self.error(annotation, f"msgspec.json.decode requires unshadowed builtin {name!r}")
+            if kind != wanted:
+                self.error(annotation, "msgspec.json.decode type= must exactly match the supported JSON type")
+        self.needs_simplejson_loads = True
+        return Value(kind, f"py_simplejson::load_{decoder}({rust_string(doc)})")
 
     def orjson_call(self, method: str, node: ast.Call, scope: Scope) -> Value:
         if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
@@ -5401,6 +5498,8 @@ class Compiler:
             return self.simplejson_loads(node)
         if binding == ("simplejson", "dumps"):
             return self.json_call(node, scope, "simplejson")
+        if binding in (("msgspec", "encode"), ("msgspec", "decode")):
+            return self.msgspec_call(binding[1], node, scope)
         if binding in (("orjson", "loads"), ("orjson", "dumps")):
             return self.orjson_call(binding[1], node, scope)
         if binding == ("ujson", "dumps"):
@@ -5716,6 +5815,8 @@ class Compiler:
                 self.error(node, "module annotations with ujson require an unshadowed __annotations__")
             if any(mod == "msgpack" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with msgpack require an unshadowed __annotations__")
+            if any(mod == "msgspec" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with msgspec require an unshadowed __annotations__")
             if any(mod == "tomllib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
             if any(mod == "html" for mod, _ in self.imports.values()):
@@ -6674,6 +6775,7 @@ class Compiler:
                                          (self.needs_simplejson_loads, "py_simplejson", "simplejson.rs"),
                                          (self.needs_tomli_w, "py_tomli_w", "tomli_w.rs"),
                                          (self.needs_orjson, "py_orjson", "orjson.rs"),
+                                         (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),
                                          (self.needs_email, "py_email", "email_datetime.rs"),
