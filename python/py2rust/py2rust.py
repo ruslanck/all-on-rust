@@ -549,6 +549,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "html5lib": ModuleAdapter({}, {"parseFragment": 1}),
     "cssselect2": ModuleAdapter({}, {"compile_selector_list": 1}),
     "markdown_it": ModuleAdapter({}, {"MarkdownIt": 1}),
+    "mistune": ModuleAdapter({}, {"create_markdown": 0}),
     "markdown": ModuleAdapter({}, {"markdown": 1}),
     "cssselect": ModuleAdapter({}, {"GenericTranslator": 0}),
     "xmltodict": ModuleAdapter({}, {"parse": 1}),
@@ -700,6 +701,7 @@ def capabilities() -> dict:
                    if name == "html" else {}),
                 **({"required_use": 'immediate parseFragment(one positional literal HTML str, optional literal bool namespaceHTMLElements=True)[literal nonbool int index -4096..4096].tag/.text or unshadowed len(parseFragment(...)); <=65536 UTF-8 bytes and <=4096 direct flat explicitly paired div/span/p/b/i/em/strong/u elements (ASCII case-insensitive, optional SP/TAB/LF/CR before >), raw XML-compatible scalar text, CRLF/CR normalized LF, direct-child order, default XHTML namespace or bare lowercase tag, absent text None, outside text ignored; no attributes, references, special markup, self-closing, nesting, malformed HTML recovery, bytes/dynamic input, custom container/treebuilder/options, stored fragment/element, I/O or APIs'} if name == "html5lib" else {}),
                 **({"required_use": 'immediate compile_selector_list(one positional literal ASCII selector list of 1..4096 bytes)[literal nonbool int -64..64].specificity or unshadowed len(...); 1..64 comma-separated simple compounds, optional type identifier or *, then up to 64 #id/.class suffixes (if no type or * require >=1 suffix); identifiers [A-Za-z_][A-Za-z0-9_-]{0,127}, CSS whitespace only outside compounds, exact id/class/type count tuple incl repeated suffixes; read-only tuple print/str/len/truth/literal signed i128 integer index, no matching, escapes, comments, namespaces, other selectors, dynamic data/options, stored compiled selectors, tuple comparison/unpacking/mutation or other APIs'} if name == "cssselect2" else {}),
+                **({"required_use": 'immediate create_markdown()(one positional literal Unicode str), zero-arg factory, <=4096 UTF-8 bytes/64 lines after CRLF/CR->LF; plain paragraph lines ASCII alnum or non-whitespace XML-compatible Unicode >=U+00A0 initial, no leading ASCII space or >=2 trailing spaces, one trailing space stripped; blank lines <=3 SP; fixed HTML paragraph tags and LF, escape & < > double quote, apostrophe unchanged; no block/inline markup, raw HTML/entities, links/URLs, extensions/options, dynamic input, stored parser or other API'} if name == "mistune" else {}),
                 **({"required_use": "immediate MarkdownIt('commonmark').render(one positional literal Unicode str); 1..65536 UTF-8 bytes/512 lines, CRLF/CR normalized LF, one or more flat ATX headings 1..6 # or unordered -/+/* or canonical ordered 0..999999999 . or ) list items; exactly one space then plain body <=4096 bytes, ASCII initial alnum or non-whitespace XML-compatible Unicode >=U+00A0, restricted punctuation and literal spaced ampersand, no trailing space; blank lines empty/ASCII spaces, same list style across blanks loose, distinct list styles require blank separator or heading, first ordered number determines start, no nested numeric-list body; fixed escaped HTML LF output, no inline markup, entities, raw HTML, URLs, links, nesting, options/hooks/plugins, dynamic input, stored parser or other API"} if name == "markdown_it" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "markdown(one positional literal Unicode-scalar str <=4096 UTF-8 bytes); CRLF/CR normalize LF, <=64 normalized lines, blank line 0..3 ASCII spaces; ATX headings col0 1..6 hashes + ASCII space(s) + nonempty plain text, trim body ASCII spaces, optional 1..6 closing hashes after space(s) at line end; plain paragraph lines no indent, <=1 trailing space, group by blank line/heading, preserve soft LF; reject leading -+>= or decimal digits+'. ' in paragraph, inline markup chars #*_backtick[]backslash~, URL-like substrings :// www. mailto: file: http: https: ftp: (case-insensitive), '<' only before ASCII space, '&' only before ASCII space or end (after heading trim); reject controls except LF/CR incl DEL, non-ASCII whitespace, entities, raw HTML, links, extensions/kwargs/dynamic input/other syntax; emit escaped HTML text, no rendering or I/O"} if name == "markdown" else {}),
@@ -1053,6 +1055,7 @@ class Compiler:
         self.needs_re = False
         self.needs_html = False
         self.needs_markdown_it = False
+        self.needs_mistune = False
         self.needs_cssselect2 = False
         self.needs_markdown = False
         self.needs_html5lib = False
@@ -1484,6 +1487,8 @@ class Compiler:
                 self.error(alias, "cssselect imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "markdown" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "markdown imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "mistune" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "mistune imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "markdown_it" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "markdown_it imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cssselect2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -5262,6 +5267,40 @@ class Compiler:
             self.error(node.value.slice,"tinycss2 requires an in-range literal signed declaration index")
         return Value(field_types[node.attr],f"{code}.{node.attr}({sign*key.value}_i128)")
 
+    def mistune_render(self,node:ast.Call)->Value:
+        factory=node.func
+        if factory.args or factory.keywords or len(node.args)!=1 or node.keywords or not isinstance(node.args[0],ast.Constant) or type(node.args[0].value) is not str:
+            self.error(node,"mistune requires immediate create_markdown()(one positional literal str), no factory options")
+        arg=node.args[0]
+        source=arg.value
+        def visible(c):
+            return ((0xa0<=ord(c)<=0xd7ff or 0xe000<=ord(c)<=0xfffd or 0x10000<=ord(c)<=0x10ffff)
+                    and not c.isspace())
+        if len(source)>4096 or any(not (c in "\r\n" or " "<=c<="~" or visible(c)) for c in source) or len(source.encode("utf-8"))>4096:
+            self.error(arg,"mistune literal exceeds Markdown byte/character limits")
+        lines=source.replace("\r\n","\n").replace("\r","\n").split("\n")
+        if len(lines)>64:
+            self.error(arg,"mistune Markdown exceeds 64 lines")
+        for line in lines:
+            if not line.strip(" "):
+                if len(line)>3:
+                    self.error(arg,"mistune blank line exceeds 3 spaces")
+                continue
+            if not ((line[0].isascii() and line[0].isalnum()) or visible(line[0])) or line.endswith("  "):
+                self.error(arg,"mistune indentation/block markup or hard break outside subset")
+            if re.match(r"[0-9]+[.)](?: |$)",line):
+                self.error(arg,"mistune ordered list marker outside paragraph subset")
+            if any(c in "#*_\x60[]\\~ /@" and c!=" " for c in line):
+                self.error(arg,"mistune inline markup or URL-like text outside paragraph subset")
+            lower=line.translate(str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz"))
+            if any(v in lower for v in ("www.","mailto:","file:","http:","https:","ftp:")):
+                self.error(arg,"mistune URL-like text outside paragraph subset")
+            for i,c in enumerate(line):
+                if c in "<&" and line[i+1:i+2] not in (" ",""):
+                    self.error(arg,"mistune raw markup or entity-like text outside paragraph subset")
+        self.needs_mistune=True
+        return Value(Type.STR,f"py_mistune::markdown({rust_string(source)}, {self.location(node)})")
+
     def markdown_it_render(self, node: ast.Call) -> Value:
         constructor = node.func.value
         if (node.func.attr != "render" or len(constructor.args) != 1
@@ -6037,6 +6076,8 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if isinstance(node.func, ast.Call) and self.module_member(node.func.func)==("mistune","create_markdown"):
+            return self.mistune_render(node)
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func) == ("markdown_it", "MarkdownIt")):
             return self.markdown_it_render(node)
@@ -7095,6 +7136,8 @@ class Compiler:
             self.error(node, "defusedxml requires immediate .tag, .text or .get(literal key); no stored elements")
         if binding == ("soupsieve", "select"):
             self.error(node, "soupsieve.select requires immediate len(...) or [known literal index].get_text()")
+        if binding == ("mistune", "create_markdown"):
+            self.error(node, "mistune.create_markdown requires immediate call with literal paragraph text")
         if binding == ("markdown_it", "MarkdownIt"):
             self.error(node, "MarkdownIt requires immediate .render(literal str); no stored parser")
         if binding == ("cssselect2", "compile_selector_list"):
@@ -7754,6 +7797,8 @@ class Compiler:
                 self.error(node, "module annotations with cssselect require an unshadowed __annotations__")
             if any(mod == "markdown" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with markdown require an unshadowed __annotations__")
+            if any(mod == "mistune" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with mistune require an unshadowed __annotations__")
             if any(mod == "markdown_it" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with markdown_it require an unshadowed __annotations__")
             if any(mod == "cssselect2" for mod, _ in self.imports.values()):
@@ -8755,6 +8800,7 @@ class Compiler:
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_markdown_it, "py_markdown_it", "markdown_it.rs"),
+                                         (self.needs_mistune, "py_mistune", "mistune.rs"),
                                          (self.needs_cssselect2, "py_cssselect2", "cssselect2.rs"),
                                          (self.needs_markdown, "py_markdown", "markdown.rs"),
                                          (self.needs_html5lib, "py_html5lib", "html5lib.rs"),

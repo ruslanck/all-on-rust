@@ -4152,6 +4152,50 @@ Rust проверяет весь документ и заново формиру
 Linux x86_64; нативная программа не требует Python или сторонних crate.
 Windows не проверен.
 
+## mistune: обычные абзацы (3.4.0)
+
+~~~python
+from mistune import create_markdown
+print(create_markdown()('Привет & мир\nВторая строка\n\nЕщё абзац'))
+print(create_markdown()('x < y и "кавычки"'))
+~~~
+
+Ровно `create_markdown()(one positional literal str)`:
+фабрика без аргументов или параметров, непосредственный вызов.
+Литерал 0..4096 байт UTF-8 и до 64 строк (разбиение по LF
+после CRLF/CR→LF, включая пустую строку в конце). Пустые строки
+(0..3 пробела ASCII) отделяют абзацы. Непустая строка начинается
+ASCII-буквой/цифрой или непробельным Unicode из диапазонов
+U+00A0..D7FF, E000..FFFD, U+10000..10FFFF. В тексте печатные
+ASCII, эти Unicode-скаляры без Unicode-пробельных символов и CR/LF.
+Нет начального ASCII-пробела на непустой строке. Один конечный
+ASCII-пробел удаляется; два и более отклоняются (нет hard break).
+
+Отклоняются символы #, *, _, обратная кавычка, квадратные скобки,
+обратная косая черта, ~, /, @, а также начальный цифровой маркер
+с точкой или правой круглой скобкой перед пробелом/концом строки.
+Отклоняются URL-подобные подстроки www., mailto:, file:, http:,
+https:, ftp: без учёта ASCII-регистра. Символы < и & допустимы
+только перед ASCII-пробелом или в конце строки. Нет заголовков,
+списков, блока кода, inline markup, HTML, ссылок, сущностей,
+расширений, опций, сохранённого парсера или динамического ввода.
+
+Нативный Rust заново проверяет исходный литерал и соединяет
+непустые строки абзаца LF, оборачивая в <p>...</p> с конечным LF.
+Пустой документ даёт пустую строку. Экранируются &, <, >, двойная
+кавычка как &amp;, &lt;, &gt;, &quot;; апостроф не меняется.
+Пробелы внутри строк сохраняются. Полная эквивалентность Markdown
+и его диагностики/безопасности вне этого подмножества не заявляется.
+Секреты в литерале попадут в Rust.
+
+Эталон: официальный [mistune 3.4.0](https://pypi.org/project/mistune/3.4.0/),
+`mistune-3.4.0-py3-none-any.whl`, SHA-256
+`d03cec4c8620f21517a996d82d14f3b59c30d79bda2cc6c56bd32b839f18ce6b`.
+На CPython 3.12 зависимостей пакета не требуется; сверка
+на CPython 3.12.16 и Rust 1.96 Linux x86_64.
+Колесо только для тестов; готовая программа не требует Python
+или сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5509,6 +5553,7 @@ python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pi
 python3 tests/referencing_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/rpds_conformance.py --reference-wheel /path/to/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/jsonpatch_conformance.py --reference-dir /path/to/pinned-wheels
+python3 tests/mistune_conformance.py --reference /path/to/mistune-3.4.0-py3-none-any.whl
 python3 tests/tinycss2_conformance.py --reference /path/to/pinned-tinycss2-wheels-directory
 python3 tests/webencodings_conformance.py --reference /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/bs4_conformance.py --reference /path/to/pinned-beautifulsoup-wheels-directory
