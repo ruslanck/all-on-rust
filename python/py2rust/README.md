@@ -3780,6 +3780,58 @@ typing_extensions 4.16.0:
 Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
 без установки; Windows не проверен. Никаких Python-зависимостей у результата.
 
+## html5lib: ограниченные плоские HTML-фрагменты (1.1)
+
+~~~python
+from html5lib import parseFragment
+print(len(parseFragment('до <p>Текст</p> после <span></span>')))  # 2
+print(parseFragment('<P>Привет</p>')[0].tag)  # {http://www.w3.org/1999/xhtml}p
+print(parseFragment('<b></b><I>Hi</i>', namespaceHTMLElements=False)[-1].tag)  # i
+print(parseFragment('<span></span>')[0].text)  # None
+~~~
+
+`parseFragment`: один позиционный литерал Unicode str длиной не
+более 65536 UTF-8 байт, необязательный литеральный bool параметр
+namespaceHTMLElements (по умолчанию True). Только непосредственные
+`len(parseFragment(...))` (встроенный len без затенения)
+или `parseFragment(...)[индекс].tag/.text`: литеральный целый
+индекс без bool от -4096 до 4096, включая отрицательные индексы.
+Хранение фрагмента/элемента и другие обращения не поддерживаются.
+
+До 4096 плоских соседних элементов с явными парными открывающими и
+закрывающими тегами из div/span/p/b/i/em/strong/u; ASCII регистр тегов
+неважен. Разрешены SP/TAB/LF/CR перед >, без атрибутов или вложенных
+элементов. Только сырой текст из XML 1.0-совместимых Unicode scalar
+символов, CRLF/CR преобразуются в LF. Внешний и межэлементный текст
+не влияет на количество детей и их .tag/.text. .tag — имя в нижнем
+регистре с префиксом пространства имён XHTML по умолчанию;
+namespaceHTMLElements=False возвращает только имя. .text — текст
+между парными тегами, либо None для пустого. Порядок детей сохраняется.
+
+Нет ссылок на символы/сущности, комментариев, DTD, PI/CDATA, атрибутов,
+самозакрывающихся/void элементов, вложения, произвольных тегов,
+исправления malformed HTML, bytes, вычисляемого входа, кастомного
+container/treebuilder, других параметров, скриптов и I/O. Особая
+разметка и ссылки отклоняются до структурного разбора. Rust заново
+разбирает весь документ ограниченным конечным разбором; неподдерживаемая
+структура завершается собственной диагностикой, неверный индекс —
+IndexError с проверенным текстом child index out of range. Это не полный
+HTML5-парсер, не эквивалентность произвольных входов или traceback.
+
+Эталон: официальные [html5lib 1.1](https://pypi.org/project/html5lib/1.1/),
+[six 1.17.0](https://pypi.org/project/six/1.17.0/) и
+[webencodings 0.6.1](https://pypi.org/project/webencodings/0.6.1/).
+Колёса соответственно:
+`html5lib-1.1-py2.py3-none-any.whl`, SHA-256
+`0d78f8fde1c230e99fe37986a60526d7049ed4bf8a9fadbad5f00e22e58e041d`;
+`six-1.17.0-py2.py3-none-any.whl`, SHA-256
+`4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274`;
+`webencodings-0.6.1-py3-none-any.whl`, SHA-256
+`7fab6269c8bf237c657876b52058ccb182e861518d1c695c1a9aaa8c1c105d5b`.
+Используются только как эталон через изолированный PYTHONPATH на
+CPython 3.12.16 Linux x86_64; нативная программа не требует Python
+или сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5143,6 +5195,7 @@ python3 tests/jmespath_conformance.py --reference /path/to/jmespath-1.1.0-py3-no
 python3 tests/defusedxml_conformance.py --reference /path/to/defusedxml-0.7.1-py2.py3-none-any.whl
 python3 tests/lxml_conformance.py --reference /path/to/lxml-6.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 python3 tests/soupsieve_conformance.py --reference /path/to/soupsieve-4.1.6-py3-none-any.whl  # рядом exact bs4/typing_extensions wheels
+python3 tests/html5lib_conformance.py --reference /path/to/html5lib-1.1-py2.py3-none-any.whl --six /path/to/six-1.17.0-py2.py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

@@ -545,6 +545,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cbor2": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "jsonschema": ModuleAdapter({}, {"Draft202012Validator": 1}),
     "jmespath": ModuleAdapter({}, {"search": 2}),
+    "html5lib": ModuleAdapter({}, {"parseFragment": 1}),
     "xmltodict": ModuleAdapter({}, {"parse": 1}),
     "bs4": ModuleAdapter({}, {"BeautifulSoup": 2}),
     "soupsieve": ModuleAdapter({}, {"select": 2}),
@@ -690,6 +691,7 @@ def capabilities() -> dict:
                    if name == "codecs" else {}),
                 **({"required_use": "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"}
                    if name == "html" else {}),
+                **({"required_use": 'immediate parseFragment(one positional literal HTML str, optional literal bool namespaceHTMLElements=True)[literal nonbool int index -4096..4096].tag/.text or unshadowed len(parseFragment(...)); <=65536 UTF-8 bytes and <=4096 direct flat explicitly paired div/span/p/b/i/em/strong/u elements (ASCII case-insensitive, optional SP/TAB/LF/CR before >), raw XML-compatible scalar text, CRLF/CR normalized LF, direct-child order, default XHTML namespace or bare lowercase tag, absent text None, outside text ignored; no attributes, references, special markup, self-closing, nesting, malformed HTML recovery, bytes/dynamic input, custom container/treebuilder/options, stored fragment/element, I/O or APIs'} if name == "html5lib" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate len(select(literal tag.class, BeautifulSoup(literal HTML str <=65536 UTF-8 bytes,'html.parser'))) or select(...)[known literal signed i128 index].get_text(); exact 2 positional args, tag one of div/span/section/article/main/p/b/i/em/strong/ul/ol/li/h1..h6/a, class [A-Za-z_][A-Za-z0-9_-]{0,63} case-sensitive; balanced paired lowercase tags, max depth32/4096 tags/32 unique quoted attrs per tag, lowercase ASCII attr names <=64, Unicode-scalar text (reject ASCII controls other than TAB/LF/CR/FF, including DEL), class split Python Unicode whitespace, descendant text in document order with bs4 ASCII-whitespace-only runs normalized LF or SP; no entities, self-closing/void/raw-text tags, namespaces, other markup, malformed/dynamic input, stored DOM, full CSS or other API"} if name == "soupsieve" else {}),
                 **({"required_use": XML_REQUIRED_USE} if name == "xml" else {}),
@@ -1035,6 +1037,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_html5lib = False
         self.needs_lxml = False
         self.needs_soupsieve = False
         self.needs_xml = False
@@ -1452,6 +1455,8 @@ class Compiler:
                 self.error(alias, "xmltodict imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "defusedxml" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "defusedxml imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "html5lib" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "html5lib imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "lxml" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "lxml imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jmespath" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1896,6 +1901,8 @@ class Compiler:
                 if name not in COLORAMA_CONSTANTS:
                     self.error(node, f"unsupported colorama constant {name!r}")
                 return COLORAMA_CONSTANTS[name]
+            if isinstance(node.value, ast.Subscript) and self.html5lib_call(node.value.value):
+                return self.html5lib_projection(node)
             if (isinstance(node.value, ast.Call)
                     and self.module_member(node.value.func) == ("lxml", "fromstring")):
                 return self.lxml_projection(node)
@@ -5100,6 +5107,50 @@ class Compiler:
         self.needs_defusedxml = True
         return f"py_defusedxml::fromstring({rust_string(source)}, {self.location(node)})"
 
+    def html5lib_call(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("html5lib", "parseFragment")
+
+    def html5lib_literal(self, node: ast.Call) -> tuple[str, str]:
+        if (len(node.args) != 1 or not isinstance(node.args[0], ast.Constant)
+                or type(node.args[0].value) is not str):
+            self.error(node, "html5lib parseFragment requires one positional literal HTML str")
+        namespace = True
+        if node.keywords:
+            if (len(node.keywords) != 1 or node.keywords[0].arg != "namespaceHTMLElements"
+                    or not isinstance(node.keywords[0].value, ast.Constant)
+                    or type(node.keywords[0].value.value) is not bool):
+                self.error(node, "html5lib allows only the literal bool namespaceHTMLElements keyword")
+            namespace = node.keywords[0].value.value
+        arg = node.args[0]
+        source = arg.value
+        if (len(source) > 65536 or any(not (
+                ord(c) in (9, 10, 13) or 0x20 <= ord(c) <= 0xd7ff
+                or 0xe000 <= ord(c) <= 0xfffd or 0x10000 <= ord(c) <= 0x10ffff
+                ) for c in source)):
+            self.error(arg, "html5lib fragment exceeds character or size limits")
+        if len(source.encode("utf-8")) > 65536:
+            self.error(arg, "html5lib fragment exceeds 65536 UTF-8 bytes")
+        if any(token in source for token in ("&", "<!", "<?")):
+            self.error(arg, "html5lib references, DTD, comments and special markup are unsupported")
+        self.needs_html5lib = True
+        return rust_string(source), "true" if namespace else "false"
+
+    def html5lib_projection(self, node: ast.Attribute) -> Value:
+        if node.attr not in ("tag", "text"):
+            self.error(node, "html5lib supports only immediate indexed .tag or .text")
+        source, namespace = self.html5lib_literal(node.value.value)
+        key = node.value.slice
+        sign = 1
+        if isinstance(key, ast.UnaryOp) and isinstance(key.op, (ast.UAdd, ast.USub)):
+            sign = -1 if isinstance(key.op, ast.USub) else 1
+            key = key.operand
+        if (not isinstance(key, ast.Constant) or type(key.value) is not int
+                or not -4096 <= sign * key.value <= 4096):
+            self.error(node.value.slice, "html5lib index must be a nonbool integer literal in -4096..4096")
+        index = sign * key.value
+        kind = Type.STR if node.attr == "tag" else Type.XML_TEXT
+        return Value(kind, f"py_html5lib::{node.attr}({source}, {namespace}, {index}_i128, {self.location(node)})")
+
     def lxml_projection(self, node: ast.Attribute) -> Value:
         call = node.value
         if node.attr not in ("tag", "text"):
@@ -5772,6 +5823,13 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Name) and node.func.id == "len"
+                and len(node.args) == 1 and not node.keywords and self.html5lib_call(node.args[0])):
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin("len", scope)):
+                self.error(node, "html5lib length requires the unshadowed builtin len")
+            source, namespace = self.html5lib_literal(node.args[0])
+            return Value(Type.INT, f"py_html5lib::len({source}, {namespace}, {self.location(node)})")
         if (isinstance(node.func, ast.Name) and node.func.id == "len"
                 and len(node.args) == 1 and not node.keywords and self.soupsieve_call(node.args[0])):
             if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
@@ -6789,6 +6847,8 @@ class Compiler:
             self.error(node, "defusedxml requires immediate .tag, .text or .get(literal key); no stored elements")
         if binding == ("soupsieve", "select"):
             self.error(node, "soupsieve.select requires immediate len(...) or [known literal index].get_text()")
+        if binding == ("html5lib", "parseFragment"):
+            self.error(node, "html5lib requires immediate indexed .tag/.text or len; no stored fragments")
         if binding == ("lxml", "fromstring"):
             self.error(node, "lxml fromstring requires immediate .tag or .text projection")
         if binding == ("xml", "fromstring"):
@@ -7426,6 +7486,8 @@ class Compiler:
                 self.error(node, "module annotations with xmltodict require an unshadowed __annotations__")
             if any(mod == "defusedxml" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with defusedxml require an unshadowed __annotations__")
+            if any(mod == "html5lib" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with html5lib require an unshadowed __annotations__")
             if any(mod == "lxml" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with lxml require an unshadowed __annotations__")
             if any(mod == "jmespath" for mod, _ in self.imports.values()):
@@ -8418,6 +8480,7 @@ class Compiler:
                                          (self.needs_orjson, "py_orjson", "orjson.rs"),
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
+                                         (self.needs_html5lib, "py_html5lib", "html5lib.rs"),
                                          (self.needs_lxml, "py_lxml", "lxml.rs"),
                                          (self.needs_soupsieve, "py_soupsieve", "soupsieve.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),
