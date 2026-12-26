@@ -573,6 +573,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
+    "xlrd": ModuleAdapter({}, {"open_workbook": 1}),
     "xlsxwriter": ModuleAdapter({}, {"Workbook": 2}),
     "fpdf": ModuleAdapter({}, {"FPDF": 1}),
     "reportlab": ModuleAdapter({}, {"Canvas": 1}),
@@ -765,6 +766,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate make_qr(one positional literal ASCII str or bytes 1..17 octets 0..127, version=1,error='L',mode='byte',mask=0,boost_error=False,encoding='iso-8859-1' exact six literal kwargs in any order).matrix[row][col] ordinary int 0/1, unshadowed list(matrix[row]) fresh list[int], unshadowed len(matrix) or len(matrix[row]) int21; signed literal row/col -21..20 nonbool. Genuine common QR version1 L mask0 byte encoder, 21x21 no quiet border. No empty/nonASCII/dynamic input, MicroQR, automatic mode/mask/version/ECC boost, other options, ECI, stored QR/matrix/bytearray, image output/files/network or other API"} if name == "segno" else {}),
                 **({"required_use": 'immediate pdfminer.high_level.extract_text(inline io.BytesIO(one positional literal canonical PDF bytes)), one positional argument/no kwargs; identical bounded pypdf synthetic PDF1.4 LF one-page five-object grammar max1024 wire bytes, fixed Catalog/Pages/Page/Type1 Helvetica WinAnsiEncoding/uncompressed BT Td Tj ET single text run, text1..256 ASCII32..126 excluding parentheses/backslash, full canonical object order/length/xref/trailer/startxref/EOF checked before translation and native revalidated. Preserve exact text including leading/trailing/repeated spaces; append LF+form feed if all ASCII spaces, otherwise LF LF form feed per PDFMiner reference. No arbitrary PDFs, dynamic source, stored stream/parser, other layouts/options, encryption/actions/links/JavaScript/attachments/metadata/fonts/filters/resources/files/network or other API'} if name == "pdfminer" else {}),
                 **({"required_use": "immediate pdfplumber.open(inline io.BytesIO(one literal canonical PDF bytes)).pages[0/-1 signed literal].chars, only unshadowed len(chars) or immediate known signed literal glyph index and literal field 'text', 'y0', 'y1', 'top', 'bottom', 'doctop', 'height', 'size'; exact fixed vertical coordinates from Helvetica descent -207/1000, baseline720, font12 and page height792; exactly same bounded canonical pypdf grammar, one page fixed Helvetica WinAnsiEncoding Tj text1..256 ASCII32..126 except parentheses/backslash, max1024 wire bytes, full static and native validation; no horizontal coordinates/other glyph fields, stored objects/dicts, tables/layout inference, dynamic source, arbitrary PDF/files/network/actions/JavaScript/encryption/attachments/resources/options or other API"} if name == "pdfplumber" else {}),
+                **({"required_use": 'immediate xlrd.open_workbook(file_contents=literal bytes).sheet_by_index(0).cell_value(0,0), exact ordinary nonbool int literals0, no extra kwargs. Canonical raw BIFF2 30..285 bytes fixed BOF version2 worksheet0x10 and CODEPAGE1252; one A1 LABEL record (id4 length8+N, row/col0, three zero attrs, u8 N0..255, bytes20..7E/A0..FF) -> str incl empty, or INTEGER record(id2 length9 same zero attrs LE unsigned16) -> exact float; final empty EOF, no other records/trailing. Whole wire/type static and native validation; no CFB/OLE/XLSX/unknown records/formulas/macros/external resources/dynamic source/stored book/sheet/options/files/network or general XLS parser'} if name == "xlrd" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: b=io.BytesIO(); w=Workbook(b,{'in_memory':True}); s=w.add_worksheet(); s.write_string(0,0,literal str); w.close(); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text1..256 scalars U+0020..007E/U+00A0..00FF/U+0400..04FF; reject ASCII case-insensitive _xHHHH_ (4 hex digits) and x005f_ anywhere, preserving exact reader text; initial '=' and error/URL-like text explicitly string type. Row/col ordinary integer literal zero, exact single-key literal in_memory True dict, no options/kwargs. Canonical real one-sheet one-cell XLSX stored ZIP32 and OOXML shared string, exact CRC/offsets and XML escaping, Base64 semantics Sheet1/A1 type/value/default style/no hyperlink not byte/metadata identity. No arbitrary state/load, formulas/other cells/sheets/formats/macros/resources/files/network"} if name == "xlsxwriter" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
@@ -1132,6 +1134,7 @@ class Compiler:
         self.needs_html = False
         self.needs_pdfplumber = False
         self.needs_pdfminer = False
+        self.needs_xlrd = False
         self.needs_xlsxwriter = False
         self.needs_openpyxl = False
         self.needs_fpdf = False
@@ -1711,6 +1714,8 @@ class Compiler:
                 self.error(alias, "pdfplumber imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pdfminer" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "pdfminer imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "xlrd" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"xlrd imports need a public ASCII name not shadowing builtins")
             if binding[0] == "xlsxwriter" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"xlsxwriter imports need a public ASCII name not shadowing builtins")
             if binding[0] == "openpyxl" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -7160,7 +7165,40 @@ class Compiler:
         color=rust_string(fill.value)
         return Value(Type.NONE,f"({receiver}).append({x}_i128,{y}_i128,{w}_i128,{h}_i128,{color},{self.location(node)})")
 
+    def xlrd_projection(self,node:ast.Call,sheet:ast.Call,book:ast.Call)->Value:
+        def zero(n):return isinstance(n,ast.Constant) and type(n.value) is int and n.value==0
+        if node.func.attr!="cell_value" or len(node.args)!=2 or node.keywords or not all(zero(n) for n in node.args):
+            self.error(node,"xlrd requires immediate sheet_by_index(0).cell_value(0,0)")
+        if sheet.func.attr!="sheet_by_index" or len(sheet.args)!=1 or sheet.keywords or not zero(sheet.args[0]):
+            self.error(sheet,"xlrd requires literal sheet index 0")
+        if (book.args or len(book.keywords)!=1 or book.keywords[0].arg!="file_contents"
+                or not isinstance(arg:=book.keywords[0].value,ast.Constant) or type(arg.value) is not bytes):
+            self.error(book,"xlrd requires one file_contents=literal raw BIFF2 bytes keyword")
+        wire=arg.value
+        invalid="xlrd wire outside canonical one-cell raw BIFF2 grammar"
+        if not (30<=len(wire)<=285 and wire.startswith(b"\x09\x00\x04\x00\x02\x00\x10\x00\x42\x00\x02\x00\xe4\x04")
+                and wire.endswith(b"\x0a\x00\x00\x00")):
+            self.error(arg,invalid)
+        kind=int.from_bytes(wire[14:16],"little")
+        n=int.from_bytes(wire[16:18],"little")
+        payload=wire[18:-4]
+        if len(payload)!=n or n<8 or payload[:7]!=b"\x00"*7:
+            self.error(arg,invalid)
+        if kind==4 and len(payload[8:])==payload[7] and all(0x20<=b<=0x7e or 0xa0<=b<=0xff for b in payload[8:]):
+            ty=Type.STR;method="text"
+        elif kind==2 and n==9:
+            ty=Type.FLOAT;method="integer"
+        else:
+            self.error(arg,invalid)
+        self.needs_xlrd=True
+        data='b"'+''.join(f"\\x{n:02x}" for n in wire)+'"'
+        return Value(ty,f"py_xlrd::{method}({data}, {self.location(node)})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Attribute) and isinstance(sheet:=node.func.value,ast.Call)
+                and isinstance(sheet.func,ast.Attribute) and isinstance(book:=sheet.func.value,ast.Call)
+                and self.module_member(book.func)==("xlrd","open_workbook")):
+            return self.xlrd_projection(node,sheet,book)
         if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
                 and self.pdfplumber_chars(node.args[0])):
             if (self.shadowed_builtin("len",scope) or self.declared("len") or self.declared("__builtins__")
@@ -8351,6 +8389,8 @@ class Compiler:
             self.error(node,"openpyxl Workbook requires complete top-level XLSX output sequence")
         if binding == ("fpdf","FPDF"):
             self.error(node,"fpdf FPDF requires complete top-level PDF output sequence")
+        if binding == ("xlrd","open_workbook"):
+            self.error(node,"xlrd requires immediate sheet_by_index(0).cell_value(0,0)")
         if binding == ("reportlab","Canvas"):
             self.error(node,"reportlab Canvas requires complete top-level PDF output sequence")
         if binding == ("pypdf","PdfReader"):
@@ -9075,6 +9115,8 @@ class Compiler:
                 self.error(node, "module annotations with pdfminer require an unshadowed __annotations__")
             if any(mod == "pypdf" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with pypdf require an unshadowed __annotations__")
+            if any(mod == "xlrd" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with xlrd require an unshadowed __annotations__")
             if any(mod == "drawsvg" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with drawsvg require an unshadowed __annotations__")
             if any(mod == "cairosvg" for mod, _ in self.imports.values()):
@@ -10412,6 +10454,7 @@ class Compiler:
                                          (self.needs_fpdf, "py_fpdf", "fpdf.rs"),
                                          (self.needs_openpyxl, "py_openpyxl", "openpyxl.rs"),
                                          (self.needs_xlsxwriter, "py_xlsxwriter", "xlsxwriter.rs"),
+                                         (self.needs_xlrd, "py_xlrd", "xlrd.rs"),
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),
                                          (self.needs_pdfplumber, "py_pdfplumber", "pdfplumber.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),

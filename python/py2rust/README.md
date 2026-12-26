@@ -5293,6 +5293,47 @@ print(base64.b64encode(b.getvalue()).decode("ascii"))
 
 CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; нативный результат не требует CPython, зависимостей или сторонних crate. Windows не проверен.
 
+## xlrd: ограниченная ячейка A1 в raw BIFF2 (2.0.1)
+
+~~~python
+import xlrd
+print(xlrd.open_workbook(file_contents=b'\t\x00\x04\x00\x02\x00\x10\x00B\x00\x02\x00\xe4\x04\x04\x00\r\x00\x00\x00\x00\x00\x00\x00\x00\x05Hello\n\x00\x00\x00').sheet_by_index(0).cell_value(0, 0))
+print(xlrd.open_workbook(file_contents=b'\t\x00\x04\x00\x02\x00\x10\x00B\x00\x02\x00\xe4\x04\x02\x00\t\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\n\x00\x00\x00').sheet_by_index(0).cell_value(0, 0))
+~~~
+
+Непосредственная цепочка `open_workbook(file_contents=literal bytes).sheet_by_index(0).cell_value(0,0)`.
+Допускаются `import xlrd [as x]` и `from xlrd import open_workbook [as W]`.
+Единственный ключ file_contents, один позиционный литерал sheet index0,
+два позиционных литерала row/col0 без bool, унарных знаков или
+вычислений. Нет сохраняемых Workbook/Sheet, динамических байтов и иных API.
+
+Только точный синтетический raw BIFF2 worksheet wire 30..285 байт.
+Начало BOF id0x0009 len4, little-endian version2, worksheet0x0010,
+CODEPAGE id0x0042 len2 со значением1252 (cp1252). Одна запись A1:
+row0/col0 (LE u16) и три нулевых атрибута. LABEL id0x0004,
+длина тела8+N, один байт N0..255, ровно N байт текста из печатного
+ASCII 0x20..0x7E либо диапазона 0xA0..0xFF (в CP1252 совпадает с
+соответствующими Unicode кодовыми точками). Возвращается `str`, включая
+пустую строку, пробелы, небуквенные символы и Latin-1. Текст не
+интерпретируется как формула. INTEGER id0x0002, тело ровно9 байт,
+после нулевых атрибутов LE unsigned16, результат `float` (0.0..65535.0
+точно, как xlrd). Финальный EOF id0x000A len0, без других записей или
+лишних/пропущенных байтов. В компиляторе проверяются все поля, длины и
+тип возвращаемой ячейки; нативный Rust заново проверяет всю структуру.
+Это не общий XLS/CFB/OLE parser, не XLSX. Нет иных версий BIFF,
+записей NUMBER/FORMULA, формул/макросов, ссылок, шифрования,
+других таблиц/ячеек, файлов, сети или внешних ресурсов. Не заявляется
+полная совместимость или универсальная безопасность XLS.
+
+Эталон: официальный [xlrd 2.0.1](https://pypi.org/project/xlrd/2.0.1/),
+`xlrd-2.0.1-py2.py3-none-any.whl`, SHA-256 `6a33ee89877bd9abc1158129f6e94be74e2679636b8a205b43b85206c3f0bbdd`, базовых
+зависимостей нет. Используются только синтетические известные raw BIFF2
+worksheet указанной грамматики, неизвестные/повреждённые файлы
+эталоном не открываются. CPython 3.12.16 и Rust 1.96 Linux x86_64,
+exact stdout debug/optimized с числовыми операциями и строками.
+Готовая программа не требует Python, xlrd и сторонних Rust-библиотек.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6678,6 +6719,7 @@ python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheel
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
 python3 tests/openpyxl_conformance.py --reference /path/to/pinned-openpyxl-wheels-directory
+python3 tests/xlrd_conformance.py --reference /path/to/xlrd-2.0.1-py2.py3-none-any.whl
 python3 tests/xlsxwriter_conformance.py --reference /path/to/pinned-xlsxwriter-wheels-directory
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
