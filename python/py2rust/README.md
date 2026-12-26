@@ -3679,6 +3679,53 @@ SHA-256 `54a7f95e4de5fb94e2f9f4b9055c6ba33bf3d628fd77a1d647c5923caa2cdcdc`.
 скомпилированный Rust не использует Python, libxml2 или сторонние crate.
 Windows не проверен.
 
+## Beautiful Soup: непосредственное чтение title (4.15.0)
+
+~~~python
+from bs4 import BeautifulSoup
+print(BeautifulSoup('<html><head><title>Привет &amp; мир</title></head><body></body></html>', 'html.parser').find('title').get_text())
+print(BeautifulSoup('<TITLE>Текст</TITLE>', 'html.parser').find('title').get_text())
+~~~
+
+Ровно два позиционных литеральных аргумента: HTML str до 4096
+байт UTF-8 и `'html.parser'`. Непосредственная цепочка
+`.find('title').get_text()` без иных аргументов. Допустим
+один парный `<title>text</title>` фрагмент или строгая структура
+`<html><head><title>text</title></head>[<body>text</body>]</html>`.
+ASCII имена этих тегов без учёта регистра; пробелы HTML
+(SP/HT/LF/CR/FF) между оболочками, вокруг фрагмента и перед >,
+без пробела между < или </ и именем. Нет атрибутов,
+самозакрывающихся тегов или вложенной разметки в title/body.
+
+Текст — Unicode scalar str, исключая ASCII управляющие символы
+кроме HT/LF/CR/FF и исключая DEL; литеральный > допустим,
+< только как начало соответствующего закрывающего тега.
+Ровно шесть фиксированных именованных ссылок:
+`&amp; &lt; &gt; &quot; &apos; &nbsp;`, однопроходное декодирование.
+Пустой title возвращает пустую строку. Если всё содержимое —
+HTML ASCII whitespace, результат LF при наличии LF, иначе один
+пробел; смешанный текст сохраняет исходные пробелы, CR/LF и
+Unicode (включая NBSP). Нативный Rust заново разбирает исходный
+литерал; обработка ошибок недопустимой разметки — отказ при
+трансляции. Нет деклараций/DOCTYPE, PI, комментариев, произвольных
+сущностей, работы с файлами/сетью, исполнения HTML, динамического
+ввода, сохранения soup/DOM, других методов/опций. Полной
+эквивалентности HTML-парсера или его политики безопасности
+не заявляется. Не помещайте секреты в литералы.
+
+Эталон: официальный [beautifulsoup4 4.15.0](https://pypi.org/project/beautifulsoup4/4.15.0/),
+`beautifulsoup4-4.15.0-py3-none-any.whl`, SHA-256
+`d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9`;
+для эталона также [soupsieve 4.1.6](https://pypi.org/project/soupsieve/4.1.6/)
+`soupsieve-4.1.6-py3-none-any.whl` SHA-256
+`85558f511c7d71e6695637939f3ff5997d54100abeca44df0d02903fe9368808`
+и [typing-extensions 4.16.0](https://pypi.org/project/typing-extensions/4.16.0/)
+`typing_extensions-4.16.0-py3-none-any.whl` SHA-256
+`481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8`.
+Проверено на CPython 3.12.16 и Rust 1.96 Linux x86_64.
+Колёса только для тестов; готовая программа не требует Python
+или сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5036,6 +5083,7 @@ python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pi
 python3 tests/referencing_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/rpds_conformance.py --reference-wheel /path/to/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/jsonpatch_conformance.py --reference-dir /path/to/pinned-wheels
+python3 tests/bs4_conformance.py --reference /path/to/pinned-beautifulsoup-wheels-directory
 python3 tests/xmltodict_conformance.py --reference /path/to/xmltodict-1.1.1-py3-none-any.whl
 python3 tests/jmespath_conformance.py --reference /path/to/jmespath-1.1.0-py3-none-any.whl
 python3 tests/defusedxml_conformance.py --reference /path/to/defusedxml-0.7.1-py2.py3-none-any.whl

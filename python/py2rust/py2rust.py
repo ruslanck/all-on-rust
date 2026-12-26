@@ -546,6 +546,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jsonschema": ModuleAdapter({}, {"Draft202012Validator": 1}),
     "jmespath": ModuleAdapter({}, {"search": 2}),
     "xmltodict": ModuleAdapter({}, {"parse": 1}),
+    "bs4": ModuleAdapter({}, {"BeautifulSoup": 2}),
     "jsonpointer": ModuleAdapter({}, {"resolve_pointer": 2}),
     "referencing": ModuleAdapter({}, {"Registry": 0, "Resource": 0}),
     "fastjsonschema": ModuleAdapter({}, {"compile": 1}),
@@ -810,6 +811,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'} if name == "jsonschema" else {}),
                 **({"required_use": 'immediate Registry().with_resource(literal local ASCII urn, Resource.from_contents(inline flat literal object with exact draft2020-12 $schema) or Resource.opaque(inline flat literal object)); 1..16 registrations may chain; contents(literal known local urn) then known literal key/len/bool only; URIs <=256 ASCII bytes, rstrip # and last registration wins; <=64 unique Unicode-scalar string keys <=256 UTF-8 bytes, literal str/i128/bool/null values, aggregate key/string payload <=4096 bytes per resource; no dynamic input/storage, nesting, network, retrieval/crawl, other dialects/options/API'} if name == "referencing" else {}),
                 **({"required_use": 'apply_patch(typed flat list[int] <=4096, literal patch list 0..64 add/remove/replace dicts, optional in_place literal bool default False); canonical one-level array /0../4096 or /- only add, signed i128 literal value, true mutates list aliases, false detached copy; inline flat literal object <=64 unique Unicode-scalar str keys <=256 UTF-8 bytes and literal str/i128/bool/null values, one RFC6901 token with ~0/~1, valid known remove/replace, add upserts, total key/path/string payload <=4096 bytes, intermediate <=64 fields; immediate known key/len/bool for object only, either in_place bool on fresh literal; no dynamic patch, nested/root paths, objects stored, other ops/hooks/options/files'} if name == "jsonpatch" else {}),
+                **({"required_use": "immediate BeautifulSoup(one literal HTML str <=4096 UTF-8 bytes, literal 'html.parser').find('title').get_text(); sole title fragment or html/head/title and optional simple-text body wrapper, fixed ASCII tag names case-insensitive, HTML ASCII whitespace, six fixed named references; preserves mixed Unicode text, normalizes whitespace-only title; no attributes/nested text markup, declarations/comments/PI, other refs, resource loading, dynamic input, stored soup or other API"} if name == "bs4" else {}),
                 **({"required_use": 'parse(one positional literal XML str <=4096 UTF-8 bytes)[literal root][literal @attribute or #text] for attributed root; scalar str or None at attribute-free root; one element, ASCII names <=128 bytes, <=32 unique attrs; XML 1.0 chars, CR normalization, XML whitespace attributes, fixed five predefined entities only, default text stripping; no dynamic input, containers, nested elements, namespaces, DTD, declarations, PI/comments/CDATA, numeric/other entity refs, files, options/hooks or other API'} if name == "xmltodict" else {}),
                 **({"required_use": 'search(one literal ASCII field/index path, one literal JSON-like tree); bare [A-Za-z_][A-Za-z0-9_]* fields and dotted fields, bracket signed canonical decimal i32 indexes including negative/-0, <=256 path bytes/16 steps; literal scalar str/i128/bool/null or arrays/maps with unique str keys, root depth0 max depth8, <=256 total nodes, <=64 items per container, key <=256 UTF-8 bytes and aggregate keys/string values <=4096; scalar result or missing/null only; no selected containers, quoted fields, whitespace, projections/filters/slices/wildcards/functions, dynamic data/path, floats or other API'} if name == "jmespath" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
@@ -1110,6 +1112,7 @@ class Compiler:
         self.needs_jsonschema = False
         self.needs_jmespath = False
         self.needs_xmltodict = False
+        self.needs_bs4 = False
         self.needs_jsonpointer = False
         self.needs_referencing = False
         self.needs_fastjsonschema = False
@@ -1438,6 +1441,8 @@ class Compiler:
                 self.error(alias, "rpds imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonpointer" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonpointer imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "bs4" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "bs4 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "xmltodict" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "xmltodict imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "defusedxml" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -4257,6 +4262,74 @@ class Compiler:
         keys = ", ".join(map(rust_string, required))
         return Value(Type.BOOL, f"py_jsonschema::is_valid({t}, &[{keys}], {rendered})")
 
+    def bs4_title(self, node: ast.Call, find: ast.Call, soup: ast.Call) -> Value:
+        if node.args or node.keywords:
+            self.error(node, "bs4 title get_text requires no arguments or options")
+        if (len(find.args) != 1 or find.keywords or not isinstance(find.args[0], ast.Constant)
+                or type(find.args[0].value) is not str or find.args[0].value != "title"):
+            self.error(find, "bs4 requires immediate .find('title')")
+        if (len(soup.args) != 2 or soup.keywords or not isinstance(soup.args[0], ast.Constant)
+                or type(soup.args[0].value) is not str or not isinstance(soup.args[1], ast.Constant)
+                or type(soup.args[1].value) is not str or soup.args[1].value != "html.parser"):
+            self.error(soup, "bs4.BeautifulSoup requires positional literal HTML str and 'html.parser'")
+        source = soup.args[0].value
+        if any((ord(c)<32 and c not in " \t\r\n\f") or c=="\x7f" or 0xd800<=ord(c)<=0xdfff for c in source) or len(source.encode("utf-8"))>4096:
+            self.error(soup, "bs4 HTML outside size/character limits")
+        # Validate a rigid grammar, without invoking or loading any HTML
+        # parser; the generated Rust reparses the original source.
+        i = 0
+        spaces = " \t\r\n\f"
+        def bad():
+            self.error(soup, "bs4 HTML outside bounded title grammar")
+        def skip():
+            nonlocal i
+            while i<len(source) and source[i] in spaces:
+                i+=1
+        def tag(name, close=False):
+            nonlocal i
+            token = ("</" if close else "<")+name
+            part=source[i:i+len(token)]
+            if not part.isascii() or part.lower()!=token:
+                return False
+            j=i+len(token)
+            while j<len(source) and source[j] in spaces:
+                j+=1
+            if j>=len(source) or source[j]!=">":
+                return False
+            i=j+1
+            return True
+        def expect(name, close=False):
+            if not tag(name,close):
+                bad()
+        def content(name):
+            nonlocal i
+            end=source.find("<",i)
+            if end<0 or re.search(r"&(?!amp;|lt;|gt;|quot;|apos;|nbsp;)",source[i:end]):
+                bad()
+            i=end
+            expect(name,True)
+        skip()
+        wrapped=tag("html")
+        if wrapped:
+            skip()
+            expect("head")
+            skip()
+        expect("title")
+        content("title")
+        skip()
+        if wrapped:
+            expect("head",True)
+            skip()
+            if tag("body"):
+                content("body")
+                skip()
+            expect("html",True)
+            skip()
+        if i!=len(source):
+            bad()
+        self.needs_bs4 = True
+        return Value(Type.STR, f"py_bs4::title_text({rust_string(source)}, {self.location(soup)})")
+
     def xmltodict_call(self, node: ast.AST) -> bool:
         return isinstance(node, ast.Call) and self.module_member(node.func) == ("xmltodict", "parse")
 
@@ -5615,6 +5688,11 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Attribute) and node.func.attr == "get_text"
+                and isinstance(node.func.value, ast.Call) and isinstance(node.func.value.func, ast.Attribute)
+                and node.func.value.func.attr == "find" and isinstance(node.func.value.func.value, ast.Call)
+                and self.module_member(node.func.value.func.value.func) == ("bs4", "BeautifulSoup")):
+            return self.bs4_title(node, node.func.value, node.func.value.func.value)
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func) == ("defusedxml", "fromstring")):
             if (node.func.attr != "get" or len(node.args) != 1 or node.keywords
@@ -6897,6 +6975,8 @@ class Compiler:
             return self.jsonpointer_result(node)
         if binding == ("jsonschema", "Draft202012Validator"):
             self.error(node, "jsonschema validator must be used directly with .is_valid(literal instance)")
+        if binding == ("bs4", "BeautifulSoup"):
+            self.error(node, "bs4.BeautifulSoup requires immediate find('title').get_text()")
         if binding == ("xmltodict", "parse"):
             self.error(node, "xmltodict.parse requires immediate known literal root/field projection")
         if binding == ("jmespath", "search"):
@@ -7228,6 +7308,8 @@ class Compiler:
                 self.error(node, "module annotations with rpds require an unshadowed __annotations__")
             if any(mod == "jsonpointer" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonpointer require an unshadowed __annotations__")
+            if any(mod == "bs4" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with bs4 require an unshadowed __annotations__")
             if any(mod == "xmltodict" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with xmltodict require an unshadowed __annotations__")
             if any(mod == "defusedxml" for mod, _ in self.imports.values()):
@@ -8213,6 +8295,7 @@ class Compiler:
                                          (self.needs_jsonschema, "py_jsonschema", "jsonschema.rs"),
                                          (self.needs_jmespath, "py_jmespath", "jmespath.rs"),
                                          (self.needs_xmltodict, "py_xmltodict", "xmltodict.rs"),
+                                         (self.needs_bs4, "py_bs4", "bs4.rs"),
                                          (self.needs_jsonpointer, "py_jsonpointer", "jsonpointer.rs"),
                                          (self.needs_referencing, "py_referencing", "referencing.rs"),
                                          (self.needs_fastjsonschema, "py_fastjsonschema", "fastjsonschema.rs"),
