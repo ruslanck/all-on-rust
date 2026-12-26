@@ -580,6 +580,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "docx": ModuleAdapter({}, {"Document": 0}),
     "pptx": ModuleAdapter({}, {"Presentation": 0}),
     "frontmatter": ModuleAdapter({}, {"loads": 1}),
+    "feedparser": ModuleAdapter({}, {"parse": 1}),
     "vobject": ModuleAdapter({}, {"readOne": 1}),
     "icalendar": ModuleAdapter({}, {"Calendar": 0}),
     "odf": ModuleAdapter({}, {"OpenDocumentText": 0, "P": 0}),
@@ -792,6 +793,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate readOne(one positional literal Unicode str).name, .fn.name or .fn.value -> ordinary str; canonical exact uppercase BEGIN:VCARD, VERSION:3.0, N:;;;; (fixed empty), FN:<TEXT>, END:VCARD; mandatory final uniform LF or CRLF, document<=2048 UTF8 bytes. FN only 0..16 folded continuation lines SP/HT marker plus nonempty remainder, remove exactly one marker then decode one-pass escapes backslash-backslash, backslash-n/N, backslash-comma, backslash-semicolon. Decoded text0..256 Unicode scalars, raw HT/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding raw comma/semicolon/colon/slash/@, no other/dangling escapes or malformed EOL. Unfolded ASCII-case-insensitive quoted-printable substring excluded (reference preprocessing). Exact static/native parser, no other fields/params/URI/contact stores/encoded resources/dynamic input/kwargs/files/network or stored component/property objects'} if name == "vobject" else {}),
                 **({"required_use": "immediate unshadowed str(Calendar.from_ical(one literal Unicode str or strict UTF8 bytes).walk('VEVENT')[0]['SUMMARY']); ordinary literal index 0, no kwargs. Canonical exact uppercase BEGIN:VCALENDAR, VERSION:2.0, PRODID:1..128 ASCII [A-Za-z0-9 ._/-] no leading/trailing space, BEGIN:VEVENT, SUMMARY:<TEXT>, END:VEVENT, END:VCALENDAR; mandatory final uniform LF or CRLF, document<=2048 UTF8 bytes. SUMMARY only 0..16 folded continuation lines SP/HT marker plus nonempty remainder; remove exactly one marker then decode TEXT escapes backslash-backslash, backslash-n/N, backslash-comma, backslash-semicolon in one pass. Decoded text0..256 Unicode scalars, raw HT/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding raw comma/semicolon, no other/dangling escapes, C0/C1/DEL or malformed EOL. Exact static/native parser, no other fields/components/params/dates/timezones/alarms/URI/attachments/dynamic input/file/resources/network or stored calendar/property objects"} if name == "icalendar" else {}),
                 **({"required_use": 'html2text(one positional literal Unicode str), exact lowercase <p>label</p> or <p><a href="#id">label</a></p> with ASCII [a-z][a-z0-9_-]{0,31} local id, default skips link and emits label. No attrs besides exact local href, no other nesting/exterior. Input<=4096 UTF8 bytes, label0..64 scalars default78 width (no wrapping), or0..256 scalars with exact keyword bodywidth=0. Raw ASCII32..126 excluding angle brackets, ampersand, slash/backslash, colon/@, square brackets/backtick/pipe; U+00A0..00FF and U+0400..04FF only. No entities/TAB/LF. Collapse ASCII SP/NBSP runs, leading trim, escape initial + before SP, - before SP or -, ASCII digits plus dot before SP. Default trailing trim except unescaped leading - or * not ** (skipwrap), append LF LF; bodywidth=0 preserve one trailing SP when nonempty, append LF. Empty/all spaces only suffix. Exact static/native parser, no arbitrary HTML/URI/external links/resources/dynamic input/other kwargs/files/network'} if name == "html2text" else {}),
+                **({"required_use": 'immediate feedparser.parse(one positional literal strict UTF8 RSS bytes).feed.title, unshadowed len(... .entries), or ... .entries[0].title with ordinary literal index 0 and nonempty entries. Canonical exact <rss version="2.0"><channel><title>T</title> followed by 0..16 <item><title>T</title></item> then </channel></rss>, no other whitespace/elements/attributes/prolog; document<=16384 bytes. Titles decoded0..256 Unicode scalars, HT/LF/CR/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding raw <>&; five exact predefined entities &amp; &lt; &gt; &apos; &quot; one-pass only. XML CRLF/CR normalize LF, then Python str.strip whitespace; preserve interior/Unicode. Full strict static/native parser, not general XML/RSS validity. No DTD/arbitrary entities/numeric refs/PI/comments/CDATA/namespaces/XInclude/links/other fields/dynamic input/URL/file/network/resources or stored feed/entry objects'} if name == "feedparser" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1161,6 +1163,7 @@ class Compiler:
         self.needs_html = False
         self.needs_vobject = False
         self.needs_icalendar = False
+        self.needs_feedparser = False
         self.needs_frontmatter = False
         self.needs_pdfplumber = False
         self.needs_pdfminer = False
@@ -1773,6 +1776,8 @@ class Compiler:
                 self.error(alias,"vobject imports need a public ASCII name not shadowing builtins")
             if binding[0] == "icalendar" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"icalendar imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "feedparser" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"feedparser imports need a public ASCII name not shadowing builtins")
             if binding[0] == "frontmatter" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"frontmatter imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pdfplumber" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2391,6 +2396,17 @@ class Compiler:
                 self.error(node, "IntEnum members expose only .name and .value in this subset")
             if isinstance(member, ast.Name) and member.id in self.enums:
                 self.error(node, "IntEnum member needs an immediate .name or .value")
+        if isinstance(node,ast.Attribute) and isinstance(node.value,ast.Attribute) and node.value.attr=="feed" and self.feedparser_call(node.value.value):
+            if node.attr!="title":self.error(node,"feedparser supports only immediate feed.title")
+            wire,_=self.feedparser_literal(node.value.value)
+            return Value(Type.STR,f"py_feedparser::feed_title({wire}, {self.location(node)})")
+        if isinstance(node,ast.Attribute) and isinstance(entry:=node.value,ast.Subscript) and self.feedparser_entries(entry.value):
+            if (node.attr!="title" or not isinstance(entry.slice,ast.Constant)
+                    or type(entry.slice.value) is not int or entry.slice.value!=0):
+                self.error(node,"feedparser requires immediate entries[0].title")
+            wire,count=self.feedparser_literal(entry.value.value)
+            if not count:self.error(entry,"feedparser entries[0] requires at least one item")
+            return Value(Type.STR,f"py_feedparser::first_title({wire}, {self.location(node)})")
         if isinstance(node,ast.Attribute) and self.frontmatter_call(node.value):
             if node.attr!="content":self.error(node,"frontmatter requires immediate content or known metadata projection")
             wire,_=self.frontmatter_literal(node.value)
@@ -5883,6 +5899,46 @@ class Compiler:
         index=sign*literal.value
         return Value(Type.STR,f"py_pygments::{method}({source}, {index}_i128, {self.location(node)})")
 
+    def feedparser_call(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("feedparser","parse")
+
+    def feedparser_entries(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Attribute) and node.attr=="entries" and self.feedparser_call(node.value)
+
+    def feedparser_literal(self,node:ast.Call)->tuple[str,int]:
+        if (len(node.args)!=1 or node.keywords or not isinstance(arg:=node.args[0],ast.Constant) or type(arg.value) is not bytes):
+            self.error(node,"feedparser requires one positional literal UTF8 RSS bytes")
+        invalid="feedparser outside bounded canonical RSS title grammar"
+        if len(arg.value)>16384:self.error(arg,invalid)
+        try:text=arg.value.decode("utf-8")
+        except UnicodeError:self.error(arg,invalid)
+        def take(rest,tag):
+            if not rest.startswith(tag):self.error(arg,invalid)
+            return rest[len(tag):]
+        def title(rest):
+            rest=take(rest,"<title>")
+            raw,sep,rest=rest.partition("</title>")
+            if not sep:self.error(arg,invalid)
+            i=count=0
+            while i<len(raw):
+                c=raw[i];n=ord(c);count+=1
+                if count>256 or not (c in "\t\n\r" or 32<=n<=126 or 0xa0<=n<=0xd7ff or 0xe000<=n<=0xfffd or 0x10000<=n<=0x10ffff) or c in "<>":
+                    self.error(arg,invalid)
+                if c=="&":
+                    entity=next((e for e in ("&amp;","&lt;","&gt;","&apos;","&quot;") if raw.startswith(e,i)),None)
+                    if entity is None:self.error(arg,invalid)
+                    i+=len(entity)
+                else:i+=1
+            return rest
+        rest=title(take(text,'<rss version="2.0"><channel>'));count=0
+        while rest.startswith("<item>"):
+            if count==16:self.error(arg,invalid)
+            rest=take(title(take(rest,"<item>")),"</item>");count+=1
+        if rest!="</channel></rss>":self.error(arg,invalid)
+        self.needs_feedparser=True
+        wire='b"'+''.join(f"\\x{n:02x}" for n in arg.value)+'"'
+        return wire,count
+
     def frontmatter_call(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("frontmatter","loads")
 
@@ -7419,6 +7475,13 @@ class Compiler:
         return Value(Type.STR,f"py_icalendar::summary({rust_string(wire)}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
+                and self.feedparser_entries(node.args[0])):
+            if (self.shadowed_builtin("len",scope) or self.declared("len") or self.declared("__builtins__")
+                    or "__builtins__" in self.main_builtin_stores or "__builtins__" in scope.builtin_stores):
+                self.error(node,"feedparser entry count requires unshadowed len")
+            wire,_=self.feedparser_literal(node.args[0].value)
+            return Value(Type.INT,f"py_feedparser::entry_count({wire}, {self.location(node)})")
         if (isinstance(node.func,ast.Name) and node.func.id=="str" and len(node.args)==1 and not node.keywords
                 and isinstance(arg:=node.args[0],ast.Subscript) and isinstance(arg.value,ast.Subscript)
                 and isinstance(walk:=arg.value.value,ast.Call) and isinstance(walk.func,ast.Attribute)
@@ -8622,6 +8685,8 @@ class Compiler:
             self.error(node,"vobject readOne requires immediate .name, .fn.name or .fn.value")
         if binding == ("icalendar","Calendar"):
             self.error(node,"icalendar requires immediate Calendar.from_ical SUMMARY str projection")
+        if binding == ("feedparser","parse"):
+            self.error(node,"feedparser requires immediate feed.title, len(entries) or entries[0].title")
         if binding == ("frontmatter","loads"):
             self.error(node,"frontmatter requires immediate content/metadata projection")
         if binding == ("pdfplumber","open"):
@@ -9438,6 +9503,8 @@ class Compiler:
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
             if any(mod == "icalendar" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
+            if any(mod == "feedparser" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
             if any(mod == "frontmatter" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with frontmatter require an unshadowed __annotations__")
             if any(mod == "pdfplumber" for mod, _ in self.imports.values()):
@@ -11099,6 +11166,7 @@ class Compiler:
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),
                                          (self.needs_pdfplumber, "py_pdfplumber", "pdfplumber.rs"),
                                          (self.needs_frontmatter, "py_frontmatter", "frontmatter.rs"),
+                                         (self.needs_feedparser, "py_feedparser", "feedparser.rs"),
                                          (self.needs_icalendar, "py_icalendar", "icalendar.rs"),
                                          (self.needs_vobject, "py_vobject", "vobject.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),

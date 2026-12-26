@@ -5797,6 +5797,21 @@ ASCII spaces и raw NBSP схлопываются в один SP, ведущий
 
 Эталон: официальный [html2text 2025.4.15](https://pypi.org/project/html2text/2025.4.15/), `html2text-2025.4.15-py3-none-any.whl`, SHA-256 `00569167ffdab3d7767a4cdf589b7f57e777a5ed28d12907d8c58769ec734acc`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; нативная программа не требует Python, reference packages или сторонних crate. Windows не проверен.
 
+## feedparser: ограниченные RSS title и количество item (6.0.14)
+
+~~~python
+from feedparser import parse
+print(parse(b'<rss version="2.0"><channel><title>News &amp; notes</title></channel></rss>').feed.title)
+print(len(parse(b'<rss version="2.0"><channel><title>News</title><item><title>One</title></item></channel></rss>').entries))
+print(parse(b'<rss version="2.0"><channel><title>News</title><item><title>One</title></item></channel></rss>').entries[0].title)
+~~~
+
+Только непосредственные проекции `parse(literal bytes).feed.title`, `len(parse(literal bytes).entries)` с незатенённым builtin len, либо `parse(literal bytes).entries[0].title` (обычный неbool literal int 0, не унарный/вычисляемый; требуется минимум один item). Результат обычная нативная str/int, не FeedParserDict, feed/entry object или список. `import feedparser [as F]`, `from feedparser import parse [as P]` поддерживаются. Вход — один positional bytes-литерал строгого UTF-8 ≤16384 байт, без kwargs/динамического входа/строки URL или имени файла.
+
+Ограниченный точный формат байтов: `<rss version="2.0"><channel><title>T</title>`, 0..16 подряд `<item><title>T</title></item>`, затем `</channel></rss>`; никаких промежуточных пробелов, иных элементов/атрибутов/объявлений. Title 0..256 decoded Unicode scalars **до** CRLF/CR нормализации и strip, HT/LF/CR, U+0020–007E/U+00A0–D7FF/U+E000–FFFD/U+10000–10FFFF, кроме сырых < > &. Только пять predefined XML сущностей &amp; &lt; &gt; &apos; &quot; декодируются ровно один раз; escaped markup остаётся обычным текстом. XML CRLF/CR нормализуются в LF, затем Python str.strip; сохраняется внутреннее whitespace/Unicode. Исключаются остальные C0, DEL, C1, суррогаты, сырой markup, произвольные/числовые references, DTD, PI, comments, CDATA, namespaces, XInclude. Нет link/URI/attachments, прочих полей RSS/Atom, произвольного XML, внешних ресурсов, файлов или сети. Поддержка только этой синтетической формы; не обещается полная RSS/RFC-валидность или реализация всего API.
+
+Структура и UTF-8 проверяются статически и повторно при выполнении; нативная Rust функция разбирает ограниченный envelope, titles, сущности/пробелы и возвращает точные проекции. Нет Python/сторонних crate в нативном исполнении. Эталон — официальный [feedparser 6.0.14](https://pypi.org/project/feedparser/6.0.14/) wheel SHA-256 `e35e3f760151b0c3b22cac9684155cae186a233e16c49bcbc6c49e91e3131137` и pinned feedparser_sgmllib-2.2.0-py3-none-any.whl SHA-256 `291234ce8ef9c212f25736a006b38c2cda22efa06ac1b1965290c96cde32b19e`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -7194,6 +7209,7 @@ python3 tests/pptx_conformance.py --reference /path/to/pinned-pptx-wheels-direct
 python3 tests/vobject_conformance.py --reference /path/to/pinned-vobject-wheels-directory
 python3 tests/icalendar_conformance.py --reference /path/to/pinned-icalendar-wheels-directory
 python3 tests/frontmatter_conformance.py --reference /path/to/pinned-frontmatter-wheels-directory
+python3 tests/feedparser_conformance.py --reference /path/to/pinned-feedparser-wheels-directory
 python3 tests/html2text_conformance.py --reference /path/to/html2text-2025.4.15-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
