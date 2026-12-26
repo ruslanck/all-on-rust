@@ -548,6 +548,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jmespath": ModuleAdapter({}, {"search": 2}),
     "html5lib": ModuleAdapter({}, {"parseFragment": 1}),
     "cssselect2": ModuleAdapter({}, {"compile_selector_list": 1}),
+    "markdown": ModuleAdapter({}, {"markdown": 1}),
     "cssselect": ModuleAdapter({}, {"GenericTranslator": 0}),
     "xmltodict": ModuleAdapter({}, {"parse": 1}),
     "bs4": ModuleAdapter({}, {"BeautifulSoup": 2}),
@@ -699,6 +700,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate parseFragment(one positional literal HTML str, optional literal bool namespaceHTMLElements=True)[literal nonbool int index -4096..4096].tag/.text or unshadowed len(parseFragment(...)); <=65536 UTF-8 bytes and <=4096 direct flat explicitly paired div/span/p/b/i/em/strong/u elements (ASCII case-insensitive, optional SP/TAB/LF/CR before >), raw XML-compatible scalar text, CRLF/CR normalized LF, direct-child order, default XHTML namespace or bare lowercase tag, absent text None, outside text ignored; no attributes, references, special markup, self-closing, nesting, malformed HTML recovery, bytes/dynamic input, custom container/treebuilder/options, stored fragment/element, I/O or APIs'} if name == "html5lib" else {}),
                 **({"required_use": 'immediate compile_selector_list(one positional literal ASCII selector list of 1..4096 bytes)[literal nonbool int -64..64].specificity or unshadowed len(...); 1..64 comma-separated simple compounds, optional type identifier or *, then up to 64 #id/.class suffixes (if no type or * require >=1 suffix); identifiers [A-Za-z_][A-Za-z0-9_-]{0,127}, CSS whitespace only outside compounds, exact id/class/type count tuple incl repeated suffixes; read-only tuple print/str/len/truth/literal signed i128 integer index, no matching, escapes, comments, namespaces, other selectors, dynamic data/options, stored compiled selectors, tuple comparison/unpacking/mutation or other APIs'} if name == "cssselect2" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
+                **({"required_use": "markdown(one positional literal Unicode-scalar str <=4096 UTF-8 bytes); CRLF/CR normalize LF, <=64 normalized lines, blank line 0..3 ASCII spaces; ATX headings col0 1..6 hashes + ASCII space(s) + nonempty plain text, trim body ASCII spaces, optional 1..6 closing hashes after space(s) at line end; plain paragraph lines no indent, <=1 trailing space, group by blank line/heading, preserve soft LF; reject leading -+>= or decimal digits+'. ' in paragraph, inline markup chars #*_backtick[]backslash~, URL-like substrings :// www. mailto: file: http: https: ftp: (case-insensitive), '<' only before ASCII space, '&' only before ASCII space or end (after heading trim); reject controls except LF/CR incl DEL, non-ASCII whitespace, entities, raw HTML, links, extensions/kwargs/dynamic input/other syntax; emit escaped HTML text, no rendering or I/O"} if name == "markdown" else {}),
                 **({"required_use": "immediate GenericTranslator().css_to_xpath(one positional typed str expression); default descendant-or-self:: prefix only; ASCII selector 1..1024 bytes, one compound optional tag identifier or '*', 0..16 class/id qualifiers (at least tag or qualifier), identifiers [A-Za-z_][A-Za-z0-9_-]{0,63}; exact left-associative case-preserving XPath string, literal invalid grammar rejected at translation, dynamic invalid selector native diagnostic; no whitespace/combinators/groups/namespaces/escapes/attributes/pseudo, XPath evaluation, stored translator, kwargs/options or other API"} if name == "cssselect" else {}),
                 **({"required_use": "immediate len(select(literal tag.class, BeautifulSoup(literal HTML str <=65536 UTF-8 bytes,'html.parser'))) or select(...)[known literal signed i128 index].get_text(); exact 2 positional args, tag one of div/span/section/article/main/p/b/i/em/strong/ul/ol/li/h1..h6/a, class [A-Za-z_][A-Za-z0-9_-]{0,63} case-sensitive; balanced paired lowercase tags, max depth32/4096 tags/32 unique quoted attrs per tag, lowercase ASCII attr names <=64, Unicode-scalar text (reject ASCII controls other than TAB/LF/CR/FF, including DEL), class split Python Unicode whitespace, descendant text in document order with bs4 ASCII-whitespace-only runs normalized LF or SP; no entities, self-closing/void/raw-text tags, namespaces, other markup, malformed/dynamic input, stored DOM, full CSS or other API"} if name == "soupsieve" else {}),
                 **({"required_use": XML_REQUIRED_USE} if name == "xml" else {}),
@@ -1049,6 +1051,7 @@ class Compiler:
         self.needs_re = False
         self.needs_html = False
         self.needs_cssselect2 = False
+        self.needs_markdown = False
         self.needs_html5lib = False
         self.needs_cssselect = False
         self.needs_lxml = False
@@ -1476,6 +1479,8 @@ class Compiler:
                 self.error(alias, "defusedxml imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cssselect" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "cssselect imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "markdown" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "markdown imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cssselect2" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "cssselect2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "html5lib" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -5076,6 +5081,52 @@ class Compiler:
         self.needs_soupsieve=True
         return f"py_soupsieve::select({rust_string(source)}, {rust_string(selector.value)}, {self.location(node)})", count
 
+    def markdown_render(self, node: ast.Call) -> Value:
+        if (len(node.args)!=1 or node.keywords or not isinstance(node.args[0],ast.Constant)
+                or type(node.args[0].value) is not str):
+            self.error(node,"markdown requires one positional literal str, no extensions or options")
+        arg=node.args[0];source=arg.value
+        if (len(source)>4096 or any(0xd800<=ord(c)<=0xdfff for c in source)
+                or len(source.encode("utf-8"))>4096):
+            self.error(arg,"markdown requires Unicode scalar str <=4096 UTF-8 bytes")
+        if any((ord(c)<32 and c not in "\r\n") or ord(c)==127
+                or (c.isspace() and c not in " \r\n") for c in source):
+            self.error(arg,"markdown disallowed control or whitespace")
+        lines=source.replace("\r\n","\n").replace("\r","\n").split("\n")
+        if len(lines)>64:
+            self.error(arg,"markdown exceeds 64 lines")
+        def plain(text):
+            if (not text or any(c in "#*_`[]\\~" for c in text)
+                    or any(v in text.lower() for v in ("://","www.","mailto:","file:","http:","https:","ftp:"))):
+                self.error(arg,"markdown unsupported inline markup, empty heading or URL-like text")
+            for i,c in enumerate(text):
+                nxt=text[i+1:i+2]
+                if (c=="<" and nxt!=" ") or (c=="&" and nxt not in (" ","")):
+                    self.error(arg,"markdown raw markup or entity-like text outside restricted grammar")
+        for line in lines:
+            if not line.strip(" "):
+                if len(line)>3:
+                    self.error(arg,"markdown blank line exceeds 3 spaces")
+                continue
+            if line.startswith("#"):
+                n=len(line)-len(line.lstrip("#"))
+                if not 1<=n<=6 or line[n:n+1]!=" ":
+                    self.error(arg,"markdown ATX heading requires 1..6 hashes followed by ASCII space")
+                body=line[n:].lstrip(" ")
+                trailing=len(body)-len(body.rstrip("#"))
+                if trailing:
+                    if trailing>6 or trailing==len(body) or body[-trailing-1]!=" ":
+                        self.error(arg,"markdown closing heading hashes require preceding space and line end")
+                    body=body[:-trailing]
+                plain(body.rstrip(" "))
+            else:
+                if (line.startswith((" ","-","+",">","="))
+                        or line.endswith("  ") or re.match(r"[0-9]+\. ",line)):
+                    self.error(arg,"markdown indentation, block markup or hard line break outside subset")
+                plain(line)
+        self.needs_markdown=True
+        return Value(Type.STR,f"py_markdown::markdown({rust_string(source)}, {self.location(node)})")
+
     def defusedxml_parse(self, node: ast.Call) -> str:
         # Validate the entire grammar without invoking an XML backend on the input.
         # The emitted native parser independently enforces the same limits.
@@ -7017,6 +7068,8 @@ class Compiler:
             self.error(node, "html5lib requires immediate indexed .tag/.text or len; no stored fragments")
         if binding == ("cssselect", "GenericTranslator"):
             self.error(node, "cssselect requires immediate GenericTranslator().css_to_xpath(str); no stored translator")
+        if binding == ("markdown", "markdown"):
+            return self.markdown_render(node)
         if binding == ("lxml", "fromstring"):
             self.error(node, "lxml fromstring requires immediate .tag or .text projection")
         if binding == ("xml", "fromstring"):
@@ -7664,6 +7717,8 @@ class Compiler:
                 self.error(node, "module annotations with defusedxml require an unshadowed __annotations__")
             if any(mod == "cssselect" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with cssselect require an unshadowed __annotations__")
+            if any(mod == "markdown" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with markdown require an unshadowed __annotations__")
             if any(mod == "cssselect2" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with cssselect2 require an unshadowed __annotations__")
             if any(mod == "html5lib" for mod, _ in self.imports.values()):
@@ -8663,6 +8718,7 @@ class Compiler:
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_cssselect2, "py_cssselect2", "cssselect2.rs"),
+                                         (self.needs_markdown, "py_markdown", "markdown.rs"),
                                          (self.needs_html5lib, "py_html5lib", "html5lib.rs"),
                                          (self.needs_cssselect, "py_cssselect", "cssselect.rs"),
                                          (self.needs_lxml, "py_lxml", "lxml.rs"),

@@ -4053,6 +4053,50 @@ CSS и полноценная токенизация не выполняются
 Колёса только для тестов; готовая программа не требует Python
 или сторонних Rust-библиотек. Windows не проверен.
 
+## Markdown: ограниченные ATX-заголовки и абзацы (3.11.4)
+
+~~~python
+from markdown import markdown
+print(markdown("# Заголовок\n\nОбычный текст & ещё текст."))
+print(markdown("## Пример ##\nA < B > C"))
+~~~
+
+Один позиционный литерал Unicode scalar str до 4096 байт UTF-8,
+не более 64 нормализованных строк (включая конечную пустую строку).
+CRLF и CR переводятся в LF; пустая строка может содержать 0..3
+ASCII-пробела. Допускаются ATX-заголовки в начале строки:
+1..6 символов '#' + один или несколько ASCII-пробелов + непустой
+обычный текст; пробелы по краям тела заголовка удаляются.
+Необязательные 1..6 закрывающих '#' после пробела (пробелов) должны
+располагаться строго в конце исходной строки, без последующих пробелов.
+В обычных строках нет начального отступа, допускается максимум один
+конечный ASCII-пробел; подряд идущие обычные строки объединяются в
+абзац, разделяемый пустой строкой или заголовком. Soft LF между
+строками абзаца сохраняется. Запрещены начало обычной строки с
+одного из - + > =, или десятичные ASCII-цифры сразу перед '. '.
+
+Обычный текст (после удаления пробелов у заголовка): запрещены
+`# * _ [ ] ~`, обратная косая черта, backtick; '<' допускается
+только перед ASCII-пробелом, '&' только перед ASCII-пробелом или
+в конце. Запрещены URL-like подстроки ://, www., mailto:, file:,
+http:, https:, ftp: без учёта регистра. Контрольные ASCII-символы
+(включая DEL) запрещены кроме CR/LF, равно как не-ASCII whitespace.
+Текст экранируется в HTML (&, <, >); остальные допустимые символы
+сохраняются. Результат — строка с фиксированными тегами p/h1…h6,
+блоки через LF, без конечного LF. Не заявляется поддержка иных правил
+Python-Markdown/CommonMark: нет raw HTML, ссылок, сущностей, списков,
+таблиц, кавычек-цитат, отступов кода, inline-форматирования,
+динамических данных, расширений, kwargs, иных API. Никаких внешних
+ресурсов, рендеринга, выполнения кода или I/O.
+
+Транслятор проверяет грамматику без стороннего parser, Rust независимо
+разбирает исходный литерал и экранирует вывод. Не помещайте секреты
+в литералы. Эталон: официальный [Markdown 3.11.4](https://pypi.org/project/Markdown/3.11.4/),
+`markdown-3.11.4-py3-none-any.whl`, SHA-256
+`2e30b19cead1968f391206e184ca67dfe6805c2eb8f383fb07b4dc90f8288075`.
+Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
+без установки; Windows не проверен. Никаких Python-зависимостей у результата.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5421,6 +5465,7 @@ python3 tests/soupsieve_conformance.py --reference /path/to/soupsieve-4.1.6-py3-
 python3 tests/html5lib_conformance.py --reference /path/to/html5lib-1.1-py2.py3-none-any.whl --six /path/to/six-1.17.0-py2.py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/cssselect_conformance.py --reference /path/to/cssselect-1.6.0-py3-none-any.whl
 python3 tests/cssselect2_conformance.py --reference /path/to/cssselect2-0.10.1-py3-none-any.whl --tinycss2 /path/to/tinycss2-1.5.1-py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
+python3 tests/markdown_conformance.py --reference /path/to/markdown-3.11.4-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
