@@ -574,6 +574,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
     "docx": ModuleAdapter({}, {"Document": 0}),
     "pptx": ModuleAdapter({}, {"Presentation": 0}),
+    "odf": ModuleAdapter({}, {"OpenDocumentText": 0, "P": 0}),
     "xlwt": ModuleAdapter({}, {"Workbook": 0}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
     "xlrd": ModuleAdapter({}, {"open_workbook": 1}),
@@ -774,6 +775,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate xlrd.open_workbook(file_contents=literal bytes).sheet_by_index(0).cell_value(0,0), exact ordinary nonbool int literals0, no extra kwargs. Canonical raw BIFF2 30..285 bytes fixed BOF version2 worksheet0x10 and CODEPAGE1252; one A1 LABEL record (id4 length8+N, row/col0, three zero attrs, u8 N0..255, bytes20..7E/A0..FF) -> str incl empty, or INTEGER record(id2 length9 same zero attrs LE unsigned16) -> exact float; final empty EOF, no other records/trailing. Whole wire/type static and native validation; no CFB/OLE/XLSX/unknown records/formulas/macros/external resources/dynamic source/stored book/sheet/options/files/network or general XLS parser'} if name == "xlrd" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: b=io.BytesIO(); w=Workbook(b,{'in_memory':True}); s=w.add_worksheet(); s.write_string(0,0,literal str); w.close(); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text1..256 scalars U+0020..007E/U+00A0..00FF/U+0400..04FF; reject ASCII case-insensitive _xHHHH_ (4 hex digits) and x005f_ anywhere, preserving exact reader text; initial '=' and error/URL-like text explicitly string type. Row/col ordinary integer literal zero, exact single-key literal in_memory True dict, no options/kwargs. Canonical real one-sheet one-cell XLSX stored ZIP32 and OOXML shared string, exact CRC/offsets and XML escaping, Base64 semantics Sheet1/A1 type/value/default style/no hyperlink not byte/metadata identity. No arbitrary state/load, formulas/other cells/sheets/formats/macros/resources/files/network"} if name == "xlsxwriter" else {}),
                 **({"required_use": "whole top-level 1..16 complete eight-statement sequences only: p=Presentation(); s=p.slides.add_slide(p.slide_layouts[6]); t=s.shapes.add_textbox(x,y,w,h); t.text=literal str; print(len(p.slides),len(s.shapes),t.left,t.top,t.width,t.height,t.text); b=io.BytesIO(); p.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind complete groups. x/y ordinary nonnegative integer literals, w/h positive integer literals, x+w<=9144000/y+h<=6858000 EMU, no unary/boolean/dynamic. Text0..256 XML-compatible scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, exclude ASCII case-insensitive _xHHHH_ escape-like sequences, controls/surrogates/FFFE/FFFF. One blank slide default size 9144000x6858000, one TextBox 1 nonplaceholder shape type17, empty text zero runs else one run; exact text/space/geometry/slide count projection plus Base64 canonical real stored ZIP32 OPC/PresentationML including minimal master/layout/theme and internal relationships. Semantics not byte/style/template/metadata identity. No arbitrary PPTX load/state/other layouts/shapes/options/formatting/links/media/macros/resources/files/network"} if name == "pptx" else {}),
+                **({"required_use": "whole top-level 1..16 complete five-statement sequences only: d=OpenDocumentText(); d.text.addElement(P(text=literal str)); b=io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Explicit from odf.opendocument import OpenDocumentText and from odf.text import P with optional aliases; ordinary distinct public ASCII nonbuiltin nonimport names, rebind complete groups. Text0..256 XML-compatible scalars HT/LF/CR/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, controls/DEL/C1 and all plane-terminal noncharacters (low16 FFFE/FFFF) excluded. Genuine bounded ODF1.2 one-paragraph ODT stored ZIP32, mimetype first, content/styles/meta/manifest, exact CRC/offsets and XML escaping. Semantic reopened text including spaces and XML line normalization CRLF/CR to LF, not byte/style/metadata identity. No arbitrary ODT load/state/markup/other formatting/macros/links/resources/files/network"} if name == "odf" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1142,6 +1144,7 @@ class Compiler:
         self.needs_pdfminer = False
         self.needs_xlrd = False
         self.needs_xlsxwriter = False
+        self.needs_odf = False
         self.needs_pptx = False
         self.needs_docx = False
         self.needs_xlwt = False
@@ -1465,6 +1468,8 @@ class Compiler:
                 if alias.name == URLLIB_IMPORT:
                     bindings.append((alias, ("urllib", None) if alias.asname else URLLIB_PACKAGE))
                     continue
+                if alias.name == "odf":
+                    self.error(alias,"use explicit from odf.opendocument import OpenDocumentText and from odf.text import P")
                 if alias.name == "xml":
                     self.error(alias, f"import the supported {XML_IMPORT} module explicitly")
                 if alias.name == "email":
@@ -1483,6 +1488,11 @@ class Compiler:
                         bindings.append((alias,("qrcode",alias.name)))
                     else:
                         self.error(alias,"qrcode exposes only QRCode, ERROR_CORRECT_L, util and constants")
+            elif module in ("odf.opendocument","odf.text","odf"):
+                expected={"odf.opendocument":"OpenDocumentText","odf.text":"P"}.get(module)
+                for alias in node.names:
+                    if alias.name!=expected:self.error(alias,"odf requires explicit OpenDocumentText or P submodule import")
+                    bindings.append((alias,("odf",alias.name)))
             elif module == "qrcode.util":
                 for alias in node.names:
                     if alias.name not in ("QRData","MODE_8BIT_BYTE"):
@@ -1727,6 +1737,8 @@ class Compiler:
                 self.error(alias,"xlrd imports need a public ASCII name not shadowing builtins")
             if binding[0] == "xlsxwriter" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"xlsxwriter imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "odf" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"odf imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pptx" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"pptx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "docx" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8400,6 +8412,8 @@ class Compiler:
             self.error(node,"pdfplumber requires immediate chars len or glyph text/vertical coordinate projection")
         if binding == ("xlsxwriter","Workbook"):
             self.error(node,"xlsxwriter Workbook requires complete top-level XLSX output sequence")
+        if binding in (("odf","OpenDocumentText"),("odf","P")):
+            self.error(node,"odf requires complete top-level ODT output sequence")
         if binding == ("pptx","Presentation"):
             self.error(node,"pptx Presentation requires complete top-level PPTX output sequence")
         if binding == ("docx","Document"):
@@ -10545,6 +10559,73 @@ class Compiler:
         self.used_byte_codecs.add("base64")
         return out
 
+    def odf_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func)==("odf","OpenDocumentText")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod not in ("odf","io","base64") for mod,_ in self.imports.values())):
+            self.error(calls[0],"odf requires only top-level ODT output sequences and their imports")
+        if not 5<=len(main_nodes)<=80 or len(main_nodes)%5:
+            self.error(calls[0],"odf requires 1..16 complete five-statement output sequences")
+        if self.declared("print") or self.shadowed_builtin("print",scope) or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores:
+            self.error(calls[0],"odf requires unshadowed print")
+        def assignment(node):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1
+                    or not isinstance(target:=node.targets[0],ast.Name)
+                    or not self.public_record_name(target.id) or target.id in vars(builtins)
+                    or self.declared(target.id) or not isinstance(ctor:=node.value,ast.Call)):
+                self.error(node,"odf requires simple public nonbuiltin assignment to constructor")
+            return target.id,ctor
+        def call(node):
+            if not isinstance(node,ast.Expr) or not isinstance(node.value,ast.Call):
+                self.error(node,"odf requires exact standalone call sequence")
+            return node.value
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def literal(node,expected):
+            return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        def attribute(node,name,member):
+            return isinstance(node,ast.Attribute) and node.attr==member and isname(node.value,name)
+        def named_method(node,name,member,n):
+            return attribute(node.func,name,member) and len(node.args)==n and not node.keywords
+        out=[]
+        for start in range(0,len(main_nodes),5):
+            initial,write,buffer,save,printnode=main_nodes[start:start+5]
+            name,ctor=assignment(initial)
+            if self.module_member(ctor.func)!=("odf","OpenDocumentText") or ctor.args or ctor.keywords:
+                self.error(initial,"odf requires explicit OpenDocumentText()")
+            added=call(write)
+            if (not isinstance(added.func,ast.Attribute) or added.func.attr!="addElement"
+                    or not attribute(added.func.value,name,"text") or len(added.args)!=1 or added.keywords
+                    or not isinstance(para:=added.args[0],ast.Call) or self.module_member(para.func)!=("odf","P")
+                    or para.args or len(para.keywords)!=1 or para.keywords[0].arg!="text"
+                    or not isinstance(value:=para.keywords[0].value,ast.Constant) or type(value.value) is not str):
+                self.error(write,"odf requires document.text.addElement(P(text=literal str))")
+            text=value.value
+            if len(text)>256 or any((ord(c)&0xffff)>=0xfffe or not (c in "\t\n\r" or 32<=ord(c)<=126 or 0xa0<=ord(c)<=0xd7ff or 0xe000<=ord(c)<=0xfffd or 0x10000<=ord(c)<=0x10ffff) for c in text):
+                self.error(write,"odf requires bounded XML-compatible literal text")
+            buf,ctor=assignment(buffer)
+            if buf==name or self.module_member(ctor.func)!=("io","BytesIO") or ctor.args or ctor.keywords:
+                self.error(buffer,"odf requires distinct new empty io.BytesIO()")
+            saved=call(save)
+            if not named_method(saved,name,"save",1) or not isname(saved.args[0],buf):
+                self.error(save,"odf requires document.save(new_buffer)")
+            pr=call(printnode)
+            if not isname(pr.func,"print") or len(pr.args)!=1 or pr.keywords:
+                self.error(printnode,"odf requires direct Base64 ODT print output")
+            outer=pr.args[0]
+            if (not isinstance(outer,ast.Call) or not isinstance(outer.func,ast.Attribute) or outer.func.attr!="decode"
+                    or len(outer.args)!=1 or outer.keywords or not literal(outer.args[0],"ascii")
+                    or not isinstance(enc:=outer.func.value,ast.Call) or self.module_member(enc.func)!=("base64","b64encode")
+                    or len(enc.args)!=1 or enc.keywords or not isinstance(get:=enc.args[0],ast.Call)
+                    or not isinstance(get.func,ast.Attribute) or get.func.attr!="getvalue"
+                    or not isname(get.func.value,buf) or get.args or get.keywords):
+                self.error(printnode,"odf requires print(base64.b64encode(buffer.getvalue()).decode('ascii'))")
+            out.append(f'{{ let b=py_odf::workflow({rust_string(text)},{self.location(write)}); py_rt::print(&[b]," ","\n"); }}')
+        self.needs_odf=self.needs_bytes=True
+        self.used_byte_codecs.add("base64")
+        return out
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
         main_nodes: list[ast.stmt] = []
         entries = self.strip_docstring(tree.body)
@@ -10615,7 +10696,8 @@ class Compiler:
         xlwt_body = self.xlwt_main(tree,main_nodes,scope)
         docx_body = self.docx_main(tree,main_nodes,scope)
         pptx_body = self.pptx_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and docx_body is None and pptx_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,docx_body,pptx_body) if body is not None)
+        odf_body = self.odf_main(tree,main_nodes,scope)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and docx_body is None and pptx_body is None and odf_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,docx_body,pptx_body,odf_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -10703,6 +10785,7 @@ class Compiler:
                                          (self.needs_xlwt, "py_xlwt", "xlwt.rs"),
                                          (self.needs_docx, "py_docx", "docx.rs"),
                                          (self.needs_pptx, "py_pptx", "pptx.rs"),
+                                         (self.needs_odf, "py_odf", "odf.rs"),
                                          (self.needs_xlsxwriter, "py_xlsxwriter", "xlsxwriter.rs"),
                                          (self.needs_xlrd, "py_xlrd", "xlrd.rs"),
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),

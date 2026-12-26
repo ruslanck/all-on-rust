@@ -5497,6 +5497,29 @@ print(base64.b64encode(b.getvalue()).decode("ascii"))
 
 CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; нативная программа не требует Python, reference packages или сторонних crate. Windows не проверен.
 
+## odfpy: один текстовый абзац ODT (1.4.1)
+
+~~~python
+from odf.opendocument import OpenDocumentText
+from odf.text import P
+import io
+import base64
+
+d = OpenDocumentText()
+d.text.addElement(P(text="Привет & 😀"))
+b = io.BytesIO()
+d.save(b)
+print(base64.b64encode(b.getvalue()).decode("ascii"))
+~~~
+
+Только 1..16 полных групп из пяти последовательных операторов верхнего уровня как выше (начальная docstring разрешена). Только явные from-import OpenDocumentText из odf.opendocument и P из odf.text, с необязательными алиасами, и обычные импорты/алиасы io/base64. Имена d,b — разные публичные ASCII имена, не затеняющие импорты/builtins; допустимо повторное связывание между полными группами. Конструктор без аргументов, только document.text.addElement(P(text=literal str)), новый пустой BytesIO(), save(buffer), непосредственный Base64 print. Не поддерживаются другие операторы, произвольные объекты/хранение состояния, проекции байтов, динамический текст или XML/ODT вход.
+
+Текст 0..256 Unicode scalars: HT/LF/CR, U+0020–007E, U+00A0–D7FF, U+E000–FFFD, U+10000–10FFFF, кроме всех plane-terminal noncharacters с младшими 16 битами FFFE/FFFF. Исключаются остальные C0, DEL, C1 и суррогаты; это ограничение исключает замену символов в эталоне. Пробелы, Unicode, tab/LF/CR сохраняются в XML; при повторном открытии CRLF и CR нормализуются в LF по XML. Экранирование &amp; &lt; &gt;, пустой абзац допустим. Отсутствуют макросы/ссылки/markup, внешние ресурсы, другие форматы/стили, произвольное чтение/сохранение файлов или сеть.
+
+Нативный Rust строит оригинальный настоящий ODF 1.2 ZIP32 stored архив ≤8192 байт, строго пять частей: mimetype первым (без extras), content.xml, styles.xml, meta.xml, META-INF/manifest.xml; фиксированный MIME application/vnd.oasis.opendocument.text, корректные namespace/version, один office:body/office:text/text:p, минимальные пустые styles/meta, manifest внутренних частей, CRC32, local/central offsets, EOCD. Без копирования reference artifact, Python, сторонних crate или библиотек в нативном исполнении.
+
+**Семантическое совпадение, не byte/style/metadata identity:** проверяются повторное открытие actual pinned odfpy, тип документа, один текстовый абзац и точный extractText включая пробелы, нормализацию CRLF/CR; независимо проверены ZIP и XML. Не утверждается визуальная/полная API эквивалентность. Эталон — официальный [odfpy 1.4.1](https://pypi.org/project/odfpy/1.4.1/) sdist (без wheel), SHA-256 `db766a6e59c5103212f3cc92ec8dd50a0f3a02790233ed0b52148b70d3c438ec`; dependency pinned defusedxml-0.7.1-py2.py3-none-any.whl, SHA-256 `a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6886,6 +6909,7 @@ python3 tests/xlwt_conformance.py --reference /path/to/pinned-xlwt-wheels-direct
 python3 tests/openpyxl_conformance.py --reference /path/to/pinned-openpyxl-wheels-directory
 python3 tests/xlrd_conformance.py --reference /path/to/xlrd-2.0.1-py2.py3-none-any.whl
 python3 tests/xlsxwriter_conformance.py --reference /path/to/pinned-xlsxwriter-wheels-directory
+python3 tests/odf_conformance.py --reference /path/to/pinned-odfpy-sdist-and-defusedxml-wheel-directory
 python3 tests/pptx_conformance.py --reference /path/to/pinned-pptx-wheels-directory
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
