@@ -335,6 +335,7 @@ def main():
                 "referencing": ([], ["Registry", "Resource"]),
                 "fastjsonschema": ([], ["compile"]),
                 "jsonpickle": ([], ["encode"]),
+                "jsonpatch": ([], ["apply_patch"]),
                 "orjson": ([], ["dumps", "loads"]),
                 "simplejson": ([], ["dumps", "loads"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
@@ -690,6 +691,8 @@ def main():
                     expected["required_use"] = 'dumps(one positional str/int/bool/None or inline flat dict 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and scalar values), returns bytes; str <=4096 UTF-8 bytes, int [-2^63,2^64-1], left-to-right once, default compact UTF-8; loads(one literal str/UTF-8 bytes <=4096 bytes, valid JSON scalar only str/int/bool/null in same range); no floats, arrays, nested values, duplicate keys, dynamic loads, surrogate code points, kwargs or other API'
                 if name == "msgpack":
                     expected["required_use"] = 'packb(one positional typed str/bytes/int, optional literal bool use_bin_type, default True; payload <=4096 bytes, int [-2^63,2^64-1]); unpackb(one literal bytes <=4101 bytes, optional literal bool raw, default False; exactly one valid str/raw/bin/int scalar, payload <=4096 bytes, UTF-8 scalar str when raw=False); no collections, float/bool/null, trailing bytes, dynamic unpack, other options or APIs'
+                if name == "jsonpatch":
+                    expected["required_use"] = 'apply_patch(typed flat list[int] <=4096, literal patch list 0..64 add/remove/replace dicts, optional in_place literal bool default False); canonical one-level array /0../4096 or /- only add, signed i128 literal value, true mutates list aliases, false detached copy; inline flat literal object <=64 unique Unicode-scalar str keys <=256 UTF-8 bytes and literal str/i128/bool/null values, one RFC6901 token with ~0/~1, valid known remove/replace, add upserts, total key/path/string payload <=4096 bytes, intermediate <=64 fields; immediate known key/len/bool for object only, either in_place bool on fresh literal; no dynamic patch, nested/root paths, objects stored, other ops/hooks/options/files'
                 if name == "jsonpickle":
                     expected["required_use"] = 'encode(one positional flat typed list[int] <=4096 elements, required unpicklable=literal False); signed i128 int elements, default stdlib JSON backend spacing, result str, argument evaluated once; no bool elements, decoding, other options/hook/classes/backend mutation/files'
                 if name == "fastjsonschema":
@@ -7835,6 +7838,106 @@ print(M({"x":1}).insert("x",9)["x"])
                 assert out.returncode==0,desc(out)
                 assert (b"mod py_rpds {" in out.stdout)==used
         check("rpds: runtime included only on actual use",rpds_runtime_inclusion)
+        patch_header = "import jsonpatch as jp\nfrom jsonpatch import apply_patch as p\n"
+        def jsonpatch_native():
+            folder,path=case(patch_header+"""import heapq as h
+def once(n:int)->int:
+    print("first")
+    return n
+a=[2,4,8]
+b=a
+x=p(a,[{"op":"add","path":"/1","value":-2},{"op":"remove","path":"/0"},{"op":"replace","path":"/1","value":9}])
+print(a,b,x)
+y=jp.apply_patch(a,[{"op":"add","path":"/-","value":-8},{"op":"replace","path":"/0","value":1}],in_place=True)
+print(a,b,y)
+h.heappush(y,-3)
+print(a,b,y,x)
+print(p([once(1),2],[],in_place=True))
+print(p({"a/b":None,"~x":1}, [{"op":"replace","path":"/a~1b","value":"Привет🦀"},{"op":"remove","path":"/~0x"}],in_place=True)["a/b"])
+print(len(p({"":1}, [{"op":"remove","path":"/"}])))
+print(bool(p({}, [{"op":"add","path":"/-","value":False}])))
+print(p({"x":True}, [{"op":"replace","path":"/x","value":-170141183460469231731687303715884105728}])["x"])
+print(p({"x":1},[{"op":"add","path":"/x","value":None}])["x"])
+""")
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_jsonpatch' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            expected=('[2, 4, 8] [2, 4, 8] [-2, 9, 8]\n[1, 4, 8, -8] [1, 4, 8, -8] [1, 4, 8, -8]\n'
+                      '[-3, 1, 8, -8, 4] [-3, 1, 8, -8, 4] [-3, 1, 8, -8, 4] [-2, 9, 8]\nfirst\n[1, 2]\nПривет🦀\n0\nTrue\n'
+                      '-170141183460469231731687303715884105728\nNone\n').encode()
+            assert got.returncode==0 and not got.stderr and got.stdout==expected,desc(got)
+        check('jsonpatch: native arrays, shared mutation and detached copy, object projections',jsonpatch_native)
+        for statement in (
+            'p()', 'p([])', 'p([],[],False)', 'p([],[],in_place=1)',
+            'p([],[],in_place=False,other=True)', 'p([],[],in_place=False,in_place=True)',
+            'p([],[],in_place=not True)','p([],{}','p([],())',
+            'p([],"[]")','p([], [{}])','p([], [{"op":"test","path":"/0","value":1}])',
+            'p([], [{"op":"copy","from":"/0","path":"/1"}])',
+            'p([], [{"op":"move","from":"/0","path":"/1"}])',
+            'p([], [{"op":"add","path":"/0"}])','p([], [{"op":"remove","path":"/0","value":1}])',
+            'p([], [{"op":"add","op":"add","path":"/0","value":1}])',
+            'p([], [{"op":"add","path":"/0","value":1,"extra":2}])',
+            'p([], [{"op":"add","path":"/-","value":True}])',
+            'p([], [{"op":"add","path":"/0","value":1.5}])',
+            'p([], [{"op":"add","path":"/0","value":[1]}])',
+            'p([], [{"op":"add","path":"/0","value":170141183460469231731687303715884105728}])',
+            'p([], [{"op":"add","path":"/01","value":1}])',
+            'p([], [{"op":"add","path":"/-1","value":1}])',
+            'p([], [{"op":"add","path":"","value":1}])',
+            'p([], [{"op":"add","path":"/1/2","value":1}])',
+            'p([], [{"op":"add","path":"/4097","value":1}])',
+            'p([], [{"op":"remove","path":"/-"}])',
+            'p([], [{"op":"replace","path":"/-","value":1}])',
+            'p([True],[])','p([1,"x"],[])','p(1,[])','p((1,),[])',
+            'p('+repr([1]*4097)+',[])',
+            'p([],'+repr([{"op":"add","path":"/-","value":1} for _ in range(65)])+')',
+            'p({},[])','p({},[])["x"]','p({},[])[1]',
+            'len(p({"x":1,"x":2},[]))', 'len(p({1:2},[]))','len(p({"x":[1]},[]))',
+            'len(p({"x":1.5},[]))','len(p({"x":b"a"},[]))',
+            'len(p({"x":1},[{"op":"remove","path":"/missing"}]))',
+            'len(p({"x":1},[{"op":"replace","path":"/missing","value":1}]))',
+            'len(p({"x":1},[{"op":"add","path":"/bad~2","value":1}]))',
+            'len(p({"x":1},[{"op":"add","path":"/bad~","value":1}]))',
+            'len(p({"x":1},[{"op":"add","path":"/nested/key","value":1}]))',
+            'len(p({"x":1},[{"op":"add","path":"","value":1}]))',
+            'len(p('+repr({'a':'x'*4096})+',[]))',
+            'len(p('+repr({'k'*257:1})+',[]))',
+            'len(p('+repr({str(n):n for n in range(65)})+',[]))',
+            'len(p({},[{"op":"add","path":"/x","value":open("MUST_NOT_EXIST","w")}]))',
+            'jp.JsonPatch([])','jp.make_patch({}, {})',
+            'from jsonpatch import *','from jsonpatch import JsonPatch',
+            'import jsonpatch as print','from jsonpatch import apply_patch as __annotations__',
+            'p=2','jp=2',
+            'flag=True\nprint(p([],[],in_place=flag))',
+            'patch=[]\nprint(p([],patch))',
+            'len=1\nprint(len(p({},[])))',
+            'bool=1\nprint(bool(p({},[])))',
+        ):
+            line=4 if statement.startswith(('flag=','patch=')) else 3
+            # Deliberately malformed syntax case retains the source line.
+            check('jsonpatch: reject '+statement[:110],rejection,patch_header+statement+'\n',line=line,marker='MUST_NOT_EXIST')
+        check('jsonpatch: add outside list diagnostic',runtime_reject,
+              patch_header+'a=[]\nprint(p(a,[{"op":"add","path":"/1","value":1}],in_place=True))\n',4,
+              b"JsonPatchConflict: can't insert outside of list")
+        check('jsonpatch: remove outside list diagnostic',runtime_reject,
+              patch_header+'a=[]\nprint(p(a,[{"op":"remove","path":"/0"}]))\n',4,
+              b"JsonPatchPathNotFound: can't remove a non-existent object '0'")
+        check('jsonpatch: replace outside list diagnostic',runtime_reject,
+              patch_header+'a=[1]\nprint(p(a,[{"op":"replace","path":"/1","value":1}]))\n',4,
+              b"JsonPatchPathNotFound: can't replace outside of list")
+        check('jsonpatch: dynamic input list cap',runtime_reject,
+              patch_header+'a='+repr([0]*4097)+'\nprint(p(a,[]))\n',4,b'jsonpatch list exceeds 4096 elements')
+        check('jsonpatch: dynamic result list cap',runtime_reject,
+              patch_header+'a='+repr([0]*4096)+'\nprint(p(a,[{"op":"add","path":"/-","value":0}]))\n',4,b'jsonpatch list exceeds 4096 elements')
+        def jsonpatch_inert():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(patch_header+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_jsonpatch' not in b.stdout
+        check('jsonpatch: unused imports do not embed patcher',jsonpatch_inert)
         check("json: null/bools/integers including both i128 endpoints", positive,
               dump+'print(d(None), d(True), d(False), d(0), d(-7))\n'
               +'print(d(-170141183460469231731687303715884105728), '

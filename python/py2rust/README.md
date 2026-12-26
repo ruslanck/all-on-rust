@@ -3447,6 +3447,68 @@ len/bool. Проверяются исходные встроенные len/bool.
 литералами. Эталон используется только в тестах; Rust не требует Python
 или сторонних Rust-библиотек. Windows не проверен.
 
+## jsonpatch: подмножество jsonpatch 1.49
+
+~~~python
+from jsonpatch import apply_patch
+a = [1, 2, 3]
+alias = a
+b = apply_patch(a, [{"op": "add", "path": "/-", "value": 4}])
+print(a, b)
+apply_patch(a, [{"op": "replace", "path": "/0", "value": 9}], in_place=True)
+print(alias)
+print(apply_patch({"a/b": 1}, [{"op": "replace", "path": "/a~1b", "value": 2}])["a/b"])
+~~~
+
+`apply_patch` принимает ровно два позиционных аргумента — документ
+и литеральный список из 0..64 inline-операций с уникальными
+ключами op/path/value (add/replace), либо только op/path (remove).
+Необязательный именованный параметр `in_place` — буквальный bool,
+по умолчанию False. Патч не вычисляется динамически.
+Типизированный плоский list[int] из 0..4096 элементов, каждый —
+signed i128 без bool; патч принимает только литеральные целые.
+Пути — канонические /0 … /4096 либо /- только для add.
+Add вставляет в позицию, включая конец; remove удаляет, replace
+заменяет. Итоговый и промежуточный размер ограничен 4096.
+Операции последовательно выполняются в Rust: при in_place=True
+список и его алиасы разделяют изменения, возвращается тот же список;
+False — отделённая копия, исходный список остаётся неизменным.
+Проверенные ошибки выхода за границы — JsonPatchConflict для add,
+JsonPatchPathNotFound для remove/replace с эталонным сообщением
+и координатами исходного кода; как и другие ошибки нативной
+программы, они завершают исполнение (перехват, traceback и rollback
+не поддерживаются; параметр atomic вне подмножества).
+Диагностика пределов подмножества отдельная.
+
+Для inline-словаря ресурс не имеет алиасов. Только непосредственная
+проекция результата известным литеральным str-ключом или
+незатенёнными len/bool. 0..64 уникальных Unicode-scalar str-ключей
+до 256 UTF-8 байт и литеральных скаляров signed i128, bool, None,
+str. Путь состоит из одного RFC6901 токена: ведущая косая черта,
+~0 для тильды, ~1 для косой черты; / — пустой ключ, /- — обычный
+ключ объекта. Add добавляет или заменяет поле, remove/replace
+требуют известного существующего поля. Суммарная длина исходных
+ключей, строковых значений и исходных путей/строковых значений патча
+не более 4096 UTF-8 байт, не более 64 полей на каждом шаге,
+декодированный ключ <=256 байт. Патч и поиск ключа выполняются
+в Rust; статическая проверка определяет допустимость и тип
+проекции. Для свежего inline-словаря оба значения in_place
+дают одинаковый наблюдаемый результат. Сохранять словарь нельзя.
+Не поддерживаются корневые/вложенные пути, прочие операции,
+динамические патчи, custom pointer, опции, хуки, файлы и другие API.
+Для недопустимых статических случаев не заявляется точная
+эквивалентность исключений.
+
+Эталоны: официальные [jsonpatch 1.49](https://pypi.org/project/jsonpatch/1.49/)
+и [jsonpointer 3.12](https://pypi.org/project/jsonpointer/3.12/)
+на CPython 3.12.16 Linux x86_64.
+`jsonpatch-1.49-py3-none-any.whl` SHA-256
+`2d8558b2e1cb9a5a21b8cfadb295e22d447633673773e9e74b087bd156aa76b1`;
+`jsonpointer-3.12-py3-none-any.whl` SHA-256
+`89f391335ee2719ae72149e1bf30a4d4c7c5d92f15a3f53faa8d20cc7c6c7f19`.
+Эти пакеты извлекаются только для сравнения; готовый Rust не
+требует Python runtime или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4803,6 +4865,7 @@ python3 tests/jsonpickle_conformance.py --reference /path/to/jsonpickle-4.1.4-py
 python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pinned-wheels
 python3 tests/referencing_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/rpds_conformance.py --reference-wheel /path/to/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+python3 tests/jsonpatch_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

@@ -541,6 +541,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "referencing": ModuleAdapter({}, {"Registry": 0, "Resource": 0}),
     "fastjsonschema": ModuleAdapter({}, {"compile": 1}),
     "jsonpickle": ModuleAdapter({}, {"encode": 1}),
+    "jsonpatch": ModuleAdapter({}, {"apply_patch": 2}),
     "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "simplejson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "math": ModuleAdapter(
@@ -797,6 +798,7 @@ def capabilities() -> dict:
                 **({"required_use": 'resolve_pointer(one inline literal JSON tree, one literal Unicode-scalar pointer str <=4096 UTF-8 bytes / <=64 parts); depth <=8 from root 0, <=256 total value/container nodes, <=64 items/fields each, unique str keys <=256 UTF-8 bytes, aggregate key/string payload <=4096 bytes; scalar signed i128/finite f64/bool/null/str; empty path, ~0/~1, canonical ASCII array index, literal percent, reference errors with native exit; direct scalar result or container immediate known literal key/in-range index or unshadowed len/bool; no EndOfList, dynamic input, default, storage of containers, mutation, other options/API or traceback parity'} if name == "jsonpointer" else {}),
                 **({"required_use": 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'} if name == "jsonschema" else {}),
                 **({"required_use": 'immediate Registry().with_resource(literal local ASCII urn, Resource.from_contents(inline flat literal object with exact draft2020-12 $schema) or Resource.opaque(inline flat literal object)); 1..16 registrations may chain; contents(literal known local urn) then known literal key/len/bool only; URIs <=256 ASCII bytes, rstrip # and last registration wins; <=64 unique Unicode-scalar string keys <=256 UTF-8 bytes, literal str/i128/bool/null values, aggregate key/string payload <=4096 bytes per resource; no dynamic input/storage, nesting, network, retrieval/crawl, other dialects/options/API'} if name == "referencing" else {}),
+                **({"required_use": 'apply_patch(typed flat list[int] <=4096, literal patch list 0..64 add/remove/replace dicts, optional in_place literal bool default False); canonical one-level array /0../4096 or /- only add, signed i128 literal value, true mutates list aliases, false detached copy; inline flat literal object <=64 unique Unicode-scalar str keys <=256 UTF-8 bytes and literal str/i128/bool/null values, one RFC6901 token with ~0/~1, valid known remove/replace, add upserts, total key/path/string payload <=4096 bytes, intermediate <=64 fields; immediate known key/len/bool for object only, either in_place bool on fresh literal; no dynamic patch, nested/root paths, objects stored, other ops/hooks/options/files'} if name == "jsonpatch" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1095,6 +1097,7 @@ class Compiler:
         self.needs_referencing = False
         self.needs_fastjsonschema = False
         self.needs_jsonpickle = False
+        self.needs_jsonpatch = False
         self.needs_msgpack = False
         self.needs_tomli_w = False
         self.needs_config = False
@@ -1386,6 +1389,8 @@ class Compiler:
                 self.error(alias, "simplejson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "orjson" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "orjson imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "jsonpatch" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "jsonpatch imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonpickle" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonpickle imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "fastjsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2002,6 +2007,8 @@ class Compiler:
                 return self.jsonpointer_projection(node.value, key)
             if self.fastjsonschema_call(node.value):
                 return self.fastjsonschema_projection(node.value, key)
+            if self.jsonpatch_object_call(node.value):
+                return self.jsonpatch_projection(node.value, key)
             if self.referencing_contents_call(node.value):
                 return self.referencing_projection(node.value, key)
             if self.json5_load_call(node.value):
@@ -3507,6 +3514,140 @@ class Compiler:
                         str: (Type.STR, "str_at"), type(None): (Type.NONE, "null_at")}[type(obj[key.value])]
         self.needs_ujson = True
         return Value(kind, f"py_ujson::loads({rust_string(doc)}, {self.location(node)}).{method}({rust_string(key.value)})")
+
+    def jsonpatch_object_call(self, node: ast.AST) -> bool:
+        return (isinstance(node, ast.Call) and self.module_member(node.func) == ("jsonpatch", "apply_patch")
+                and bool(node.args) and isinstance(node.args[0], ast.Dict))
+
+    def jsonpatch_arguments(self, node: ast.Call):
+        if (len(node.args) != 2 or any(isinstance(a, ast.Starred) for a in node.args)
+                or not isinstance(node.args[1], ast.List) or len(node.args[1].elts) > 64):
+            self.error(node, "jsonpatch requires two positional arguments and a literal patch list of 0..64 operations")
+        in_place = "false"
+        if node.keywords:
+            if (len(node.keywords) != 1 or node.keywords[0].arg != "in_place"
+                    or not isinstance(node.keywords[0].value, ast.Constant)
+                    or type(node.keywords[0].value.value) is not bool):
+                self.error(node, "jsonpatch accepts only optional in_place=literal bool")
+            in_place = str(node.keywords[0].value.value).lower()
+        operations = []
+        for operation in node.args[1].elts:
+            if not isinstance(operation, ast.Dict):
+                self.error(operation, "jsonpatch operation must be an inline dict")
+            fields = {}
+            for k, v in zip(operation.keys, operation.values):
+                if (not isinstance(k, ast.Constant) or type(k.value) is not str or k.value in fields
+                        or k.value not in {"op", "path", "value"}):
+                    self.error(k if k is not None else operation, "jsonpatch operation allows only unique op/path/value keys")
+                fields[k.value] = v
+            op, path = fields.get("op"), fields.get("path")
+            if (not isinstance(op, ast.Constant) or type(op.value) is not str
+                    or op.value not in {"add", "remove", "replace"}):
+                self.error(operation, "jsonpatch supports only add/remove/replace")
+            expected = {"op","path"} if op.value == "remove" else {"op","path","value"}
+            if set(fields) != expected:
+                self.error(operation, "jsonpatch operation requires exact op/path/value fields")
+            if (not isinstance(path, ast.Constant) or type(path.value) is not str
+                    or any(0xd800 <= ord(c) <= 0xdfff for c in path.value)
+                    or len(path.value.encode("utf-8")) > 513):
+                self.error(operation, "jsonpatch path must be a bounded literal Unicode-scalar string")
+            operations.append((op.value, path, fields.get("value")))
+        return in_place, operations
+
+    def jsonpatch_scalar(self, node: ast.AST, integer_only=False):
+        if isinstance(node, ast.Constant):
+            value = node.value
+        elif (isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub))
+              and isinstance(node.operand, ast.Constant) and type(node.operand.value) is int):
+            value = -node.operand.value if isinstance(node.op, ast.USub) else node.operand.value
+        else:
+            self.error(node, "jsonpatch patch values must be literal scalars")
+        if type(value) is int and INT_MIN <= value <= INT_MAX:
+            return value, f"Int({value}_i128)"
+        if not integer_only:
+            if value is None:
+                return value, "Null"
+            if type(value) is bool:
+                return value, f"Bool({str(value).lower()})"
+            if (type(value) is str and not any(0xd800 <= ord(c) <= 0xdfff for c in value)
+                    and len(value.encode("utf-8")) <= 4096):
+                return value, f"Text({rust_string(value)})"
+        self.error(node, "jsonpatch supports literal signed i128 only for arrays, scalar str/int/bool/null for objects")
+
+    def jsonpatch_array(self, node: ast.Call, scope: Scope) -> Value:
+        in_place, operations = self.jsonpatch_arguments(node)
+        rendered = []
+        for operation, path, val in operations:
+            token = path.value
+            if token != "/-" or operation != "add":
+                if not re.fullmatch(r"/(?:0|[1-9][0-9]{0,3})", token) or int(token[1:]) > 4096:
+                    self.error(path, "jsonpatch array path must be /0 through /4096 or /- for add")
+            args = rust_string(token)
+            if val is not None:
+                n,_ = self.jsonpatch_scalar(val, integer_only=True)
+                args += f", {n}_i128"
+            rendered.append(f"py_rt::py_jsonpatch::ArrayOp::{operation.title()}({args})")
+        doc = node.args[0]
+        if isinstance(doc, ast.List) and len(doc.elts) > 4096:
+            self.error(doc, "jsonpatch list exceeds 4096 elements")
+        data = self.require(self.expr(doc, scope), Type.INT_LIST, doc)
+        self.needs_jsonpatch = True
+        return Value(Type.INT_LIST, f"py_rt::py_jsonpatch::array({data}, &[{', '.join(rendered)}], {in_place}, {self.location(node)})")
+
+    def jsonpatch_object(self, node: ast.Call):
+        in_place, operations = self.jsonpatch_arguments(node)
+        doc = node.args[0]
+        if len(doc.keys) > 64:
+            self.error(doc, "jsonpatch object exceeds 64 fields")
+        fields = {}
+        pairs = []
+        total = 0
+        prefix = "py_rt::py_jsonpatch::"
+        for key, val in zip(doc.keys,doc.values):
+            if (not isinstance(key, ast.Constant) or type(key.value) is not str
+                    or any(0xd800 <= ord(c) <= 0xdfff for c in key.value)
+                    or len(key.value.encode("utf-8")) > 256 or key.value in fields):
+                self.error(key if key is not None else doc, "jsonpatch object requires unique literal Unicode-scalar keys <=256 bytes")
+            name = key.value
+            value, scalar = self.jsonpatch_scalar(val)
+            fields[name] = value
+            total += len(name.encode("utf-8")) + (len(value.encode("utf-8")) if type(value) is str else 0)
+            pairs.append(f"({rust_string(name)}, {prefix}Scalar::{scalar})")
+        rendered = []
+        for operation, path, val in operations:
+            raw = path.value
+            if not re.fullmatch(r"/(?:[^~/]|~[01])*",raw):
+                self.error(path, "jsonpatch object path must be one RFC6901 token with valid ~0/~1 escapes")
+            key = raw[1:].replace("~1","/").replace("~0","~")
+            if len(key.encode("utf-8")) > 256:
+                self.error(path, "jsonpatch object key exceeds 256 UTF-8 bytes")
+            total += len(raw.encode("utf-8"))
+            if operation != "add" and key not in fields:
+                self.error(path, "jsonpatch remove/replace object field must exist")
+            args = rust_string(raw)
+            if val is None:
+                fields.pop(key)
+            else:
+                value, scalar = self.jsonpatch_scalar(val)
+                fields[key] = value
+                if type(value) is str:
+                    total += len(value.encode("utf-8"))
+                args += f", {prefix}Scalar::{scalar}"
+            if len(fields) > 64:
+                self.error(path, "jsonpatch object exceeds 64 fields")
+            rendered.append(f"{prefix}ObjectOp::{operation.title()}({args})")
+        if total > 4096:
+            self.error(doc, "jsonpatch object key/path/string payload exceeds 4096 bytes")
+        self.needs_jsonpatch = True
+        return f"{prefix}object(&[{', '.join(pairs)}], &[{', '.join(rendered)}], {in_place}, {self.location(node)})", fields
+
+    def jsonpatch_projection(self, node: ast.Call, key: ast.expr) -> Value:
+        code, fields = self.jsonpatch_object(node)
+        if not isinstance(key, ast.Constant) or type(key.value) is not str or key.value not in fields:
+            self.error(key, "jsonpatch object result requires a known literal string key")
+        kind, method = {int:(Type.INT,"int_at"),bool:(Type.BOOL,"bool_at"),
+                        str:(Type.STR,"str_at"),type(None):(Type.NONE,"null_at")}[type(fields[key.value])]
+        return Value(kind, f"{code}.{method}({rust_string(key.value)}, {self.location(key)})")
 
     def jsonpickle_encode(self, node: ast.Call, scope: Scope) -> Value:
         if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
@@ -5170,6 +5311,16 @@ class Compiler:
             self.needs_tzdata = self.needs_bytes = True
             return Value(Type.BYTES, "py_tzdata::utc_resource()")
         if (isinstance(node.func, ast.Name) and node.func.id in {"len", "bool"}
+                and len(node.args) == 1 and not node.keywords and self.jsonpatch_object_call(node.args[0])):
+            name = node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name, scope)):
+                self.error(node, "jsonpatch object projection requires the unshadowed builtin len/bool")
+            code, _ = self.jsonpatch_object(node.args[0])
+            count = f"{code}.len()"
+            return Value(Type.INT if name == "len" else Type.BOOL,
+                         count if name == "len" else f"({count} != 0)")
+        if (isinstance(node.func, ast.Name) and node.func.id in {"len", "bool"}
                 and len(node.args) == 1 and not node.keywords and self.referencing_contents_call(node.args[0])):
             name = node.func.id
             if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
@@ -6335,6 +6486,10 @@ class Compiler:
             return self.msgspec_call(binding[1], node, scope)
         if binding in (("orjson", "loads"), ("orjson", "dumps")):
             return self.orjson_call(binding[1], node, scope)
+        if binding == ("jsonpatch", "apply_patch"):
+            if self.jsonpatch_object_call(node):
+                self.error(node, "jsonpatch object result requires direct known key/len/bool projection")
+            return self.jsonpatch_array(node, scope)
         if binding == ("jsonpickle", "encode"):
             return self.jsonpickle_encode(node, scope)
         if binding == ("fastjsonschema", "compile"):
@@ -6660,6 +6815,8 @@ class Compiler:
                 self.error(node, "module annotations with simplejson require an unshadowed __annotations__")
             if any(mod == "orjson" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with orjson require an unshadowed __annotations__")
+            if any(mod == "jsonpatch" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with jsonpatch require an unshadowed __annotations__")
             if any(mod == "jsonpickle" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonpickle require an unshadowed __annotations__")
             if any(mod == "fastjsonschema" for mod, _ in self.imports.values()):
@@ -7610,6 +7767,12 @@ class Compiler:
             needle = "        std::process::exit(1)"
             assert runtime.count(needle) == 1
             runtime = runtime.replace(needle, "        super::py_tempfile::cleanup_all();\n" + needle)
+        if self.needs_jsonpatch:
+            # Append a child module inside py_rt only for active jsonpatch.
+            # Earlier generated sources retain their byte-identical runtime.
+            assert runtime.rstrip().endswith("}")
+            body = Path(__file__).with_name("native").joinpath("jsonpatch.rs").read_text(encoding="utf-8").rstrip()
+            runtime = runtime.rstrip()[:-1] + body + "\n}\n"
         bytes_runtime: list[str] = []
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
