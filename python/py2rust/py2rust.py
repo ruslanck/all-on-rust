@@ -568,6 +568,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "tifffile": ModuleAdapter({}, {"imread": 1}),
     "png": ModuleAdapter({}, {"Reader": 1}),
     "fontTools": ModuleAdapter({}, {"TTFont": 1}),
+    "svgpathtools": ModuleAdapter({}, {"parse_path": 1}),
     "imageio": ModuleAdapter({}, {"imread": 1}),
     "imageio_ffmpeg": ModuleAdapter({}, {"count_frames_and_secs": 1}),
     "svgwrite": ModuleAdapter({}, {"Drawing": 0}),
@@ -736,6 +737,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate tifffile.imread(inline io.BytesIO(one positional literal TIFF bytes)) .shape[signed literal axis -2..1], str(... .dtype), int(...[known signed literal row,column]); no stored ndarray/dtype/scalar/BytesIO source. Classic II/MM, magic42, IFD offset8 exactly ten sorted count1 tags 256/257/273/278/279 LONG, 258/259/262/277/284 SHORT with zero padding; width/height1..256, bits8/compression1/photometric1/samples1/planar1, rows=height, strip offset134, count=width*height, next IFD0, exact wire length134+pixels. Native revalidates entire wire and projects row-major grayscale8. No paths/files/network/multi-page/compression/metadata/dynamic input/other options/plugins/mutation or general TIFF decoder'} if name == "tifffile" else {}),
                 **({"required_use": "immediate Reader(bytes=literal PNG bytes).read()[0/1 or -4/-3] dimensions; [3/-1][literal greyscale/alpha/planes/bitdepth/interlace] or [3/-1]['size'][0/1/-2/-1]; unshadowed list(list(...read()[2/-2])[signed literal row index -256..255]) returns fresh list[int]. Entire PNG checked for every projection: grayscale8 color0 noninterlaced, dimensions1..256, wire <=1048576 bytes, <=1024 chunks, signature/IHDR/one or more consecutive IDAT/IEND only, no ancillary/trailing, strict CRC/zlib Adler32/default 32KiB window, filters0..4 and exact decoded row lengths, shared inflate <=4MiB. No filesystem/network/dynamic source, other options/format, stored reader/tuple/generator/meta/bytearray, arbitrary runtime or general malformed/diagnostic parity"} if name == "png" else {}),
                 **({"required_use": 'immediate TTFont(io.BytesIO(literal bytes),checkChecksums=2).getBestCmap()[literal Unicode scalar nonbool int] or unshadowed len(...); wire<=16384, canonical TrueType SFNT1.0 six sorted tables cmap/glyf/head/loca/maxp/post, contiguous aligned zero pad/checksums incl head adjustment and global sum, fixed synthetic head/no outlines, maxp v1 numGlyphs1..64 all other fields zero, short all-zero loca and empty glyf, post format2 .notdef and sequential unique custom ASCII identifiers1..32, cmap single Windows platform3 encoding10 format12 lang0 sorted singleton scalar groups0..64 valid nonzero glyph IDs, missing key KeyError decimal. No arbitrary fonts, outlines/instructions/shaping, dynamic bytes, files/network, options, stored font/cmap or other APIs'} if name == "fontTools" else {}),
+                **({"required_use": 'immediate parse_path(one positional literal ASCII str).length() without options; 1..128 source bytes, exactly one explicit absolute M x y L x y segment, tokens separated by SP/TAB/LF/CR (optional same outer whitespace), coordinates canonical 1..4 decimal digits optional +/- including signed zero, no leading zero except 0, magnitude<=1024, exact f64 Euclidean length including 0.0 on tested Linux CPython/Rust hypot. No decimal/exponent, comma, adjacent commands, implicit/multiple/relative segments, curves/arcs/closepath, dynamic data, stored path, SVG document/rendering, files/network or other API'} if name == "svgpathtools" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate Drawing().rect(insert=(x,y),size=(w,h),fill='#RRGGBB').tostring(); exact keyword set in any order, or two positional literal tuples and only fill keyword; zero-argument Drawing() and tostring(), ordinary nonbool signed integer literals x/y -1000000..1000000, w/h 0..1000000, exact ASCII '#' + six hex digits with case preserved. Serialize one rect element string only, exact sorted fill/height/width/x/y attributes, decimal integers, double quotes, self-closing space, no namespace or final LF; no stored drawing/rectangle, full document/DOM, dynamic values, other modes/options/attributes, arbitrary XML/CSS/refs/paths, rendering or I/O"} if name == "svgwrite" else {}),
                 **({"required_use": "immediate count_frames_and_secs(one literal positional 'clip.avi')[signed literal 0/-2 or 1/-1] returns ordinary int frame count or float seconds; Linux x86_64 owner-private cwd0700, owned nonsymlink regular single-link fixed basename, O_PATH/NOFOLLOW verified inode reopened via procfs, bounded read-only <=4194304 bytes, no same-UID mutation/race. Strict synthetic RIFF AVI only: RIFF AVI form, LIST hdrl(avih56, LIST strl(strh56,strf40)), LIST movi of exact 00db frame chunks and no other data/index/audio; single positive-height DIB BGR24, width/height1..64, frames1..256, integer fps in 1,2,4,5,10,20,25,50,100; exact main/stream/bitmap header fields, aligned stride and frame sizes/count, duration n/fps (pinned FFmpeg hundredths). No stored tuple, other filename/paths, options, codecs, generic AVI, rendering/playback, writes, network, subprocess or runtime FFmpeg"} if name == "imageio_ffmpeg" else {}),
@@ -1096,6 +1098,7 @@ class Compiler:
         self.needs_html = False
         self.needs_cairosvg = False
         self.needs_tifffile = False
+        self.needs_svgpathtools = False
         self.needs_fonttools = False
         self.needs_pypng = False
         self.needs_docutils = False
@@ -1617,6 +1620,8 @@ class Compiler:
                 self.error(alias,"cairosvg imports need a public ASCII name not shadowing builtins")
             if binding[0] == "tifffile" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"tifffile imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "svgpathtools" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "svgpathtools imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "fontTools" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "fontTools imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "png" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -5775,6 +5780,20 @@ class Compiler:
         escaped="".join(f"\\x{n:02x}" for n in wire)
         return 'b"'+escaped+'"',h,w
 
+    def svgpathtools_length(self, node: ast.Call) -> Value:
+        source_call = node.func.value
+        if (node.func.attr != "length" or node.args or node.keywords
+                or len(source_call.args) != 1 or source_call.keywords
+                or not isinstance(source_call.args[0], ast.Constant)
+                or type(source_call.args[0].value) is not str):
+            self.error(node, "svgpathtools requires immediate parse_path(one literal ASCII str).length() with no options")
+        arg = source_call.args[0]
+        source = arg.value
+        if len(source) > 128 or not source.isascii():
+            self.error(arg, "svgpathtools source requires at most 128 ASCII bytes")
+        self.needs_svgpathtools = True
+        return Value(Type.FLOAT, f"py_svgpathtools::length({rust_string(source)}, {self.location(node)})")
+
     def fonttools_cmap(self, node: ast.AST) -> bool:
         return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and isinstance(node.func.value, ast.Call)
@@ -6762,6 +6781,9 @@ class Compiler:
         return Value(Type.PIL_PIXEL,f"py_pillow::getpixel({vals}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("svgpathtools", "parse_path")):
+            return self.svgpathtools_length(node)
         if (isinstance(node.func,ast.Attribute) and isinstance(rect:=node.func.value,ast.Call)
                 and isinstance(rect.func,ast.Attribute) and isinstance(ctor:=rect.func.value,ast.Call)
                 and self.module_member(ctor.func)==("svgwrite","Drawing")):
@@ -7902,6 +7924,8 @@ class Compiler:
             self.error(node,"imageio_ffmpeg requires immediate [0] frame count or [1] seconds projection")
         if binding == ("imageio", "imread"):
             self.error(node,"imageio.v3.imread requires immediate indexed shape or str(dtype) or int(pixel) projection")
+        if binding == ("svgpathtools", "parse_path"):
+            self.error(node, "svgpathtools requires immediate parse_path(literal ASCII str).length(); no stored path")
         if binding == ("fontTools", "TTFont"):
             self.error(node, "fontTools TTFont requires immediate getBestCmap literal codepoint or len; no stored font")
         if binding == ("png", "Reader"):
@@ -8603,6 +8627,8 @@ class Compiler:
                 self.error(node,"module annotations with imageio_ffmpeg require an unshadowed __annotations__")
             if any(mod == "imageio" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with imageio require an unshadowed __annotations__")
+            if any(mod == "svgpathtools" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with svgpathtools require an unshadowed __annotations__")
             if any(mod == "fontTools" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with fontTools require an unshadowed __annotations__")
             if any(mod == "png" for mod, _ in self.imports.values()):
@@ -9613,6 +9639,7 @@ class Compiler:
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_docutils, "py_docutils", "docutils.rs"),
                                          (self.needs_imageio or self.needs_pypng, "py_png_decode", "png_decode.rs"),
+                                         (self.needs_svgpathtools, "py_svgpathtools", "svgpathtools.rs"),
                                          (self.needs_fonttools, "py_fonttools", "fonttools.rs"),
                                          (self.needs_pypng, "py_pypng", "pypng.rs"),
                                          (self.needs_imageio, "py_imageio", "imageio.rs"),

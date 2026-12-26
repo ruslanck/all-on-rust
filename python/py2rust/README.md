@@ -4758,6 +4758,45 @@ wheel `svgwrite-1.4.3-py3-none-any.whl`, SHA-256
 Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
 без установки; Windows не проверен. Никаких Python-зависимостей у результата.
 
+## svgpathtools: длина одного прямого отрезка M/L (1.8.0)
+
+~~~python
+from svgpathtools import parse_path
+print(parse_path('M 0 0 L 3 4').length())  # 5.0
+~~~
+
+Только непосредственный `parse_path(один позиционный литерал ASCII str).length()`
+без других аргументов и настроек. 1..128 ASCII байт, ровно шесть токенов
+M x y L x y, явно указанные абсолютные команды M и L. Токены разделены
+одним или несколькими ASCII SP/TAB/LF/CR, возможны такие же внешние пробелы.
+Координаты — канонические десятичные целые, 1..4 цифры, необязательный
+знак +/-, включая +0/-0; без ведущих нулей, кроме 0, модуль ≤1024.
+Один отрезок, включая совпадающие точки (0.0). Нативный результат f64
+евклидовой длины через hypot. На проверенной платформе Linux x86_64
+точные f64 биты совпали с CPython abs(complex delta) для всех 4198401
+пар абсолютных разностей координат 0..2048; также проверены реальные
+вызовы официального svgpathtools и stdout скомпилированного Rust.
+
+Нет дробей, экспонент, запятых, слитных команд, неявных/множественных/относительных
+отрезков, кривых, дуг, Z, динамических данных или сохранённого Path, DOM, SVG
+рендеринга, файлов, сети или произвольного выполнения. Неподдерживаемые
+конструкции завершаются отдельной диагностикой subset.
+
+Эталон: официальный [svgpathtools 1.8.0](https://pypi.org/project/svgpathtools/1.8.0/),
+`svgpathtools-1.8.0-py2.py3-none-any.whl`, SHA-256
+`783f6d32b37e1d6090fb31d56e6925909682b24ed50c361119a732d1a2c646f2`;
+[NumPy 2.5.5](https://pypi.org/project/numpy/2.5.5/),
+`numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`, SHA-256
+`704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507`;
+[SciPy 1.18.1](https://pypi.org/project/scipy/1.18.1/),
+`scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`, SHA-256
+`f55fa87b6c612ecd6b058f167c53231b1d14e412efe361d3d6e38b3631c73218`;
+[svgwrite 1.4.3](https://pypi.org/project/svgwrite/1.4.3/),
+`svgwrite-1.4.3-py3-none-any.whl`, SHA-256
+`bb6b2b5450f1edbfa597d924f9ac2dd099e625562e492021d7dd614f65f8a22d`.
+Проверка изолированным PYTHONPATH на CPython3.12.16 Linux x86_64, нативный
+Rust не требует CPython или сторонних crate. Windows/другие libm не проверены.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6142,6 +6181,7 @@ python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-
 python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheels-directory
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
+python3 tests/svgpathtools_conformance.py --reference /path/to/svgpathtools-1.8.0-py2.py3-none-any.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --scipy /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --svgwrite /path/to/svgwrite-1.4.3-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
