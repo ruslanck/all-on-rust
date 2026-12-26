@@ -3396,6 +3396,57 @@ SHA-256 `addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab`,
 или сторонние crate. Не заявляется эквивалентность диагностик за
 пределами подмножества. Windows не проверен.
 
+## jsonpointer: подмножество 3.12
+
+~~~python
+from jsonpointer import resolve_pointer
+
+print(resolve_pointer({"a/b": {"~": [1, "два"]}}, "/a~1b/~0/1"))
+print(resolve_pointer({"~1": True}, "/~01"))  # True
+print(len(resolve_pointer({"a": [1, 2]}, "/a")))
+~~~
+
+Два позиционных аргумента `resolve_pointer(литеральное дерево JSON, литеральный путь str)`.
+Дерево: глубина ≤8 от корня (глубина корня 0), всего ≤256 узлов
+(значения и контейнеры, ключи отдельно не считаются), в каждом
+списке/словаре ≤64 элементов. Строковые Unicode-ключи уникальны,
+каждый ≤256 UTF-8 байт, общая полезная нагрузка ключей и строковых
+значений ≤4096 байт. Значения — None/bool/signed i128/конечный f64/
+Unicode scalar str и вложенные списки/словари. Путь ≤4096 UTF-8 байт,
+не более 64 частей, строка из скалярных значений Unicode.
+Нативный Rust заново разбирает путь и обходит исходное дерево.
+Пустой путь — корень, ~0 означает тильду, ~1 косую черту;
+проценты остаются литеральными. Порядок декодирования эквивалентен
+замене ~1 затем ~0. Индексы массива — 0 или ASCII десятичное
+число без ведущих нулей/знака; отрицательные, переполненные
+или недействительные индексы отклоняются. Ключ "-" словаря допустим,
+но специальный результат EndOfList при индексе "-" массива не входит
+в подмножество.
+
+Скаляр возвращается исходным типом. Для контейнеров только
+непосредственное чтение известного литерального str-ключа или
+литерального индекса списка в границах (включая отрицательный
+индекс уже полученного списка), если это скаляр, либо прямые
+len/bool. Проверяются исходные встроенные len/bool. Для непосредственного
+вызова с недействительным путём нативная программа завершается
+кодом 1 с текстом `JsonPointerException: ...`, соответствующим
+проверенному эталону: ошибка escape до начала обхода, отсутствие
+начального /, неизвестный ключ (verbose repr литерального словаря),
+неправильный/вне границ индекс или попытка шага по скаляру.
+Дополнительная проекция результата ошибочного пути не поддерживается.
+Нет обещания идентичности Python-объектов и traceback.
+Не допускаются динамический путь/дерево, default, хранение и
+изменение контейнера, дубликаты ключей, распаковки, произвольные
+объекты, другие API/kwargs. Не помещайте секреты в литералы:
+они включаются в сгенерированный Rust, в том числе repr для диагностики.
+
+Эталон: официальный [jsonpointer 3.12](https://pypi.org/project/jsonpointer/3.12/),
+колесо `jsonpointer-3.12-py3-none-any.whl`, SHA-256
+`89f391335ee2719ae72149e1bf30a4d4c7c5d92f15a3f53faa8d20cc7c6c7f19`.
+Сверка на CPython 3.12.16 Linux x86_64 с фиксированными синтетическими
+литералами. Эталон используется только в тестах; Rust не требует Python
+или сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4741,6 +4792,7 @@ python3 tests/tomli_w_conformance.py --reference /path/to/tomli_w-1.2.0-py3-none
 python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
 python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl
 python3 tests/simplejson_conformance.py --reference /path/to/simplejson-4.3.0-py3-none-any.whl
+python3 tests/jsonpointer_conformance.py --reference /path/to/jsonpointer-3.12-py3-none-any.whl
 python3 tests/fastjsonschema_conformance.py --reference /path/to/fastjsonschema-2.22.3-py3-none-any.whl
 python3 tests/json5_conformance.py --reference /path/to/json5-0.17.3-py3-none-any.whl
 python3 tests/msgpack_conformance.py --reference /path/to/msgpack-1.2.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl

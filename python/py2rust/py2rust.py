@@ -537,6 +537,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "json5": ModuleAdapter({}, {"loads": 1}),
     "cbor2": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "jsonschema": ModuleAdapter({}, {"Draft202012Validator": 1}),
+    "jsonpointer": ModuleAdapter({}, {"resolve_pointer": 2}),
     "referencing": ModuleAdapter({}, {"Registry": 0, "Resource": 0}),
     "fastjsonschema": ModuleAdapter({}, {"compile": 1}),
     "jsonpickle": ModuleAdapter({}, {"encode": 1}),
@@ -793,6 +794,7 @@ def capabilities() -> dict:
                 **({"required_use": 'dumps(one positional str/bytes/int/bool/None expression, optional canonical literal bool); integer primitive [-2^64,2^64-1], text UTF-8/bytes payload <=4096, shortest definite encoding for default/canonical; loads(one positional literal bytes <=4105) one complete shortest-form primitive int/bool/null/str/bytes only, payload <=4096, strict UTF-8; no tags, floats, arrays/maps, nonminimal/trailing/indefinite input, dynamic loads or other API'} if name == "cbor2" else {}),
                 **({"required_use": 'encode(one positional flat typed list[int] <=4096 elements, required unpicklable=literal False); signed i128 int elements, default stdlib JSON backend spacing, result str, argument evaluated once; no bool elements, decoding, other options/hook/classes/backend mutation/files'} if name == "jsonpickle" else {}),
                 **({"required_use": 'immediate compile(one literal schema dict)(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; scalar return unchanged, container immediate known literal key/in-range index or unshadowed len/bool; runtime type then required validation with reference exception message, no traceback parity; no nested values, references, other keywords/options, dynamic instances, stored validator/container or arbitrary loading'} if name == "fastjsonschema" else {}),
+                **({"required_use": 'resolve_pointer(one inline literal JSON tree, one literal Unicode-scalar pointer str <=4096 UTF-8 bytes / <=64 parts); depth <=8 from root 0, <=256 total value/container nodes, <=64 items/fields each, unique str keys <=256 UTF-8 bytes, aggregate key/string payload <=4096 bytes; scalar signed i128/finite f64/bool/null/str; empty path, ~0/~1, canonical ASCII array index, literal percent, reference errors with native exit; direct scalar result or container immediate known literal key/in-range index or unshadowed len/bool; no EndOfList, dynamic input, default, storage of containers, mutation, other options/API or traceback parity'} if name == "jsonpointer" else {}),
                 **({"required_use": 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'} if name == "jsonschema" else {}),
                 **({"required_use": 'immediate Registry().with_resource(literal local ASCII urn, Resource.from_contents(inline flat literal object with exact draft2020-12 $schema) or Resource.opaque(inline flat literal object)); 1..16 registrations may chain; contents(literal known local urn) then known literal key/len/bool only; URIs <=256 ASCII bytes, rstrip # and last registration wins; <=64 unique Unicode-scalar string keys <=256 UTF-8 bytes, literal str/i128/bool/null values, aggregate key/string payload <=4096 bytes per resource; no dynamic input/storage, nesting, network, retrieval/crawl, other dialects/options/API'} if name == "referencing" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
@@ -1089,6 +1091,7 @@ class Compiler:
         self.needs_json5 = False
         self.needs_cbor2 = False
         self.needs_jsonschema = False
+        self.needs_jsonpointer = False
         self.needs_referencing = False
         self.needs_fastjsonschema = False
         self.needs_jsonpickle = False
@@ -1391,6 +1394,8 @@ class Compiler:
                 self.error(alias, "referencing imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "rpds" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "rpds imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "jsonpointer" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "jsonpointer imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonschema imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cbor2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1993,6 +1998,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.jsonpointer_call(node.value):
+                return self.jsonpointer_projection(node.value, key)
             if self.fastjsonschema_call(node.value):
                 return self.fastjsonschema_projection(node.value, key)
             if self.referencing_contents_call(node.value):
@@ -3595,6 +3602,150 @@ class Compiler:
         self.needs_cbor2 = self.needs_bytes = True
         return Value(kind, f'py_cbor2::load_{method}(b"{escaped}", {self.location(node)})')
 
+    def jsonpointer_call(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("jsonpointer", "resolve_pointer")
+
+    def jsonpointer_validate(self, node: ast.Call) -> tuple[str, bool, object]:
+        if (len(node.args) != 2 or node.keywords
+                or any(isinstance(a, ast.Starred) for a in node.args)):
+            self.error(node, "jsonpointer.resolve_pointer requires two positional literal arguments")
+        def text(value, cap):
+            if (not isinstance(value, ast.Constant) or type(value.value) is not str
+                    or any(0xd800 <= ord(c) <= 0xdfff for c in value.value)
+                    or len(value.value.encode("utf-8")) > cap):
+                self.error(value if value is not None else node, f"jsonpointer requires literal Unicode scalar string <= {cap} UTF-8 bytes")
+            return value.value
+        pointer = text(node.args[1], 4096)
+        if pointer.count("/") > 64:
+            self.error(node.args[1], "jsonpointer path exceeds 64 parts")
+        count = 0
+        total = 0
+        prefix = "py_jsonpointer::Node::"
+        def tree(item, depth):
+            nonlocal count, total
+            count += 1
+            if count > 256 or depth > 8:
+                self.error(item, "jsonpointer document exceeds 256 nodes or depth 8")
+            if isinstance(item, ast.List):
+                if len(item.elts) > 64:
+                    self.error(item, "jsonpointer array exceeds 64 entries")
+                items = [tree(v, depth+1) for v in item.elts]
+                return prefix + "Array(&[" + ", ".join(code for code, _ in items) + "])", [v for _, v in items]
+            if isinstance(item, ast.Dict):
+                if len(item.keys) > 64:
+                    self.error(item, "jsonpointer object exceeds 64 entries")
+                fields = []
+                obj = {}
+                for k, v in zip(item.keys, item.values):
+                    key = text(k, 256)
+                    if key in obj:
+                        self.error(k, "jsonpointer object keys must be unique")
+                    total += len(key.encode("utf-8"))
+                    code, val = tree(v, depth+1)
+                    obj[key] = val
+                    fields.append(f"({rust_string(key)}, {code})")
+                # The reference's default verbose missing-key diagnostic
+                # contains repr of the literal dict in insertion order.
+                return prefix + "Object(&[" + ", ".join(fields) + f"], {rust_string(repr(obj))})", obj
+            if isinstance(item, ast.Constant):
+                n = item.value
+            elif (isinstance(item, ast.UnaryOp) and isinstance(item.op, (ast.UAdd, ast.USub))
+                    and isinstance(item.operand, ast.Constant) and type(item.operand.value) in (int, float)):
+                n = -item.operand.value if isinstance(item.op, ast.USub) else item.operand.value
+            else:
+                self.error(item, "jsonpointer document requires literal JSON values only")
+            if n is None:
+                return prefix + "Null", n
+            if type(n) is bool:
+                return prefix + "Bool(" + str(n).lower() + ")", n
+            if type(n) is int:
+                if not INT_MIN <= n <= INT_MAX:
+                    self.error(item, "jsonpointer integer outside signed i128 range")
+                return prefix + f"Int({n}_i128)", n
+            if type(n) is float:
+                if not math.isfinite(n):
+                    self.error(item, "jsonpointer number must be finite")
+                return prefix + f"Float({n!r}_f64)", n
+            if type(n) is str:
+                st = text(item, 4096)
+                total += len(st.encode("utf-8"))
+                return prefix + f"Text({rust_string(st)})", st
+            self.error(item, "jsonpointer document requires literal JSON values only")
+        doc, val = tree(node.args[0], 0)
+        if total > 4096:
+            self.error(node.args[0], "jsonpointer key/string payload exceeds 4096 UTF-8 bytes")
+        # Infer static leaf type and identify intentional rejection of
+        # EndOfList. Rust reparses the original path and walks the full tree.
+        valid = not bool(re.search(r"~[^01]|~$", pointer)) and (not pointer or pointer.startswith("/"))
+        # Python '$' also matches the position before a final newline;
+        # that case is already caught by ~[^01].
+        if valid and pointer:
+            for raw in pointer[1:].split("/"):
+                part = raw.replace("~1", "/").replace("~0", "~")
+                if type(val) is dict:
+                    if part not in val:
+                        valid = False
+                        break
+                    val = val[part]
+                elif type(val) is list:
+                    if part == "-":
+                        self.error(node.args[1], "jsonpointer EndOfList is outside checked domain")
+                    if not re.fullmatch(r"0|[1-9][0-9]*", part):
+                        valid = False
+                        break
+                    # At most 64 items; longer decimal strings cannot fit.
+                    if len(part) > 2 or int(part) >= len(val):
+                        valid = False
+                        break
+                    val = val[int(part)]
+                else:
+                    valid = False
+                    break
+        self.needs_jsonpointer = True
+        return f"py_jsonpointer::resolve({doc}, {rust_string(pointer)}, {self.location(node)})", valid, val
+
+    @staticmethod
+    def jsonpointer_scalar(code: str, value: object) -> Value:
+        kind, method = {int: (Type.INT, "int_value"), bool: (Type.BOOL, "bool_value"),
+                        str: (Type.STR, "str_value"), float: (Type.FLOAT, "float_value"),
+                        type(None): (Type.NONE, "null_value")}[type(value)]
+        return Value(kind, f"{code}.{method}()")
+
+    def jsonpointer_result(self, node: ast.Call) -> Value:
+        code, valid, value = self.jsonpointer_validate(node)
+        if not valid:
+            return Value(Type.NONE, f"{code}.unreachable_value()")
+        if type(value) in {dict, list}:
+            self.error(node, "jsonpointer container results require immediate known key/index or len/bool")
+        return self.jsonpointer_scalar(code, value)
+
+    def jsonpointer_projection(self, node: ast.Call, key: ast.expr) -> Value:
+        code, valid, value = self.jsonpointer_validate(node)
+        if not valid:
+            self.error(node, "jsonpointer invalid pointer is supported only as direct failing call")
+        if type(value) is dict:
+            if not isinstance(key, ast.Constant) or type(key.value) is not str or key.value not in value:
+                self.error(key, "jsonpointer object projection requires a known literal str key")
+            val = value[key.value]
+            selected = f"{code}.field({rust_string(key.value)})"
+        elif type(value) is list:
+            if isinstance(key, ast.Constant) and type(key.value) is int:
+                idx = key.value
+            elif (isinstance(key, ast.UnaryOp) and isinstance(key.op, (ast.UAdd, ast.USub))
+                    and isinstance(key.operand, ast.Constant) and type(key.operand.value) is int):
+                idx = -key.operand.value if isinstance(key.op, ast.USub) else key.operand.value
+            else:
+                self.error(key, "jsonpointer array projection requires a literal integer index")
+            if not -len(value) <= idx < len(value):
+                self.error(key, "jsonpointer array projection requires an in-range literal index")
+            val = value[idx]
+            selected = f"{code}.at({idx}_i128)"
+        else:
+            self.error(key, "jsonpointer subscript projection requires a list or object result")
+        if type(val) in {dict, list}:
+            self.error(key, "jsonpointer projection must select a scalar")
+        return self.jsonpointer_scalar(selected, val)
+
     def fastjsonschema_call(self, node: ast.AST) -> bool:
         return (isinstance(node, ast.Call) and isinstance(node.func, ast.Call)
                 and self.module_member(node.func.func) == ("fastjsonschema", "compile"))
@@ -4939,6 +5090,20 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Name) and node.func.id in {"len", "bool"}
+                and len(node.args) == 1 and not node.keywords and self.jsonpointer_call(node.args[0])):
+            name = node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name, scope)):
+                self.error(node, "jsonpointer result projection requires the unshadowed builtin len/bool")
+            code, valid, value = self.jsonpointer_validate(node.args[0])
+            if not valid:
+                self.error(node, "jsonpointer invalid pointer is supported only as direct failing call")
+            if type(value) in {dict, list}:
+                size = f"{code}.len()"
+                return Value(Type.INT if name == "len" else Type.BOOL,
+                             size if name == "len" else f"({size} != 0)")
+            # Normal scalar builtins below perform the established checks.
         if self.fastjsonschema_call(node):
             code, value = self.fastjsonschema_validate(node)
             if type(value) in {dict, list}:
@@ -6176,6 +6341,8 @@ class Compiler:
             self.error(node, "fastjsonschema compile must be called immediately with a literal instance")
         if binding in (("referencing", "Registry"), ("referencing", "Resource")):
             self.error(node, "referencing requires direct Registry().with_resource(...).contents(...) projection")
+        if binding == ("jsonpointer", "resolve_pointer"):
+            return self.jsonpointer_result(node)
         if binding == ("jsonschema", "Draft202012Validator"):
             self.error(node, "jsonschema validator must be used directly with .is_valid(literal instance)")
         if binding == ("cbor2", "dumps"):
@@ -6501,6 +6668,8 @@ class Compiler:
                 self.error(node, "module annotations with referencing require an unshadowed __annotations__")
             if any(mod == "rpds" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with rpds require an unshadowed __annotations__")
+            if any(mod == "jsonpointer" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with jsonpointer require an unshadowed __annotations__")
             if any(mod == "jsonschema" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonschema require an unshadowed __annotations__")
             if any(mod == "cbor2" for mod, _ in self.imports.values()):
@@ -7470,6 +7639,7 @@ class Compiler:
                                          (self.needs_json5, "py_json5", "json5.rs"),
                                          (self.needs_cbor2, "py_cbor2", "cbor2.rs"),
                                          (self.needs_jsonschema, "py_jsonschema", "jsonschema.rs"),
+                                         (self.needs_jsonpointer, "py_jsonpointer", "jsonpointer.rs"),
                                          (self.needs_referencing, "py_referencing", "referencing.rs"),
                                          (self.needs_fastjsonschema, "py_fastjsonschema", "fastjsonschema.rs"),
                                          (self.needs_jsonpickle, "py_jsonpickle", "jsonpickle.rs"),
