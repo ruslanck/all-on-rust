@@ -3549,6 +3549,49 @@ None, список или словарь с уникальными строко�
 Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
 без установки; Windows не проверен.
 
+## xmltodict: атрибуты и текст простого элемента (1.1.1)
+
+~~~python
+from xmltodict import parse
+print(parse('<note id="17"> Привет &amp; мир </note>')['note']['@id'])  # 17
+print(parse('<note id="17"> Привет &amp; мир </note>')['note']['#text'])
+print(parse('<note>текст</note>')['note'])
+print(parse('<empty/>')['empty'])  # None
+~~~
+
+Один позиционный литеральный str (не более 4096 байт UTF-8).
+Один элемент — <name .../> либо <name ...>text</name>, допустимы
+пробелы XML вокруг корня. Имена ASCII по шаблону
+`[A-Za-z_][A-Za-z0-9_.-]*`, до 128 байт, кроме `xmlns`.
+До 32 уникальных атрибутов в кавычках. Текст/атрибуты содержат
+допустимые символы XML 1.0 (включая Unicode) и ровно пять заранее
+заданных ссылок `&amp; &lt; &gt; &apos; &quot;`; декодирование
+однопроходное, без рекурсии. CRLF/CR нормализуются в LF, литеральные
+TAB/LF в атрибутах — в пробел; пробелы атрибута не обрезаются.
+Текст обрезается по Python str.strip(), пустой текст отсутствует.
+
+Обязательная немедленная проекция по известному литеральному имени
+корня. У элемента без атрибутов получается str либо None; при
+атрибутах требуется вторая немедленная проекция по известному
+`@attribute` либо присутствующему `#text`. Словари и промежуточные
+объекты не сохраняются; порядок атрибутов соблюдается внутренним
+вектором, но итерация/вывод словаря вне подмножества.
+Нативный Rust заново разбирает исходный XML, а не встраивает результат
+проверки структуры. Не допускаются вложенные элементы, пространства
+имён/XInclude, DTD, объявления, PI, комментарии, CDATA, числовые
+или неизвестные ссылки на сущности, внешние ресурсы, динамический
+ввод, файлы, опции/хуки, иные API. Вне этого подмножества код
+отклоняется при трансляции; полной эквивалентности XML-парсера или
+его диагностики/политики безопасности не заявляется. Секреты
+в литеральном XML попадут в исходный Rust.
+
+Эталон: официальный [xmltodict 1.1.1](https://pypi.org/project/xmltodict/1.1.1/),
+`xmltodict-1.1.1-py3-none-any.whl`, SHA-256
+`6bf5d7f787c3faa3d6925421162bc403bc8bc8294a915cbf710b23f3b7beed96`.
+Сверка на CPython 3.12.16 Linux x86_64 и Rust 1.96; эталон только
+для тестов, готовый Rust не требует Python или сторонних crate.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4906,6 +4949,7 @@ python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pi
 python3 tests/referencing_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/rpds_conformance.py --reference-wheel /path/to/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/jsonpatch_conformance.py --reference-dir /path/to/pinned-wheels
+python3 tests/xmltodict_conformance.py --reference /path/to/xmltodict-1.1.1-py3-none-any.whl
 python3 tests/jmespath_conformance.py --reference /path/to/jmespath-1.1.0-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl

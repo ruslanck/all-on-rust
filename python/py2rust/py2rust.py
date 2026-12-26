@@ -538,6 +538,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cbor2": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "jsonschema": ModuleAdapter({}, {"Draft202012Validator": 1}),
     "jmespath": ModuleAdapter({}, {"search": 2}),
+    "xmltodict": ModuleAdapter({}, {"parse": 1}),
     "jsonpointer": ModuleAdapter({}, {"resolve_pointer": 2}),
     "referencing": ModuleAdapter({}, {"Registry": 0, "Resource": 0}),
     "fastjsonschema": ModuleAdapter({}, {"compile": 1}),
@@ -800,6 +801,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'} if name == "jsonschema" else {}),
                 **({"required_use": 'immediate Registry().with_resource(literal local ASCII urn, Resource.from_contents(inline flat literal object with exact draft2020-12 $schema) or Resource.opaque(inline flat literal object)); 1..16 registrations may chain; contents(literal known local urn) then known literal key/len/bool only; URIs <=256 ASCII bytes, rstrip # and last registration wins; <=64 unique Unicode-scalar string keys <=256 UTF-8 bytes, literal str/i128/bool/null values, aggregate key/string payload <=4096 bytes per resource; no dynamic input/storage, nesting, network, retrieval/crawl, other dialects/options/API'} if name == "referencing" else {}),
                 **({"required_use": 'apply_patch(typed flat list[int] <=4096, literal patch list 0..64 add/remove/replace dicts, optional in_place literal bool default False); canonical one-level array /0../4096 or /- only add, signed i128 literal value, true mutates list aliases, false detached copy; inline flat literal object <=64 unique Unicode-scalar str keys <=256 UTF-8 bytes and literal str/i128/bool/null values, one RFC6901 token with ~0/~1, valid known remove/replace, add upserts, total key/path/string payload <=4096 bytes, intermediate <=64 fields; immediate known key/len/bool for object only, either in_place bool on fresh literal; no dynamic patch, nested/root paths, objects stored, other ops/hooks/options/files'} if name == "jsonpatch" else {}),
+                **({"required_use": 'parse(one positional literal XML str <=4096 UTF-8 bytes)[literal root][literal @attribute or #text] for attributed root; scalar str or None at attribute-free root; one element, ASCII names <=128 bytes, <=32 unique attrs; XML 1.0 chars, CR normalization, XML whitespace attributes, fixed five predefined entities only, default text stripping; no dynamic input, containers, nested elements, namespaces, DTD, declarations, PI/comments/CDATA, numeric/other entity refs, files, options/hooks or other API'} if name == "xmltodict" else {}),
                 **({"required_use": 'search(one literal ASCII field/index path, one literal JSON-like tree); bare [A-Za-z_][A-Za-z0-9_]* fields and dotted fields, bracket signed canonical decimal i32 indexes including negative/-0, <=256 path bytes/16 steps; literal scalar str/i128/bool/null or arrays/maps with unique str keys, root depth0 max depth8, <=256 total nodes, <=64 items per container, key <=256 UTF-8 bytes and aggregate keys/string values <=4096; scalar result or missing/null only; no selected containers, quoted fields, whitespace, projections/filters/slices/wildcards/functions, dynamic data/path, floats or other API'} if name == "jmespath" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
@@ -1096,6 +1098,7 @@ class Compiler:
         self.needs_cbor2 = False
         self.needs_jsonschema = False
         self.needs_jmespath = False
+        self.needs_xmltodict = False
         self.needs_jsonpointer = False
         self.needs_referencing = False
         self.needs_fastjsonschema = False
@@ -1404,6 +1407,8 @@ class Compiler:
                 self.error(alias, "rpds imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonpointer" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonpointer imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "xmltodict" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "xmltodict imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jmespath" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jmespath imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2008,6 +2013,10 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.xmltodict_call(node.value):
+                return self.xmltodict_project(node.value, key, None)
+            if isinstance(node.value, ast.Subscript) and self.xmltodict_call(node.value.value):
+                return self.xmltodict_project(node.value.value, node.value.slice, key)
             if self.jsonpointer_call(node.value):
                 return self.jsonpointer_projection(node.value, key)
             if self.fastjsonschema_call(node.value):
@@ -4195,6 +4204,111 @@ class Compiler:
         t = "None" if kind is None else f"Some({rust_string(kind)})"
         keys = ", ".join(map(rust_string, required))
         return Value(Type.BOOL, f"py_jsonschema::is_valid({t}, &[{keys}], {rendered})")
+
+    def xmltodict_call(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.module_member(node.func) == ("xmltodict", "parse")
+
+    def xmltodict_project(self, node: ast.Call, root_key: ast.AST, field_key: ast.AST | None) -> Value:
+        if len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Constant) or type(node.args[0].value) is not str:
+            self.error(node, "xmltodict.parse requires one positional literal XML str, no options")
+        source = node.args[0].value
+        if any(not (c in "\t\r\n" or 0x20 <= ord(c) <= 0xd7ff or 0xe000 <= ord(c) <= 0xfffd
+                    or 0x10000 <= ord(c) <= 0x10ffff) for c in source) or len(source.encode("utf-8")) > 4096:
+            self.error(node, "xmltodict XML outside size/character limits")
+        # Validate a small grammar without invoking a general XML parser.
+        # The Rust output receives the original XML and parses it independently.
+        doc = source.replace("\r\n", "\n").replace("\r", "\n")
+        i = 0
+        def bad():
+            self.error(node, "xmltodict XML outside bounded single-element grammar")
+        def take(token):
+            nonlocal i
+            if doc.startswith(token, i):
+                i += len(token)
+                return True
+            return False
+        def space():
+            nonlocal i
+            start = i
+            while i < len(doc) and doc[i] in " \t\n":
+                i += 1
+            return i != start
+        def name():
+            nonlocal i
+            m = re.match(r"[A-Za-z_][A-Za-z0-9_.-]*", doc[i:])
+            if m is None or len(m.group()) > 128 or m.group() == "xmlns":
+                bad()
+            i += len(m.group())
+            return m.group()
+        def decode(raw, attr):
+            if "<" in raw or (not attr and "]]>" in raw):
+                bad()
+            if attr:
+                raw = raw.replace("\t", " ").replace("\n", " ")
+            # Validate every ampersand and decode once, without recursion.
+            entities = {"amp":"&", "lt":"<", "gt":">", "apos":"'","quot":'"'}
+            if re.search(r"&(?!amp;|lt;|gt;|apos;|quot;)", raw):
+                bad()
+            return re.sub(r"&(amp|lt|gt|apos|quot);", lambda m: entities[m.group(1)], raw)
+        space()
+        if not take("<"):
+            bad()
+        root = name()
+        attrs = {}
+        text = ""
+        while True:
+            separated = space()
+            if take("/>"):
+                break
+            if take(">"):
+                end = doc.find("<", i)
+                if end < 0:
+                    bad()
+                text = decode(doc[i:end], False).strip()
+                i = end
+                if not take("</") or name() != root:
+                    bad()
+                space()
+                if not take(">"):
+                    bad()
+                break
+            if not separated or len(attrs) == 32:
+                bad()
+            key = name()
+            if "@"+key in attrs:
+                bad()
+            space()
+            if not take("="):
+                bad()
+            space()
+            if i >= len(doc) or doc[i] not in "'\"":
+                bad()
+            quote = doc[i]
+            i += 1
+            end = doc.find(quote, i)
+            if end < 0:
+                bad()
+            attrs["@"+key] = decode(doc[i:end], True)
+            i = end+1
+        space()
+        if i != len(doc):
+            bad()
+        if not isinstance(root_key, ast.Constant) or type(root_key.value) is not str or root_key.value != root:
+            self.error(root_key, "xmltodict requires immediate known literal root key")
+        args = f"{rust_string(source)}, {rust_string(root)}"
+        loc = self.location(node)
+        self.needs_xmltodict = True
+        if attrs:
+            if text:
+                attrs["#text"] = text
+            if not isinstance(field_key, ast.Constant) or type(field_key.value) is not str or field_key.value not in attrs:
+                self.error(field_key if field_key is not None else root_key, "xmltodict attributed root requires immediate known literal @attribute or #text")
+            return Value(Type.STR, f"py_xmltodict::field({args}, {rust_string(field_key.value)}, {loc})")
+        if field_key is not None:
+            self.error(field_key, "xmltodict attribute-free root is a scalar, not an object")
+        if text:
+            return Value(Type.STR, f"py_xmltodict::root_scalar({args}, {loc})")
+        return Value(Type.NONE, f"py_xmltodict::root_null({args}, {loc})")
 
     def jmespath_search(self, node: ast.Call) -> Value:
         if len(node.args) != 2 or node.keywords or any(isinstance(x, ast.Starred) for x in node.args):
@@ -6610,6 +6724,8 @@ class Compiler:
             return self.jsonpointer_result(node)
         if binding == ("jsonschema", "Draft202012Validator"):
             self.error(node, "jsonschema validator must be used directly with .is_valid(literal instance)")
+        if binding == ("xmltodict", "parse"):
+            self.error(node, "xmltodict.parse requires immediate known literal root/field projection")
         if binding == ("jmespath", "search"):
             return self.jmespath_search(node)
         if binding == ("cbor2", "dumps"):
@@ -6939,6 +7055,8 @@ class Compiler:
                 self.error(node, "module annotations with rpds require an unshadowed __annotations__")
             if any(mod == "jsonpointer" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonpointer require an unshadowed __annotations__")
+            if any(mod == "xmltodict" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with xmltodict require an unshadowed __annotations__")
             if any(mod == "jmespath" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jmespath require an unshadowed __annotations__")
             if any(mod == "jsonschema" for mod, _ in self.imports.values()):
@@ -7917,6 +8035,7 @@ class Compiler:
                                          (self.needs_cbor2, "py_cbor2", "cbor2.rs"),
                                          (self.needs_jsonschema, "py_jsonschema", "jsonschema.rs"),
                                          (self.needs_jmespath, "py_jmespath", "jmespath.rs"),
+                                         (self.needs_xmltodict, "py_xmltodict", "xmltodict.rs"),
                                          (self.needs_jsonpointer, "py_jsonpointer", "jsonpointer.rs"),
                                          (self.needs_referencing, "py_referencing", "referencing.rs"),
                                          (self.needs_fastjsonschema, "py_fastjsonschema", "fastjsonschema.rs"),
