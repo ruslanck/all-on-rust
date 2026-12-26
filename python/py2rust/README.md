@@ -5649,6 +5649,30 @@ print(len(loads('---\ntitle: "Привет"\ndraft: false\n---\n# Глава\n')
 
 CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; нативная программа не требует Python, reference packages или сторонних crate. Windows не проверен.
 
+## icalendar: SUMMARY одного календарного события (7.3.3)
+
+~~~python
+from icalendar import Calendar
+print(str(Calendar.from_ical(
+    "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\nBEGIN:VEVENT\n"
+    "SUMMARY:Привет\\, мир\nEND:VEVENT\nEND:VCALENDAR\n"
+).walk("VEVENT")[0]["SUMMARY"]))
+~~~
+
+Только непосредственная проекция `str(Calendar.from_ical(literal).walk('VEVENT')[0]['SUMMARY'])`, обычный literal int 0 (не bool/унарный/вычисляемый), точные str ключи и незатенённый builtin str. Вход — обычный литерал str или bytes строгого UTF-8 ≤2048 байт, не динамическое значение, без kwargs. `import icalendar [as X]` и `from icalendar import Calendar [as C]` поддерживаются. Результат обычная нативная строка, не объект Calendar, Event, свойство vText или список.
+
+Строгий ограниченный порядок content-lines: BEGIN:VCALENDAR, VERSION:2.0, PRODID:1..128 ASCII символов [A-Za-z0-9 ._/-] (без начального/конечного SP), BEGIN:VEVENT, SUMMARY:<TEXT>, END:VEVENT, END:VCALENDAR. Единый LF или CRLF во всём документе, обязательный последний EOL. Только SUMMARY допускает 0..16 непустых folded continuation lines с первым SP/HT, причём после первого маркера нужен минимум один символ. Удаляется ровно первый маркер, затем однопроходное декодирование TEXT: `\\`, `\n`, `\N`, `\,`, `\;`; другие/dangling escapes и необработанные запятая/точка с запятой исключены. Результат 0..256 Unicode scalars, HT и обычные U+0020–007E/U+00A0–D7FF/U+E000–FFFD/U+10000–10FFFF; LF только через escape или EOL, остальные C0, DEL, C1, суррогаты исключены. Сохраняются пробелы, Unicode, escaped punctuation и переносы строк. Нет параметров свойств, остальных полей, других компонентов/алармов, разборов дат/часов/timezones, URI/attachments, arbitrary iCal parser, файлов, сети или внешних ресурсов. Это узкий синтетический формат, не универсальная проверка RFC validity; не заявляется реализация остальных API.
+
+Структура content-lines и Unicode проверяются при трансляции и повторно в чистом Rust при выполнении; нативная функция складывает continuation, декодирует escapes и возвращает точную строку, без Python/сторонних crate. Синтетические fixture actual reference: официальный [icalendar 7.3.3](https://pypi.org/project/icalendar/7.3.3/) и pinned wheels:
+
+- `icalendar-7.3.3-py3-none-any.whl`, SHA-256 `8bc797aab033668a20228951b8106f01cdc5f4ceb44f48df9f3a303c5ad4a278`
+- `python_dateutil-2.9.0.post0-py2.py3-none-any.whl`, SHA-256 `a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427`
+- `six-1.17.0-py2.py3-none-any.whl`, SHA-256 `4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274`
+- `typing_extensions-4.16.0-py3-none-any.whl`, SHA-256 `481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8`
+- `tzdata-2026.6-py2.py3-none-any.whl`, SHA-256 `0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec`
+
+CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -7042,6 +7066,7 @@ python3 tests/xlrd_conformance.py --reference /path/to/xlrd-2.0.1-py2.py3-none-a
 python3 tests/xlsxwriter_conformance.py --reference /path/to/pinned-xlsxwriter-wheels-directory
 python3 tests/odf_conformance.py --reference /path/to/pinned-odfpy-sdist-and-defusedxml-wheel-directory
 python3 tests/pptx_conformance.py --reference /path/to/pinned-pptx-wheels-directory
+python3 tests/icalendar_conformance.py --reference /path/to/pinned-icalendar-wheels-directory
 python3 tests/frontmatter_conformance.py --reference /path/to/pinned-frontmatter-wheels-directory
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

@@ -580,6 +580,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "docx": ModuleAdapter({}, {"Document": 0}),
     "pptx": ModuleAdapter({}, {"Presentation": 0}),
     "frontmatter": ModuleAdapter({}, {"loads": 1}),
+    "icalendar": ModuleAdapter({}, {"Calendar": 0}),
     "odf": ModuleAdapter({}, {"OpenDocumentText": 0, "P": 0}),
     "xlwt": ModuleAdapter({}, {"Workbook": 0}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
@@ -785,6 +786,7 @@ def capabilities() -> dict:
                 **({"required_use": "main-scope Board() zero arguments, named same-type variables/shared aliases/rebind, and immediate Board().fen() or named board.fen() zero args -> ordinary str. Only standalone named board.push_uci(one positional literal exact [a-h][1-8][a-h][1-8]); one legal initial White pawn/knight move per Board (20 legal moves, runtime fail on illegal or second move). Algorithmic standard start board and FEN, w/b, KQkq, legal default en passant '-', halfmove pawn0/knight1, fullmove1. No returned Move, arbitrary FEN/options, further moves, other board state/projections/mutation, equality/identity/display/truth/len, engine/network or generalized chess rules"} if name == "chess" else {}),
                 **({"required_use": 'rtf_to_text(one positional literal printable ASCII str 1..4096 bytes), exact header {\\rtf1\\ansi then one ASCII delimiter space, balanced outer final brace, ordinary nested groups depth<=16 including outer. Plain printable ASCII; escaped backslash/braces; exact lowercase controls par/line->LF, tab->TAB, b/b0/b1/i/i0/i1/ul/ulnone/plain consume no text, maximal letters and digits, one optional delimiter space, signed numeric parameters excluded. Empty body allowed. Raw case-insensitive \\pict/\\bin/\\fonttbl/\\field substrings excluded even if escaped (reference preprocessing). Strict runtime rejection of malformed/header/unknown/control symbols, trailing data and overdepth; no codepages, destinations, object/embed, fields, links, binary, arbitrary RTF, dynamic source, kwargs/files/network'} if name == "striprtf" else {}),
                 **({"required_use": 'immediate frontmatter.loads(one positional literal str), exact --- LF opener, 0..32 unique flat key: scalar LF lines and exact --- LF closer, body<=4096 UTF8 bytes/document<=8192 UTF8 bytes. Keys ASCII [a-z][a-z0-9_]{0,31} excluding true,false,null,yes,no,on,off. Scalars explicit double-quoted 0..256 XML-compatible Unicode scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding doublequote/backslash/U+2028/U+2029, canonical 0 or signed nonzero decimal up to18 digits (no plus/-0/leading zero), exact lowercase true/false/null. Body ordinary same XML-compatible Unicode or LF/tab (quote/backslash/U+2028/U+2029 admitted), Python str.strip whitespace normalization. Immediate .content, unshadowed len(.metadata) or literal known key via .metadata[key] or post[key], types str/int/bool/None, full static/native validation. No stored post/mapping, general YAML/tags/anchors/aliases/merge/nested types/comments/directives/dynamic/options/resources/files/network/execution'} if name == "frontmatter" else {}),
+                **({"required_use": "immediate unshadowed str(Calendar.from_ical(one literal Unicode str or strict UTF8 bytes).walk('VEVENT')[0]['SUMMARY']); ordinary literal index 0, no kwargs. Canonical exact uppercase BEGIN:VCALENDAR, VERSION:2.0, PRODID:1..128 ASCII [A-Za-z0-9 ._/-] no leading/trailing space, BEGIN:VEVENT, SUMMARY:<TEXT>, END:VEVENT, END:VCALENDAR; mandatory final uniform LF or CRLF, document<=2048 UTF8 bytes. SUMMARY only 0..16 folded continuation lines SP/HT marker plus nonempty remainder; remove exactly one marker then decode TEXT escapes backslash-backslash, backslash-n/N, backslash-comma, backslash-semicolon in one pass. Decoded text0..256 Unicode scalars, raw HT/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding raw comma/semicolon, no other/dangling escapes, C0/C1/DEL or malformed EOL. Exact static/native parser, no other fields/components/params/dates/timezones/alarms/URI/attachments/dynamic input/file/resources/network or stored calendar/property objects"} if name == "icalendar" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1151,6 +1153,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_icalendar = False
         self.needs_frontmatter = False
         self.needs_pdfplumber = False
         self.needs_pdfminer = False
@@ -1753,6 +1756,8 @@ class Compiler:
                 self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "icalendar" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"icalendar imports need a public ASCII name not shadowing builtins")
             if binding[0] == "frontmatter" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"frontmatter imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pdfplumber" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -7316,7 +7321,57 @@ class Compiler:
         data='b"'+''.join(f"\\x{n:02x}" for n in wire)+'"'
         return Value(ty,f"py_xlrd::{method}({data}, {self.location(node)})")
 
+    def icalendar_projection(self,node:ast.Call,arg:ast.Subscript,walk:ast.Call,parsed:ast.Call,scope:Scope)->Value:
+        if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores
+                or self.shadowed_builtin("str",scope) or self.declared("str")):
+            self.error(node,"icalendar SUMMARY requires unshadowed str")
+        def literal(n,val):return isinstance(n,ast.Constant) and type(n.value) is type(val) and n.value==val
+        if not literal(arg.slice,"SUMMARY") or not literal(arg.value.slice,0):
+            self.error(arg,"icalendar requires literal index 0 and SUMMARY key")
+        if walk.func.attr!="walk" or len(walk.args)!=1 or walk.keywords or not literal(walk.args[0],"VEVENT"):
+            self.error(walk,"icalendar requires immediate walk('VEVENT')")
+        if (parsed.func.attr!="from_ical" or len(parsed.args)!=1 or parsed.keywords
+                or not isinstance(src:=parsed.args[0],ast.Constant) or type(src.value) not in (str,bytes)):
+            self.error(parsed,"icalendar requires Calendar.from_ical(one literal str or UTF8 bytes)")
+        try:
+            wire=src.value.decode("utf-8") if type(src.value) is bytes else src.value
+            size=len(wire.encode("utf-8"))
+        except UnicodeError:self.error(src,"icalendar requires strict UTF8 Unicode scalar text")
+        invalid="icalendar outside bounded one-event SUMMARY grammar"
+        if size>2048 or not wire.endswith("\n"):
+            self.error(src,invalid)
+        eol="\r\n" if "\r" in wire else "\n"
+        if not wire.endswith(eol):self.error(src,invalid)
+        lines=wire[:-len(eol)].split(eol)
+        if (not 7<=len(lines)<=23 or lines[:2]!=["BEGIN:VCALENDAR","VERSION:2.0"]
+                or not lines[2].startswith("PRODID:") or lines[3]!="BEGIN:VEVENT"
+                or not lines[4].startswith("SUMMARY:") or lines[-2:]!=["END:VEVENT","END:VCALENDAR"]):
+            self.error(src,invalid)
+        prod=lines[2][7:]
+        if not re.fullmatch(r"[A-Za-z0-9 ._/-]{1,128}",prod) or prod.startswith(" ") or prod.endswith(" "):
+            self.error(src,invalid)
+        folds=lines[5:-2]
+        if any(len(line)<2 or line[0] not in " \t" for line in folds):self.error(src,invalid)
+        raw=lines[4][8:]+''.join(line[1:] for line in folds)
+        ix=count=0
+        while ix<len(raw):
+            c=raw[ix];ix+=1;count+=1;n=ord(c)
+            if (count>256 or not (c=="\t" or 32<=n<=126 or 0xa0<=n<=0xd7ff or 0xe000<=n<=0xfffd or 0x10000<=n<=0x10ffff) or c in ",;"):
+                self.error(src,invalid)
+            if c=="\\":
+                if ix==len(raw) or raw[ix] not in "\\nN,;":self.error(src,invalid)
+                ix+=1
+        self.needs_icalendar=True
+        return Value(Type.STR,f"py_icalendar::summary({rust_string(wire)}, {self.location(node)})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="str" and len(node.args)==1 and not node.keywords
+                and isinstance(arg:=node.args[0],ast.Subscript) and isinstance(arg.value,ast.Subscript)
+                and isinstance(walk:=arg.value.value,ast.Call) and isinstance(walk.func,ast.Attribute)
+                and isinstance(parsed:=walk.func.value,ast.Call) and isinstance(parsed.func,ast.Attribute)
+                and self.module_member(parsed.func.value)==("icalendar","Calendar")):
+            return self.icalendar_projection(node,arg,walk,parsed,scope)
         if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
                 and self.frontmatter_metadata(node.args[0])):
             if (self.shadowed_builtin("len",scope) or self.declared("len") or self.declared("__builtins__")
@@ -8510,6 +8565,8 @@ class Compiler:
             self.error(node,"pygments lex requires immediate list length or indexed type/text projection; no stored lexer")
         if binding == ("PIL","new"):
             self.error(node,"Pillow requires immediate getpixel; no stored image")
+        if binding == ("icalendar","Calendar"):
+            self.error(node,"icalendar requires immediate Calendar.from_ical SUMMARY str projection")
         if binding == ("frontmatter","loads"):
             self.error(node,"frontmatter requires immediate content/metadata projection")
         if binding == ("pdfplumber","open"):
@@ -9270,6 +9327,8 @@ class Compiler:
                 self.error(node, "module annotations with pygments require an unshadowed __annotations__")
             if any(mod == "PIL" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
+            if any(mod == "icalendar" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "frontmatter" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with frontmatter require an unshadowed __annotations__")
             if any(mod == "pdfplumber" for mod, _ in self.imports.values()):
@@ -10931,6 +10990,7 @@ class Compiler:
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),
                                          (self.needs_pdfplumber, "py_pdfplumber", "pdfplumber.rs"),
                                          (self.needs_frontmatter, "py_frontmatter", "frontmatter.rs"),
+                                         (self.needs_icalendar, "py_icalendar", "icalendar.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),
