@@ -301,6 +301,8 @@ PIL_IMAGE_IMPORT = "PIL.Image"
 PIL_PACKAGE = ("PIL", "<package>")
 IMAGEIO_IMPORT = "imageio.v3"
 IMAGEIO_PACKAGE = ("imageio", "<package>")
+FONTTOOLS_IMPORT = "fontTools.ttLib"
+FONTTOOLS_PACKAGE = ("fontTools", "<package>")
 DOCUTILS_IMPORT = "docutils.core"
 DOCUTILS_PACKAGE = ("docutils", "<package>")
 LXML_IMPORT = "lxml.etree"
@@ -564,6 +566,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
     "tifffile": ModuleAdapter({}, {"imread": 1}),
     "png": ModuleAdapter({}, {"Reader": 1}),
+    "fontTools": ModuleAdapter({}, {"TTFont": 1}),
     "imageio": ModuleAdapter({}, {"imread": 1}),
     "imageio_ffmpeg": ModuleAdapter({}, {"count_frames_and_secs": 1}),
     "pygments": ModuleAdapter({}, {"lex": 2}),
@@ -729,6 +732,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
                 **({"required_use": 'immediate tifffile.imread(inline io.BytesIO(one positional literal TIFF bytes)) .shape[signed literal axis -2..1], str(... .dtype), int(...[known signed literal row,column]); no stored ndarray/dtype/scalar/BytesIO source. Classic II/MM, magic42, IFD offset8 exactly ten sorted count1 tags 256/257/273/278/279 LONG, 258/259/262/277/284 SHORT with zero padding; width/height1..256, bits8/compression1/photometric1/samples1/planar1, rows=height, strip offset134, count=width*height, next IFD0, exact wire length134+pixels. Native revalidates entire wire and projects row-major grayscale8. No paths/files/network/multi-page/compression/metadata/dynamic input/other options/plugins/mutation or general TIFF decoder'} if name == "tifffile" else {}),
                 **({"required_use": "immediate Reader(bytes=literal PNG bytes).read()[0/1 or -4/-3] dimensions; [3/-1][literal greyscale/alpha/planes/bitdepth/interlace] or [3/-1]['size'][0/1/-2/-1]; unshadowed list(list(...read()[2/-2])[signed literal row index -256..255]) returns fresh list[int]. Entire PNG checked for every projection: grayscale8 color0 noninterlaced, dimensions1..256, wire <=1048576 bytes, <=1024 chunks, signature/IHDR/one or more consecutive IDAT/IEND only, no ancillary/trailing, strict CRC/zlib Adler32/default 32KiB window, filters0..4 and exact decoded row lengths, shared inflate <=4MiB. No filesystem/network/dynamic source, other options/format, stored reader/tuple/generator/meta/bytearray, arbitrary runtime or general malformed/diagnostic parity"} if name == "png" else {}),
+                **({"required_use": 'immediate TTFont(io.BytesIO(literal bytes),checkChecksums=2).getBestCmap()[literal Unicode scalar nonbool int] or unshadowed len(...); wire<=16384, canonical TrueType SFNT1.0 six sorted tables cmap/glyf/head/loca/maxp/post, contiguous aligned zero pad/checksums incl head adjustment and global sum, fixed synthetic head/no outlines, maxp v1 numGlyphs1..64 all other fields zero, short all-zero loca and empty glyf, post format2 .notdef and sequential unique custom ASCII identifiers1..32, cmap single Windows platform3 encoding10 format12 lang0 sorted singleton scalar groups0..64 valid nonzero glyph IDs, missing key KeyError decimal. No arbitrary fonts, outlines/instructions/shaping, dynamic bytes, files/network, options, stored font/cmap or other APIs'} if name == "fontTools" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate count_frames_and_secs(one literal positional 'clip.avi')[signed literal 0/-2 or 1/-1] returns ordinary int frame count or float seconds; Linux x86_64 owner-private cwd0700, owned nonsymlink regular single-link fixed basename, O_PATH/NOFOLLOW verified inode reopened via procfs, bounded read-only <=4194304 bytes, no same-UID mutation/race. Strict synthetic RIFF AVI only: RIFF AVI form, LIST hdrl(avih56, LIST strl(strh56,strf40)), LIST movi of exact 00db frame chunks and no other data/index/audio; single positive-height DIB BGR24, width/height1..64, frames1..256, integer fps in 1,2,4,5,10,20,25,50,100; exact main/stream/bitmap header fields, aligned stride and frame sizes/count, duration n/fps (pinned FFmpeg hundredths). No stored tuple, other filename/paths, options, codecs, generic AVI, rendering/playback, writes, network, subprocess or runtime FFmpeg"} if name == "imageio_ffmpeg" else {}),
                 **({"required_use": "immediate imageio.v3.imread(one explicit literal PNG bytes, extension='.png', plugin='pillow' both required) .shape[signed literal axis -3..2] -> int, str(... .dtype) -> 'uint8', int(...[known signed literal row,column,channel]) -> ordinary int; no stored ndarray/dtype/NumPy scalar. Strict PNG wire <=1048576 bytes, 1..256 width/height, RGB8 noninterlaced color2, compression/filter method0, exactly signature + IHDR13 + 1..1022 consecutive IDAT (combined nonempty) + empty final IEND, max1024 chunks, CRC all chunks, no ancillary/trailing, default32KiB dictionary-free zlib with strict DEFLATE/Adler32 and exact decoded scanlines, filters0..4, row-major RGB. Literal framing/CRC/IHDR/index checked before emission; bounded native full decode validates compression/filter and scanlines. No paths/files/network, dynamic input, arbitrary plugins/options, full ndarray API or general image decoder"} if name == "imageio" else {}),
@@ -1087,6 +1091,7 @@ class Compiler:
         self.needs_re = False
         self.needs_html = False
         self.needs_tifffile = False
+        self.needs_fonttools = False
         self.needs_pypng = False
         self.needs_docutils = False
         self.needs_imageio = False
@@ -1357,6 +1362,11 @@ class Compiler:
                 if alias.name == IMAGEIO_IMPORT or alias.name=="imageio":
                     bindings.append((alias,("imageio",None) if alias.name==IMAGEIO_IMPORT and alias.asname else IMAGEIO_PACKAGE))
                     continue
+                if alias.name == FONTTOOLS_IMPORT:
+                    bindings.append((alias, ("fontTools", None) if alias.asname else FONTTOOLS_PACKAGE))
+                    continue
+                if alias.name == "fontTools":
+                    self.error(alias, "import the supported fontTools.ttLib module explicitly")
                 if alias.name == DOCUTILS_IMPORT:
                     bindings.append((alias, ("docutils", None) if alias.asname else DOCUTILS_PACKAGE))
                     continue
@@ -1478,6 +1488,11 @@ class Compiler:
                     if alias.name!="v3":
                         self.error(alias,"imageio exposes only v3 in this subset")
                     bindings.append((alias,("imageio",None)))
+            elif module == "fontTools":
+                for alias in node.names:
+                    if alias.name != "ttLib":
+                        self.error(alias, "fontTools exposes only ttLib in this subset")
+                    bindings.append((alias, ("fontTools", None)))
             elif module == "docutils":
                 for alias in node.names:
                     if alias.name != "core":
@@ -1516,7 +1531,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {IMAGEIO_IMPORT:"imageio", MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", DOCUTILS_IMPORT: "docutils", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {IMAGEIO_IMPORT:"imageio", MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", FONTTOOLS_IMPORT: "fontTools", DOCUTILS_IMPORT: "docutils", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1527,7 +1542,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding==IMAGEIO_PACKAGE:
                 name=alias.asname or "imageio"
             if binding == MSGSPEC_PACKAGE and alias.name == "msgspec.json":
@@ -1592,6 +1607,8 @@ class Compiler:
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "tifffile" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"tifffile imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "fontTools" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "fontTools imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "png" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "png imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "docutils" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1856,7 +1873,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1880,6 +1897,10 @@ class Compiler:
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==IMAGEIO_PACKAGE):
                 return "imageio",node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "ttLib"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == FONTTOOLS_PACKAGE):
+                return "fontTools", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "core"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == DOCUTILS_PACKAGE):
@@ -2257,6 +2278,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.fonttools_cmap(node.value):
+                return self.fonttools_lookup(node.value, key)
             if (isinstance(node.value,ast.Call)
                     and self.module_member(node.value.func)==("imageio_ffmpeg","count_frames_and_secs")):
                 return self.imageio_ffmpeg_projection(node.value,key)
@@ -5669,6 +5692,46 @@ class Compiler:
         escaped="".join(f"\\x{n:02x}" for n in wire)
         return 'b"'+escaped+'"',h,w
 
+    def fonttools_cmap(self, node: ast.AST) -> bool:
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("fontTools", "TTFont"))
+
+    def fonttools_source(self, cmap: ast.Call) -> str:
+        ctor = cmap.func.value
+        if (cmap.func.attr != "getBestCmap" or cmap.args or cmap.keywords
+                or len(ctor.args) != 1 or len(ctor.keywords) != 1
+                or ctor.keywords[0].arg != "checkChecksums"):
+            self.error(cmap, "fontTools requires immediate TTFont(io.BytesIO(literal bytes),checkChecksums=2).getBestCmap()")
+        check = ctor.keywords[0].value
+        if not (isinstance(check, ast.Constant) and type(check.value) is int and check.value == 2):
+            self.error(check, "fontTools requires literal checkChecksums=2")
+        stream = ctor.args[0]
+        if (not isinstance(stream, ast.Call) or self.module_member(stream.func) != ("io", "BytesIO")
+                or len(stream.args) != 1 or stream.keywords):
+            self.error(stream, "fontTools requires inline io.BytesIO(one literal bytes)")
+        arg = stream.args[0]
+        if not isinstance(arg, ast.Constant) or type(arg.value) is not bytes:
+            self.error(arg, "fontTools requires literal synthetic SFNT bytes")
+        if len(arg.value) > 16384:
+            self.error(arg, "fontTools literal exceeds 16384 bytes")
+        self.needs_fonttools = True
+        self.needs_bytes = True
+        return self.constant(arg).text
+
+    def fonttools_lookup(self, cmap: ast.Call, key: ast.expr) -> Value:
+        factor = 1
+        literal = key
+        if isinstance(literal, ast.UnaryOp) and isinstance(literal.op, (ast.UAdd, ast.USub)):
+            factor = -1 if isinstance(literal.op, ast.USub) else 1
+            literal = literal.operand
+        if (not isinstance(literal, ast.Constant) or type(literal.value) is not int
+                or not 0 <= factor * literal.value <= 0x10ffff
+                or 0xd800 <= factor * literal.value <= 0xdfff):
+            self.error(key, "fontTools cmap requires literal Unicode scalar codepoint integer")
+        wire = self.fonttools_source(cmap)
+        return Value(Type.STR, f"py_fonttools::lookup({wire}, {factor * literal.value}u32, {self.location(cmap)})")
+
     def pypng_read(self, node: ast.AST) -> bool:
         return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and isinstance(node.func.value, ast.Call)
@@ -6616,6 +6679,14 @@ class Compiler:
         return Value(Type.PIL_PIXEL,f"py_pillow::getpixel({vals}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Name) and node.func.id == "len" and len(node.args) == 1
+                and not node.keywords and self.fonttools_cmap(node.args[0])):
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores
+                    or self.shadowed_builtin("len", scope) or self.declared("len")):
+                self.error(node, "fontTools cmap requires unshadowed len")
+            wire = self.fonttools_source(node.args[0])
+            return Value(Type.INT, f"py_fonttools::len({wire}, {self.location(node)})")
         if (isinstance(node.func,ast.Name) and node.func.id=="str" and len(node.args)==1 and not node.keywords
                 and isinstance(arg:=node.args[0],ast.Attribute) and arg.attr=="dtype" and self.tifffile_call(arg.value)):
             self.tifffile_builtin(node,scope,"str")
@@ -7740,6 +7811,8 @@ class Compiler:
             self.error(node,"imageio_ffmpeg requires immediate [0] frame count or [1] seconds projection")
         if binding == ("imageio", "imread"):
             self.error(node,"imageio.v3.imread requires immediate indexed shape or str(dtype) or int(pixel) projection")
+        if binding == ("fontTools", "TTFont"):
+            self.error(node, "fontTools TTFont requires immediate getBestCmap literal codepoint or len; no stored font")
         if binding == ("png", "Reader"):
             self.error(node, "PyPNG requires immediate Reader(bytes=literal bytes).read() supported projection; no reader storage")
         if binding == ("docutils", "publish_parts"):
@@ -8435,6 +8508,8 @@ class Compiler:
                 self.error(node,"module annotations with imageio_ffmpeg require an unshadowed __annotations__")
             if any(mod == "imageio" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with imageio require an unshadowed __annotations__")
+            if any(mod == "fontTools" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with fontTools require an unshadowed __annotations__")
             if any(mod == "png" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with png require an unshadowed __annotations__")
             if any(mod == "docutils" for mod, _ in self.imports.values()):
@@ -9443,6 +9518,7 @@ class Compiler:
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_docutils, "py_docutils", "docutils.rs"),
                                          (self.needs_imageio or self.needs_pypng, "py_png_decode", "png_decode.rs"),
+                                         (self.needs_fonttools, "py_fonttools", "fonttools.rs"),
                                          (self.needs_pypng, "py_pypng", "pypng.rs"),
                                          (self.needs_imageio, "py_imageio", "imageio.rs"),
                                          (self.needs_imageio_ffmpeg, "py_imageio_ffmpeg", "imageio_ffmpeg.rs"),

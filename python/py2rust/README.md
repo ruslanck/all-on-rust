@@ -4621,6 +4621,48 @@ wheel `imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl`, SHA-256
 клипов CPython 3.12.16; Rust 1.96 Linux x86_64. Сгенерированная
 программа не требует FFmpeg, Python или сторонних crate.
 
+## FontTools: ограниченная cmap синтетической SFNT-фикстуры (4.69.1)
+
+Только непосредственный `TTFont(io.BytesIO(литерал bytes), checkChecksums=2).getBestCmap()[литеральный int]`
+(код Unicode scalar, nonbool), или `len(TTFont(...).getBestCmap())`
+с незатенённым len. `import fontTools.ttLib`, `from fontTools import ttLib`,
+`from fontTools.ttLib import TTFont` и алиасы, io.BytesIO/импорт BytesIO.
+Конструктор TTFont принимает только один позиционный inline BytesIO, который
+получает один позиционный литерал bytes, и обязательный keyword checkChecksums=2.
+Нет хранения объекта TTFont, BytesIO или cmap, других методов/опций/словарей.
+Отсутствующий допустимый код вызывает KeyError с десятичным номером.
+
+Поддерживаются только самостоятельно сгенерированные минимальные TrueType
+SFNT-фикстуры без контуров (генератор в tests/fonttools_conformance.py),
+не произвольные шрифты. Wire ≤16384 байт, SFNT1.0, ровно шесть таблиц
+cmap/glyf/head/loca/maxp/post в алфавитном порядке, канонические смещения
+непересекающихся последовательных таблиц по границе четырёх байт,
+нулевое заполнение, проверка всех checksum и общей суммы SFNT 0xb1b0afba
+(head checksumAdjustment исключён из checksum самой таблицы).
+Никаких дополнительных таблиц или trailing bytes.
+head фиксированной структуры (version/revision1.0, magic0x5F0F3CF5,
+unitsPerEm1000, Mac timestamps0xD0000000, bbox/macStyle/flags0,
+lowestRecPPEM8, fontDirectionHint2, indexToLocFormat/glyphDataFormat0).
+maxp v1.0: 1..64 глифов, остальные поля нулевые. Short loca содержит
+numGlyphs+1 нулевых offsets, glyf полностью пустой. post format2.0
+(остальные header fields нулевые), gid0 с name index0 (.notdef),
+остальные — последовательные custom name indices начиная с258 и unique
+ASCII glyph names по шаблону [A-Za-z][A-Za-z0-9_]{0,31}.
+cmap: единственная Windows platform3 encoding10 subtable format12,
+language0, 0..64 отсортированных singleton groups (start=end scalar
+Unicode 0..0x10ffff без surrogates) с ненулевыми допустимыми glyph IDs.
+Имя берётся из post. Строгие ограничения намеренно исключают обычные
+шрифты, произвольные table formats, инструкции, контуры, shaping, GUI,
+внешние assets, файлы, сеть или выполнение содержимого.
+Неподдерживаемые структуры завершаются отдельной диагностикой subset.
+
+Эталон: официальное чисто Python-колесо [FontTools 4.69.1](https://pypi.org/project/fonttools/4.69.1/)
+`fonttools-4.69.1-py3-none-any.whl`, SHA-256
+`20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835`.
+Без необязательных зависимостей; эталонная сверка оригинальных синтетических
+фикстур на CPython3.12.16 Linux x86_64 через изолированный PYTHONPATH.
+Нативный Rust не требует CPython или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6002,6 +6044,7 @@ python3 tests/imageio_conformance.py --reference /path/to/imageio-2.38.2-py3-non
 python3 tests/tifffile_conformance.py --reference /path/to/pinned-tifffile-numpy-wheels-directory
 python3 tests/pypng_conformance.py --reference /path/to/pypng-0.20220715.0-py3-none-any.whl
 python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl
+python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
