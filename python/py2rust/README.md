@@ -4491,6 +4491,44 @@ Wheel SHA-256:
 и Rust 1.96 Linux x86_64, без установки; Windows не проверен.
 Никаких Python-зависимостей у сгенерированной программы.
 
+## PyPNG: ограниченное чтение grayscale8 PNG (0.20220715.0)
+
+`from png import Reader`, `import png` или соответствующие алиасы.
+Только непосредственные проекции `Reader(bytes=литерал bytes).read()`, без
+других аргументов и настроек: размеры [0]/[1] или [-4]/[-3],
+метаданные [3]/[-1] по литеральным ключам greyscale=True, alpha=False,
+planes=1, bitdepth=8, interlace=0; вложенные проекции ['size'][0/1/-2/-1]
+возвращают ширину/высоту. Сам словарь, tuple размера, reader или генератор
+не сохраняются. Одна строка пикселей получается только через
+`list(list(Reader(bytes=литеральный PNG).read()[2])[индекс])`
+(или [-2] для генератора), при незатенённом list и знаковом литеральном
+индексе -256..255. Результат — свежий обычный изменяемый list[int], поддержка
+его дальнейших операций такая же, как у существующего list[int].
+Индекс строки вне высоты приводит к IndexError.
+
+Литерал PNG ≤1048576 байт, размеры 1..256 по каждой оси, 8-битный
+grayscale color type 0, без interlace, compression/filter method 0.
+Строгая сигнатура, один IHDR, от 1 до 1022 последовательных IDAT с непустым
+суммарным потоком, замыкающий пустой IEND, всего ≤1024 chunks.
+Все CRC, zlib header с 32KiB окном и без dictionary, DEFLATE framing,
+Adler32, точная длина распакованных строк, фильтры 0..4, modulo-256
+восстановление пикселей. Общий ограниченный inflater ≤4MiB.
+Нет дополнительных chunks, trailing bytes, palette, transparency,
+дополнительных форматов/цветовых пространств, динамического ввода,
+файлов/сетей/ресурсов или стороннего исполнения. Проверяется весь
+PNG для каждой проекции, в отличие от ленивого read() в Python;
+у неверных/неподдерживаемых данных собственная диагностика subset.
+Это не общий PNG-декодер и не гарантия совпадения ошибок PyPNG.
+
+Эталон: официальный [PyPNG 0.20220715.0](https://pypi.org/project/pypng/0.20220715.0/),
+колесо `pypng-0.20220715.0-py3-none-any.whl`, SHA-256
+`4a43e969b8f5aaafb2a415536c1a8ec7e341cd6a3f957fd5b5f32a4cfeed902c`.
+CPython 3.12.16 Linux x86_64 через изолированный PYTHONPATH; сверка
+валидных синтетических PNG с действительным выводом нативного Rust в
+debug/opt. Общий декодер ImageIO/PyPNG и существующий zlib/inflate
+переиспользуются без CPython, crate или сторонних файлов на исполнении.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5869,6 +5907,7 @@ python3 tests/pygments_conformance.py --reference /path/to/pygments-2.21.0-py3-n
 python3 tests/pillow_conformance.py --reference /path/to/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/docutils_conformance.py --reference /path/to/docutils-0.23.2-py3-none-any.whl
 python3 tests/imageio_conformance.py --reference /path/to/imageio-2.38.2-py3-none-any.whl --pillow /path/to/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+python3 tests/pypng_conformance.py --reference /path/to/pypng-0.20220715.0-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

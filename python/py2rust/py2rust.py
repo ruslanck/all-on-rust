@@ -562,6 +562,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
+    "png": ModuleAdapter({}, {"Reader": 1}),
     "imageio": ModuleAdapter({}, {"imread": 1}),
     "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
@@ -724,6 +725,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
                 **({"required_use": "immediate PIL.Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y)); all positional literal ordinary ints, width/height 1..256, RGB 0..255, 0<=x<width, 0<=y<height. Native uniform RGB representation, pixel tuple print/str/len/bool/signed literal indexing; no stored images, dynamic arguments, options, other modes, mutation, comparison, decoding/encoding/save or I/O"} if name == "PIL" else {}),
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
+                **({"required_use": "immediate Reader(bytes=literal PNG bytes).read()[0/1 or -4/-3] dimensions; [3/-1][literal greyscale/alpha/planes/bitdepth/interlace] or [3/-1]['size'][0/1/-2/-1]; unshadowed list(list(...read()[2/-2])[signed literal row index -256..255]) returns fresh list[int]. Entire PNG checked for every projection: grayscale8 color0 noninterlaced, dimensions1..256, wire <=1048576 bytes, <=1024 chunks, signature/IHDR/one or more consecutive IDAT/IEND only, no ancillary/trailing, strict CRC/zlib Adler32/default 32KiB window, filters0..4 and exact decoded row lengths, shared inflate <=4MiB. No filesystem/network/dynamic source, other options/format, stored reader/tuple/generator/meta/bytearray, arbitrary runtime or general malformed/diagnostic parity"} if name == "png" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate imageio.v3.imread(one explicit literal PNG bytes, extension='.png', plugin='pillow' both required) .shape[signed literal axis -3..2] -> int, str(... .dtype) -> 'uint8', int(...[known signed literal row,column,channel]) -> ordinary int; no stored ndarray/dtype/NumPy scalar. Strict PNG wire <=1048576 bytes, 1..256 width/height, RGB8 noninterlaced color2, compression/filter method0, exactly signature + IHDR13 + 1..1022 consecutive IDAT (combined nonempty) + empty final IEND, max1024 chunks, CRC all chunks, no ancillary/trailing, default32KiB dictionary-free zlib with strict DEFLATE/Adler32 and exact decoded scanlines, filters0..4, row-major RGB. Literal framing/CRC/IHDR/index checked before emission; bounded native full decode validates compression/filter and scanlines. No paths/files/network, dynamic input, arbitrary plugins/options, full ndarray API or general image decoder"} if name == "imageio" else {}),
                 **({"required_use": "len(list(lex(literal, PythonLexer()))) or list(lex(...))[signed literal known in-range index][1] text or str(list(lex(...))[signed literal known in-range index][0]) token type name; exact PythonLexer() no options from pygments.lexers; source ASCII 1..4096 UTF-8 bytes, 1..16 nonblank assignment lines, CRLF/CR normalize LF, optional one terminal LF; lines SP/TAB* lowercase ASCII name [a-z][a-z0-9_]{0,63} excluding hard keywords and fixed special-name roster, SP/TAB* '=' SP/TAB* optional adjacent +/- then canonical decimal 0 or 1..64 digits starting 1..9, SP/TAB*; preserve grouped horizontal whitespace, Name/Operator/Literal.Number.Integer/Text/Text.Whitespace, one LF token each line. Only immediate projections with unshadowed list/len/str; no lexer/generator/list/tuple/token storage, dynamic source, general Python lexer, execution, I/O, options/hooks or other API"} if name == "pygments" else {}),
@@ -1080,6 +1082,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_pypng = False
         self.needs_docutils = False
         self.needs_imageio = False
         self.needs_pillow = False
@@ -1579,6 +1582,8 @@ class Compiler:
                 self.error(alias, "PIL imports need a public ASCII name not shadowing builtins")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "png" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "png imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "docutils" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "docutils imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jinja2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2242,6 +2247,13 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if (isinstance(node.value, ast.Subscript) and isinstance(node.value.value, ast.Subscript)
+                    and self.pypng_read(node.value.value.value)):
+                return self.pypng_size(node.value.value, node.value.slice, key)
+            if isinstance(node.value, ast.Subscript) and self.pypng_read(node.value.value):
+                return self.pypng_metadata(node.value, key)
+            if self.pypng_read(node.value):
+                return self.pypng_dimension(node.value, key)
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
                     and self.imageio_call(node.value.value)):
                 wire,_,_=self.imageio_literal(node.value.value)
@@ -5575,6 +5587,90 @@ class Compiler:
         escaped="".join(f"\\x{n:02x}" for n in wire)
         return 'b"'+escaped+'"',h,w
 
+    def pypng_read(self, node: ast.AST) -> bool:
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("png", "Reader"))
+
+    def pypng_index(self, key: ast.expr, lower: int, upper: int) -> int:
+        factor = 1
+        literal = key
+        if isinstance(literal, ast.UnaryOp) and isinstance(literal.op, (ast.UAdd, ast.USub)):
+            factor = -1 if isinstance(literal.op, ast.USub) else 1
+            literal = literal.operand
+        if (not isinstance(literal, ast.Constant) or type(literal.value) is not int
+                or not lower <= factor * literal.value <= upper):
+            self.error(key, f"PyPNG requires signed literal integer index {lower}..{upper}")
+        return factor * literal.value
+
+    def pypng_source(self, read: ast.Call) -> str:
+        ctor = read.func.value
+        if (read.func.attr != "read" or read.args or read.keywords or ctor.args
+                or len(ctor.keywords) != 1 or ctor.keywords[0].arg != "bytes"):
+            self.error(read, "PyPNG requires immediate Reader(bytes=literal bytes).read() without other options")
+        arg = ctor.keywords[0].value
+        if not isinstance(arg, ast.Constant) or type(arg.value) is not bytes:
+            self.error(arg, "PyPNG requires literal bytes PNG input")
+        if len(arg.value) > 1048576:
+            self.error(arg, "PyPNG literal exceeds 1048576 bytes")
+        self.needs_pypng = True
+        self.needs_bytes = True
+        self.used_byte_codecs.add("zlib")
+        return self.constant(arg).text
+
+    def pypng_dimension(self, read: ast.Call, key: ast.expr) -> Value:
+        axis = self.pypng_index(key, -4, 3) % 4
+        if axis not in (0, 1):
+            self.error(key, "PyPNG dimensions require width/height index; row and metadata need immediate projections")
+        wire = self.pypng_source(read)
+        return Value(Type.INT, f"py_pypng::dimension({wire}, {axis}usize, {self.location(read)})")
+
+    def pypng_metadata(self, indexed: ast.Subscript, key: ast.expr) -> Value:
+        if self.pypng_index(indexed.slice, -4, 3) % 4 != 3:
+            self.error(indexed, "PyPNG metadata requires read()[3/-1]")
+        if not isinstance(key, ast.Constant) or type(key.value) is not str:
+            self.error(key, "PyPNG requires literal metadata key")
+        field = key.value
+        wire = self.pypng_source(indexed.value)
+        if field in ("greyscale", "alpha"):
+            alpha = "true" if field == "alpha" else "false"
+            return Value(Type.BOOL, f"py_pypng::flag({wire}, {alpha}, {self.location(indexed)})")
+        fields = {"planes": 0, "bitdepth": 1, "interlace": 2}
+        if field not in fields:
+            self.error(key, "unsupported PyPNG metadata key or stored size tuple")
+        return Value(Type.INT, f"py_pypng::metadata({wire}, {fields[field]}usize, {self.location(indexed)})")
+
+    def pypng_size(self, indexed: ast.Subscript, field: ast.expr, key: ast.expr) -> Value:
+        if (self.pypng_index(indexed.slice, -4, 3) % 4 != 3
+                or not isinstance(field, ast.Constant) or type(field.value) is not str or field.value != "size"):
+            self.error(field, "PyPNG nested projection requires read()[3/-1]['size']")
+        axis = self.pypng_index(key, -2, 1) % 2
+        wire = self.pypng_source(indexed.value)
+        return Value(Type.INT, f"py_pypng::dimension({wire}, {axis}usize, {self.location(indexed)})")
+
+    def pypng_row_shape(self, node: ast.Call) -> bool:
+        return (isinstance(node.func, ast.Name) and node.func.id == "list"
+                and len(node.args) == 1 and not node.keywords
+                and isinstance(indexed := node.args[0], ast.Subscript)
+                and isinstance(inner := indexed.value, ast.Call)
+                and isinstance(inner.func, ast.Name) and inner.func.id == "list"
+                and len(inner.args) == 1 and not inner.keywords
+                and isinstance(rows := inner.args[0], ast.Subscript) and self.pypng_read(rows.value))
+
+    def pypng_row(self, node: ast.Call, scope: Scope) -> Value:
+        if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores
+                or self.shadowed_builtin("list", scope) or self.declared("list")
+                or "list" in self.main_builtin_stores):
+            self.error(node, "PyPNG row projection requires unshadowed list")
+        indexed = node.args[0]
+        rows = indexed.value.args[0]
+        if self.pypng_index(rows.slice, -4, 3) % 4 != 2:
+            self.error(rows, "PyPNG rows require read()[2/-2]")
+        index = self.pypng_index(indexed.slice, -256, 255)
+        wire = self.pypng_source(rows.value)
+        return Value(Type.INT_LIST, f"py_pypng::row({wire}, {index}_i128, {self.location(node)})")
+
     def docutils_projection(self, node: ast.Call, key: ast.expr) -> Value:
         if not (isinstance(key, ast.Constant) and type(key.value) is str
                 and key.value in ("title", "html_title")):
@@ -6438,6 +6534,8 @@ class Compiler:
         return Value(Type.PIL_PIXEL,f"py_pillow::getpixel({vals}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.pypng_row_shape(node):
+            return self.pypng_row(node, scope)
         if (isinstance(node.func,ast.Name) and node.func.id=="str" and len(node.args)==1 and not node.keywords
                 and isinstance(arg:=node.args[0],ast.Attribute) and arg.attr=="dtype" and self.imageio_call(arg.value)):
             self.imageio_builtin(node,scope,"str")
@@ -7543,6 +7641,8 @@ class Compiler:
             self.error(node,"Pillow requires immediate getpixel; no stored image")
         if binding == ("imageio", "imread"):
             self.error(node,"imageio.v3.imread requires immediate indexed shape or str(dtype) or int(pixel) projection")
+        if binding == ("png", "Reader"):
+            self.error(node, "PyPNG requires immediate Reader(bytes=literal bytes).read() supported projection; no reader storage")
         if binding == ("docutils", "publish_parts"):
             self.error(node, "docutils.publish_parts requires immediate literal title or html_title projection; no stored parts")
         if binding == ("jinja2", "Environment"):
@@ -8232,6 +8332,8 @@ class Compiler:
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
             if any(mod == "imageio" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with imageio require an unshadowed __annotations__")
+            if any(mod == "png" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with png require an unshadowed __annotations__")
             if any(mod == "docutils" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with docutils require an unshadowed __annotations__")
             if any(mod == "jinja2" for mod, _ in self.imports.values()):
@@ -9237,7 +9339,8 @@ class Compiler:
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_docutils, "py_docutils", "docutils.rs"),
-                                         (self.needs_imageio, "py_png_decode", "png_decode.rs"),
+                                         (self.needs_imageio or self.needs_pypng, "py_png_decode", "png_decode.rs"),
+                                         (self.needs_pypng, "py_pypng", "pypng.rs"),
                                          (self.needs_imageio, "py_imageio", "imageio.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
