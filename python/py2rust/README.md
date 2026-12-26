@@ -3509,6 +3509,46 @@ str. Путь состоит из одного RFC6901 токена: ведущ�
 Эти пакеты извлекаются только для сравнения; готовый Rust не
 требует Python runtime или сторонних crate. Windows не проверен.
 
+## jmespath: ограниченные пути по полям и индексам (1.1.0)
+
+~~~python
+from jmespath import search
+print(search("people[-1].name", {"people": [{"name": "Анна"}, {"name": "Лев"}]}))  # Лев
+print(search("people[5].name", {"people": []}))  # None
+print(search("[0].active", [{"active": True}]))  # True
+~~~
+
+Два позиционных аргумента, литеральный ASCII-путь 1..256 байт, не более
+16 шагов, и литеральное JSON-подобное дерево. Начальный шаг — поле или
+индекс. Поля — только bare ASCII идентификаторы
+`[A-Za-z_][A-Za-z0-9_]*`, после первого шага поля отделяются точкой.
+Индексы в квадратных скобках — signed i32 в минимальной десятичной записи
+(включая отрицательные индексы и -0; ведущие нули кроме 0 не допускаются).
+Нет пробелов, quoted fields, wildcard, slice, filter, flatten, projection,
+функций, вычислений или других парсерных возможностей.
+
+Данные — литеральные Unicode scalar str, signed i128 (без bool), bool,
+None, список или словарь с уникальными строковыми ключами.
+Максимальная глубина 8 (корневой узел depth=0), до 256 узлов включая
+контейнеры, максимум 64 элемента на контейнер; ключ ≤256 байт UTF-8,
+суммарно все ключи и строковые значения ≤4096 байт UTF-8.
+Поддерживаются только скалярные результаты, включая None при неверном
+типе контейнера, отсутствующем поле, индексе за границей или null.
+Отсутствующее поле не вызывает исключения. Выбранный список/словарь
+отклоняется, как и float, динамический вход, дубликаты ключей, распаковки,
+хранение промежуточного AST, другие параметры/API.
+Транслятор определяет статический тип результата по проверенному
+литералу; сгенерированный Rust заново разбирает путь и ищет в исходных
+данных без Python, сторонних crate или выполнения сторонних выражений.
+Для неподдерживаемого ввода точное совпадение исключений не заявляется.
+Не помещайте секреты в литералы: они включаются в сгенерированный Rust.
+
+Эталон: официальный [jmespath 1.1.0](https://pypi.org/project/jmespath/1.1.0/),
+`jmespath-1.1.0-py3-none-any.whl`, SHA-256
+`a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64`.
+Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
+без установки; Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4866,6 +4906,7 @@ python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pi
 python3 tests/referencing_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/rpds_conformance.py --reference-wheel /path/to/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/jsonpatch_conformance.py --reference-dir /path/to/pinned-wheels
+python3 tests/jmespath_conformance.py --reference /path/to/jmespath-1.1.0-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

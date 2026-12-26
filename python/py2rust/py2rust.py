@@ -537,6 +537,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "json5": ModuleAdapter({}, {"loads": 1}),
     "cbor2": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "jsonschema": ModuleAdapter({}, {"Draft202012Validator": 1}),
+    "jmespath": ModuleAdapter({}, {"search": 2}),
     "jsonpointer": ModuleAdapter({}, {"resolve_pointer": 2}),
     "referencing": ModuleAdapter({}, {"Registry": 0, "Resource": 0}),
     "fastjsonschema": ModuleAdapter({}, {"compile": 1}),
@@ -799,6 +800,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'} if name == "jsonschema" else {}),
                 **({"required_use": 'immediate Registry().with_resource(literal local ASCII urn, Resource.from_contents(inline flat literal object with exact draft2020-12 $schema) or Resource.opaque(inline flat literal object)); 1..16 registrations may chain; contents(literal known local urn) then known literal key/len/bool only; URIs <=256 ASCII bytes, rstrip # and last registration wins; <=64 unique Unicode-scalar string keys <=256 UTF-8 bytes, literal str/i128/bool/null values, aggregate key/string payload <=4096 bytes per resource; no dynamic input/storage, nesting, network, retrieval/crawl, other dialects/options/API'} if name == "referencing" else {}),
                 **({"required_use": 'apply_patch(typed flat list[int] <=4096, literal patch list 0..64 add/remove/replace dicts, optional in_place literal bool default False); canonical one-level array /0../4096 or /- only add, signed i128 literal value, true mutates list aliases, false detached copy; inline flat literal object <=64 unique Unicode-scalar str keys <=256 UTF-8 bytes and literal str/i128/bool/null values, one RFC6901 token with ~0/~1, valid known remove/replace, add upserts, total key/path/string payload <=4096 bytes, intermediate <=64 fields; immediate known key/len/bool for object only, either in_place bool on fresh literal; no dynamic patch, nested/root paths, objects stored, other ops/hooks/options/files'} if name == "jsonpatch" else {}),
+                **({"required_use": 'search(one literal ASCII field/index path, one literal JSON-like tree); bare [A-Za-z_][A-Za-z0-9_]* fields and dotted fields, bracket signed canonical decimal i32 indexes including negative/-0, <=256 path bytes/16 steps; literal scalar str/i128/bool/null or arrays/maps with unique str keys, root depth0 max depth8, <=256 total nodes, <=64 items per container, key <=256 UTF-8 bytes and aggregate keys/string values <=4096; scalar result or missing/null only; no selected containers, quoted fields, whitespace, projections/filters/slices/wildcards/functions, dynamic data/path, floats or other API'} if name == "jmespath" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1093,6 +1095,7 @@ class Compiler:
         self.needs_json5 = False
         self.needs_cbor2 = False
         self.needs_jsonschema = False
+        self.needs_jmespath = False
         self.needs_jsonpointer = False
         self.needs_referencing = False
         self.needs_fastjsonschema = False
@@ -1401,6 +1404,8 @@ class Compiler:
                 self.error(alias, "rpds imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonpointer" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonpointer imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "jmespath" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "jmespath imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonschema imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cbor2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -4191,6 +4196,111 @@ class Compiler:
         keys = ", ".join(map(rust_string, required))
         return Value(Type.BOOL, f"py_jsonschema::is_valid({t}, &[{keys}], {rendered})")
 
+    def jmespath_search(self, node: ast.Call) -> Value:
+        if len(node.args) != 2 or node.keywords or any(isinstance(x, ast.Starred) for x in node.args):
+            self.error(node, "jmespath.search requires two positional arguments: literal path and data")
+        path_node, data_node = node.args
+        if (not isinstance(path_node, ast.Constant) or type(path_node.value) is not str
+                or not path_node.value.isascii() or not 1 <= len(path_node.value) <= 256):
+            self.error(path_node, "jmespath path must be literal ASCII of 1..256 bytes")
+        path = path_node.value
+        steps = []
+        i = 0
+        while i < len(path):
+            field = False
+            if i == 0 and path[i] != "[":
+                field = True
+            elif path[i] == ".":
+                field = True
+                i += 1
+            if field:
+                m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", path[i:])
+                if m is None:
+                    self.error(path_node, "jmespath invalid bare field step")
+                steps.append(m.group())
+                i += len(m.group())
+            else:
+                m = re.match(r"\[(-?(?:0|[1-9][0-9]*))\]", path[i:])
+                if m is None:
+                    self.error(path_node, "jmespath invalid canonical bracket index step")
+                number = m.group(1)
+                if len(number) > 11 or not -(1 << 31) <= int(number) < (1 << 31):
+                    self.error(path_node, "jmespath index outside signed i32")
+                steps.append(int(number))
+                i += len(m.group())
+            if len(steps) > 16:
+                self.error(path_node, "jmespath path exceeds 16 steps")
+
+        count = payload = 0
+        def string_literal(item, cap):
+            if (not isinstance(item, ast.Constant) or type(item.value) is not str
+                    or any(0xd800 <= ord(c) <= 0xdfff for c in item.value)
+                    or len(item.value.encode("utf-8")) > cap):
+                self.error(item if item is not None else node, "jmespath expected bounded literal Unicode scalar string")
+            return item.value
+        def tree(item, depth):
+            nonlocal count, payload
+            count += 1
+            if count > 256 or depth > 8:
+                self.error(item, "jmespath literal data exceeds 256 nodes or depth 8")
+            prefix = "py_jmespath::Node::"
+            if isinstance(item, ast.Dict):
+                if len(item.keys) > 64:
+                    self.error(item, "jmespath object exceeds 64 entries")
+                values = {}
+                code = []
+                for key, val in zip(item.keys, item.values):
+                    k = string_literal(key, 256)
+                    if k in values:
+                        self.error(key, "jmespath data keys must be unique")
+                    payload += len(k.encode("utf-8"))
+                    value, rendered = tree(val, depth + 1)
+                    values[k] = value
+                    code.append(f"({rust_string(k)}, {rendered})")
+                return values, prefix + "Object(&[" + ", ".join(code) + "])"
+            if isinstance(item, ast.List):
+                if len(item.elts) > 64:
+                    self.error(item, "jmespath array exceeds 64 items")
+                pairs = [tree(v, depth + 1) for v in item.elts]
+                return [v for v, _ in pairs], prefix + "Array(&[" + ", ".join(c for _, c in pairs) + "])"
+            if isinstance(item, ast.Constant):
+                n = item.value
+            elif (isinstance(item, ast.UnaryOp) and isinstance(item.op, (ast.UAdd, ast.USub))
+                    and isinstance(item.operand, ast.Constant) and type(item.operand.value) is int):
+                n = -item.operand.value if isinstance(item.op, ast.USub) else item.operand.value
+            else:
+                self.error(item, "jmespath data requires literal JSON scalar/list/object")
+            if n is None:
+                return None, prefix + "Null"
+            if type(n) is bool:
+                return n, prefix + "Bool(" + str(n).lower() + ")"
+            if type(n) is int:
+                if not INT_MIN <= n <= INT_MAX:
+                    self.error(item, "jmespath data integer outside signed i128 range")
+                return n, prefix + f"Int({n}_i128)"
+            if type(n) is str:
+                st = string_literal(item, 4096)
+                payload += len(st.encode("utf-8"))
+                return st, prefix + f"Text({rust_string(st)})"
+            self.error(item, "jmespath data requires literal JSON scalar/list/object")
+        value, rendered = tree(data_node, 0)
+        if payload > 4096:
+            self.error(data_node, "jmespath key/string payload exceeds 4096 UTF-8 bytes")
+        # Infer only the static Rust result type from bounded literal shape.
+        # The generated code reparses the original path and looks up the
+        # original data in Rust rather than embedding the selected value.
+        for step in steps:
+            if type(step) is str:
+                value = value.get(step) if type(value) is dict else None
+            else:
+                value = value[step] if type(value) is list and -len(value) <= step < len(value) else None
+        kind, method = {type(None): (Type.NONE, "null"), bool: (Type.BOOL, "bool"),
+                        int: (Type.INT, "int"), str: (Type.STR, "text")}.get(type(value), (None, None))
+        if kind is None:
+            self.error(node, "jmespath selected container is outside scalar-result subset")
+        self.needs_jmespath = True
+        return Value(kind, f"py_jmespath::search_{method}({rust_string(path)}, &{rendered}, {self.location(node)})")
+
     def pprint_call(self, node: ast.Call, scope: Scope) -> Value:
         if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
             self.error(node, "pprint.pformat requires one positional list[int] argument")
@@ -6500,6 +6610,8 @@ class Compiler:
             return self.jsonpointer_result(node)
         if binding == ("jsonschema", "Draft202012Validator"):
             self.error(node, "jsonschema validator must be used directly with .is_valid(literal instance)")
+        if binding == ("jmespath", "search"):
+            return self.jmespath_search(node)
         if binding == ("cbor2", "dumps"):
             return self.cbor2_dump(node, scope)
         if binding == ("cbor2", "loads"):
@@ -6827,6 +6939,8 @@ class Compiler:
                 self.error(node, "module annotations with rpds require an unshadowed __annotations__")
             if any(mod == "jsonpointer" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonpointer require an unshadowed __annotations__")
+            if any(mod == "jmespath" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with jmespath require an unshadowed __annotations__")
             if any(mod == "jsonschema" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonschema require an unshadowed __annotations__")
             if any(mod == "cbor2" for mod, _ in self.imports.values()):
@@ -7802,6 +7916,7 @@ class Compiler:
                                          (self.needs_json5, "py_json5", "json5.rs"),
                                          (self.needs_cbor2, "py_cbor2", "cbor2.rs"),
                                          (self.needs_jsonschema, "py_jsonschema", "jsonschema.rs"),
+                                         (self.needs_jmespath, "py_jmespath", "jmespath.rs"),
                                          (self.needs_jsonpointer, "py_jsonpointer", "jsonpointer.rs"),
                                          (self.needs_referencing, "py_referencing", "referencing.rs"),
                                          (self.needs_fastjsonschema, "py_fastjsonschema", "fastjsonschema.rs"),
