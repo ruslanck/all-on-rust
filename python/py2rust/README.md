@@ -2027,6 +2027,43 @@ python3 tests/frozendict_conformance.py --reference-wheel /path/to/frozendict-2.
 проверяет хеш и использует wheel через PYTHONPATH только для эталона,
 без установки.
 
+## rpds: ограниченное неизменяемое HashTrieMap str → int (rpds-py 2026.9.1)
+
+~~~python
+from rpds import HashTrieMap
+m = HashTrieMap({"north": 1})
+n = m.insert("north", 2).insert("south", 3)
+print(m["north"], n["north"], len(n))  # 1 2 2
+~~~
+
+Явный import rpds или from rpds import HashTrieMap, допустимые псевдонимы.
+Создание без аргументов или один позиционный inline dict из 0…4096
+вычисляемых пар str → exact nonbool signed i128. Ключ и значение каждой
+пары вычисляются один раз слева направо, повторный ключ перезаписывается.
+Каждый ключ (в том числе перезаписанный и искомый) не более 4096 байт
+UTF-8; допустимы Unicode-скаляры и NUL. Метод `insert(key, value)`
+принимает два позиционных аргумента str/int и возвращает неизменяемый
+снимок; старые объекты и алиасы сохраняются. Допустимы именованные
+переменные и цепочки непосредственного конструктора и insert.
+Подложка Rc<HashMap> с копированием при обновлении, а не реализация HAMT;
+структурная эффективность оригинала не заявляется. Замена существующего
+ключа допустима при 4096 записях, добавление 4097-го уникального ключа
+отклоняется во время выполнения (ограничение подмножества).
+
+Индексация str, len, bool/truth; отсутствующий ключ вызывает диагностику
+KeyError с координатой исходника, точный Python repr исключения не
+заявляется. Нет kwargs, динамического отображения в конструкторе,
+распаковок, итерации и порядка, object repr/formatting, сравнения,
+membership, identity, изменений самого объекта, get/remove/update,
+хеширования и иных API. Нет Python runtime или сторонних crate.
+
+Эталон: официальный Linux x86_64 CPython 3.12
+[rpds-py 2026.9.1](https://pypi.org/project/rpds-py/2026.9.1/),
+`rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl`,
+SHA-256 `addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab`.
+Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
+без установки; Windows не проверен.
+
 ## immutables: ограниченное неизменяемое отображение str → int
 
 ```python
@@ -4713,6 +4750,7 @@ python3 tests/cbor2_conformance.py --reference /path/to/cbor2-6.3.0-cp312-cp312-
 python3 tests/jsonpickle_conformance.py --reference /path/to/jsonpickle-4.1.4-py3-none-any.whl
 python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pinned-wheels
 python3 tests/referencing_conformance.py --reference-dir /path/to/pinned-wheels
+python3 tests/rpds_conformance.py --reference-wheel /path/to/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

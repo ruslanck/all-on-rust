@@ -77,6 +77,7 @@ class Type(Enum):
     MULTI_DICT = ("multidict.MultiDict[str, int]", "py_multidict::MultiDict")
     FROZEN_DICT = ("frozendict[str, int]", "py_frozendict::FrozenDict")
     IMMUTABLE_MAP = ("immutables.Map[str, int]", "py_immutables::Map")
+    RPDS_MAP = ("rpds.HashTrieMap[str, int]", "py_rpds::HashTrieMap")
     BIDICT = ("bidict.bidict[str, str]", "py_bidict::Map")
     PVECTOR = ("pyrsistent.PVector[int]", "py_pyrsistent::PVector")
     FROZEN_LIST = ("frozenlist.FrozenList[int]", "py_frozenlist::FrozenList")
@@ -509,6 +510,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "multidict": ModuleAdapter({}, {"MultiDict": 1}),
     "frozendict": ModuleAdapter({}, {"frozendict": 1}),
     "immutables": ModuleAdapter({}, {"Map": 1}),
+    "rpds": ModuleAdapter({}, {"HashTrieMap": 1}),
     "bidict": ModuleAdapter({}, {"bidict": 1}),
     "pyrsistent": ModuleAdapter({}, {"pvector": 1}),
     "frozenlist": ModuleAdapter({}, {"FrozenList": 1}),
@@ -725,6 +727,7 @@ def capabilities() -> dict:
                 **({"required_use": MULTIDICT_REQUIRED_USE} if name == "multidict" else {}),
                 **({"required_use": FROZENDICT_REQUIRED_USE} if name == "frozendict" else {}),
                 **({"required_use": IMMUTABLES_REQUIRED_USE} if name == "immutables" else {}),
+                **({"required_use": 'HashTrieMap() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins, all pairs evaluated once in order; positional insert(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, membership, mutation or other APIs'} if name == "rpds" else {}),
                 **({"required_use": BIDICT_REQUIRED_USE} if name == "bidict" else {}),
                 **({"required_use": PYRSISTENT_REQUIRED_USE} if name == "pyrsistent" else {}),
                 **({"required_use": FROZENLIST_REQUIRED_USE} if name == "frozenlist" else {}),
@@ -871,6 +874,8 @@ class Scope:
             self.compiler.error(name, "cannot use frozendict as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.IMMUTABLE_MAP:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
+            self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.BIDICT:
             self.compiler.error(name, "cannot use bidict as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.PVECTOR:
@@ -1061,6 +1066,7 @@ class Compiler:
         self.needs_multidict = False
         self.needs_frozendict = False
         self.needs_immutables = False
+        self.needs_rpds = False
         self.needs_bidict = False
         self.needs_pyrsistent = False
         self.needs_frozenlist = False
@@ -1383,6 +1389,8 @@ class Compiler:
                 self.error(alias, "fastjsonschema imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "referencing" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "referencing imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "rpds" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "rpds imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonschema imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cbor2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2110,7 +2118,7 @@ class Compiler:
             if obj.kind == Type.FROZEN_DICT:
                 idx = self.require(self.expr(key, scope), Type.STR, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
-            if obj.kind == Type.IMMUTABLE_MAP:
+            if obj.kind in (Type.IMMUTABLE_MAP, Type.RPDS_MAP):
                 idx = self.require(self.expr(key, scope), Type.STR, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.BIDICT:
@@ -2236,7 +2244,7 @@ class Compiler:
             return f"({s}).len() != 0"
         if value.kind == Type.YARL_URL:
             return f"{{ let _ = {s}; true }}"
-        if value.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (TomlTableType, AttrMapType, PydanticMapType)):
             return f"({s}).len() != 0"
@@ -2256,6 +2264,8 @@ class Compiler:
             self.error(node, "frozendict object formatting is unsupported")
         if value.kind == Type.IMMUTABLE_MAP:
             self.error(node, "immutables.Map object formatting is unsupported")
+        if value.kind == Type.RPDS_MAP:
+            self.error(node, "rpds.HashTrieMap object formatting is unsupported")
         if value.kind == Type.BIDICT:
             self.error(node, "bidict object formatting is unsupported")
         if value.kind == Type.FROZEN_LIST:
@@ -2439,6 +2449,8 @@ class Compiler:
             self.error(node, "frozendict comparison and membership are unsupported")
         if Type.IMMUTABLE_MAP in (left.kind, right.kind):
             self.error(node, "immutables.Map comparison and membership are unsupported")
+        if Type.RPDS_MAP in (left.kind, right.kind):
+            self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
         if Type.BIDICT in (left.kind, right.kind):
             self.error(node, "bidict comparison and membership are unsupported")
         if Type.PVECTOR in (left.kind, right.kind):
@@ -2944,7 +2956,7 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -4764,6 +4776,18 @@ class Compiler:
                     and self.is_immutable_map_receiver(node.func.value, scope))
         return False
 
+    def is_rpds_map_receiver(self, node: ast.AST, scope: Scope) -> bool:
+        # Recognize only the typed map variable or a HashTrieMap/insert chain, without
+        # evaluating or speculatively translating unrelated receivers.
+        if isinstance(node, ast.Name):
+            return node.id in scope.variables and scope.variables[node.id].kind == Type.RPDS_MAP
+        if isinstance(node, ast.Call):
+            if self.module_member(node.func) == ("rpds", "HashTrieMap"):
+                return True
+            return (isinstance(node.func, ast.Attribute) and node.func.attr == "insert"
+                    and self.is_rpds_map_receiver(node.func.value, scope))
+        return False
+
     def is_pvector_receiver(self, node: ast.AST, scope: Scope) -> bool:
         if isinstance(node, ast.Name):
             return node.id in scope.variables and scope.variables[node.id].kind == Type.PVECTOR
@@ -5485,6 +5509,49 @@ class Compiler:
             k = self.require(self.expr(key, scope), Type.STR, key)
             v = self.require(self.expr(value, scope), Type.INT, value)
             return Value(Type.IMMUTABLE_MAP, f"({receiver}).set({k}, {v}, {self.location(node)})")
+        if binding == ("rpds", "HashTrieMap"):
+            items = []
+            if not node.args and not node.keywords:
+                pass
+            elif len(node.args) == 1 and not node.keywords:
+                source = node.args[0]
+                if not isinstance(source, ast.Dict) or len(source.keys) > 4096 or any(key is None for key in source.keys):
+                    self.error(source, "rpds.HashTrieMap requires inline dict of 0..4096 str/int pairs without unpacking")
+                all_literal = all(isinstance(key, ast.Constant) and type(key.value) is str
+                                  for key in source.keys) and all(
+                    (isinstance(v, ast.Constant) and type(v.value) is int)
+                    or (isinstance(v, ast.UnaryOp) and isinstance(v.op, (ast.UAdd, ast.USub))
+                        and isinstance(v.operand, ast.Constant) and type(v.operand.value) is int)
+                    for v in source.values)
+                for key, value in zip(source.keys, source.values):
+                    k = self.require(self.expr(key, scope), Type.STR, key)
+                    v = self.require(self.expr(value, scope), Type.INT, value)
+                    if all_literal:
+                        # Keep large literal dictionaries in static data.
+                        # The checked expression above validates signed i128 bounds.
+                        num = value.value if isinstance(value, ast.Constant) else (
+                            -value.operand.value if isinstance(value.op, ast.USub) else value.operand.value)
+                        items.append(f"({rust_string(key.value)}, {num}_i128)")
+                    else:
+                        items.append(f"({k}, {v})")
+                if all_literal:
+                    self.needs_rpds = True
+                    return Value(Type.RPDS_MAP, f"py_rpds::HashTrieMap::new_literals(&[{', '.join(items)}], {self.location(node)})")
+            else:
+                self.error(node, "rpds.HashTrieMap requires no argument or one positional inline str/int dict")
+            self.needs_rpds = True
+            return Value(Type.RPDS_MAP, f"py_rpds::HashTrieMap::new(vec![{', '.join(items)}], {self.location(node)})")
+        if (isinstance(node.func, ast.Attribute)
+                and self.is_rpds_map_receiver(node.func.value, scope)):
+            if node.func.attr != "insert" or len(node.args) != 2 or node.keywords or any(
+                    isinstance(arg, ast.Starred) for arg in node.args):
+                self.error(node, "rpds.HashTrieMap supports only insert(key, value) with positional str/int arguments")
+            receiver_node = node.func.value
+            receiver = self.require(self.expr(receiver_node, scope), Type.RPDS_MAP, receiver_node)
+            key, value = node.args
+            k = self.require(self.expr(key, scope), Type.STR, key)
+            v = self.require(self.expr(value, scope), Type.INT, value)
+            return Value(Type.RPDS_MAP, f"({receiver}).insert({k}, {v}, {self.location(node)})")
         if binding == ("bidict", "bidict"):
             items = []
             if not node.args and not node.keywords:
@@ -6432,6 +6499,8 @@ class Compiler:
                 self.error(node, "module annotations with fastjsonschema require an unshadowed __annotations__")
             if any(mod == "referencing" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with referencing require an unshadowed __annotations__")
+            if any(mod == "rpds" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with rpds require an unshadowed __annotations__")
             if any(mod == "jsonschema" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonschema require an unshadowed __annotations__")
             if any(mod == "cbor2" for mod, _ in self.imports.values()):
@@ -7459,6 +7528,7 @@ class Compiler:
                                          (self.needs_multidict, "py_multidict", "multidict.rs"),
                                          (self.needs_frozendict, "py_frozendict", "frozendict.rs"),
                                          (self.needs_immutables, "py_immutables", "immutables.rs"),
+                                         (self.needs_rpds, "py_rpds", "rpds.rs"),
                                          (self.needs_bidict, "py_bidict", "bidict.rs"),
                                          (self.needs_pyrsistent, "py_pyrsistent", "pyrsistent.rs"),
                                          (self.needs_frozenlist, "py_frozenlist", "frozenlist.rs"),

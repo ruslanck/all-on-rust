@@ -274,6 +274,7 @@ def main():
                 "sortedcontainers": ([], ["SortedList"]),
                 "bidict": ([], ["bidict"]),
                 "immutables": ([], ["Map"]),
+                "rpds": ([], ["HashTrieMap"]),
                 "frozendict": ([], ["frozendict"]),
                 "multidict": ([], ["MultiDict"]),
                 "yarl": ([], ["URL"]),
@@ -449,6 +450,8 @@ def main():
                     expected["required_use"] = "MultiDict() or one positional inline list/tuple of 0..4096 inline list/tuple str/int pairs; keys <=4096 UTF-8 bytes; exact nonbool int/i128 values; positional getall(str) gives fresh list[int] in insertion order, duplicate keys preserved; missing KeyError; len counts all pairs, truth/aliases; no default, mutation, subscript, display, ordering, comparison or other APIs"
                 if name == "frozendict":
                     expected["required_use"] = "frozendict() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional get(str,int) with required explicit int default, str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
+                if name == "rpds":
+                    expected["required_use"] = 'HashTrieMap() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins, all pairs evaluated once in order; positional insert(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, membership, mutation or other APIs'
                 if name == "immutables":
                     expected["required_use"] = "Map() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins; positional set(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, mutation or other APIs"
                 if name == "bidict":
@@ -7736,6 +7739,69 @@ print(G().with_resource("urn:x",R.opaque({"n":1701411834604692317316873037158841
             path.write_text(ref_header+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_referencing' not in b.stdout
         check('referencing: unused imports do not embed registry',referencing_inert)
+        rpds_prefix="from rpds import HashTrieMap as M\n"
+        def rpds_native_smoke():
+            folder,path=case(rpds_prefix+"""
+import rpds as I
+def key(s: str)->str:
+    print("key",s)
+    return s
+def val(n: int)->int:
+    print("val",n)
+    return n
+a=M({key("x"):val(1),key("y"):val(2),key("x"):val(3)})
+alias=a
+b=a.insert(key("x"),val(4))
+c=b.insert("z",5).insert("空",6)
+a=I.HashTrieMap()
+print(alias["x"],b["x"],c["z"],c["空"],len(alias),len(c),len(a),bool(c),bool(a))
+print(M({"x":1}).insert("x",9)["x"])
+""")
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr,desc(actual)
+            expected=b"key x\nval 1\nkey y\nval 2\nkey x\nval 3\nkey x\nval 4\n3 4 5 6 2 4 0 True False\n9\n"
+            assert actual.stdout==expected,desc(actual)
+        check("rpds: persistent insert/alias, duplicate keys and evaluation order",rpds_native_smoke)
+        def rpds_capacity_smoke():
+            mapping="{"+",".join(repr("k"+str(i))+":"+str(i) for i in range(4096))+"}"
+            folder,path=case(rpds_prefix+"m=M("+mapping+")\nn=m.insert('k4095', -5)\nprint(len(m),len(n),m['k4095'],n['k4095'])\n")
+            rust=folder/"test.rs";binary=folder/("test.exe" if os.name=="nt" else "test")
+            translated=run([sys.executable,converter,path,"-o",rust],folder)
+            assert translated.returncode==0,desc(translated)
+            built=run([rustc,"--edition=2021",rust,"-o",binary],folder)
+            assert built.returncode==0,desc(built)
+            path.unlink()
+            actual=run([binary],folder,run_env=native_env)
+            elapsed["native"]+=1
+            assert actual.returncode==0 and not actual.stderr and actual.stdout==b"4096 4096 4095 -5\n",desc(actual)
+        check("rpds: full 4096 capacity replacement",rpds_capacity_smoke)
+        for statement in ('M(True)', 'M(1)', 'M({"a":"b"})', 'M({1:2})', 'M({"a":True})',
+                          'M(a=1)', 'M([("a",1)])', 'M({}, {})', 'M(**{"a":1})', 'M({**{}})',
+                          'm=M();m["a"]=1', 'm=M();del m["a"]', 'm=M();m.delete("a")', 'm=M();m.remove("a")', 'm=M();m.get("a",0)', 'm=M();m.items()', 'm=M();m.update({"x":1})', 'm=M();m.insert("a",1,2)', 'm=M();m.insert("a",True)',
+                          'm=M();print(m==m)', 'm=M();print(m is m)', 'm=M();print("a" in m)',
+                          'm=M();print(m)', 'm=M();print(m[0])', 'from rpds import HashTrieSet',
+                          'from rpds import *', 'from rpds import HashTrieMap as print',
+                          'm=M();m.insert(key="a",value=1)', 'm=M();m.insert("a")'):
+            check("rpds: atomic reject "+statement,rejection,rpds_prefix+statement+"\n",line=2)
+        check("rpds: input pair count cap",rejection,rpds_prefix+"M({"+",".join([''+"\"a\":1"]*4097)+"})\n",line=2)
+        check("rpds: missing key",runtime_reject,rpds_prefix+'m=M({"a":1})\nprint(m["z"])\n',3,b"KeyError: missing rpds.HashTrieMap key")
+        check("rpds: key limit",runtime_reject,rpds_prefix+'m=M({'+repr("x"*4097)+':1})\n',2,b"rpds.HashTrieMap: key exceeds subset limit")
+        check("rpds: insertion limit",runtime_reject,rpds_prefix+'m=M({'+','.join(repr("k"+str(i))+":"+str(i) for i in range(4096))+'})\nm.insert("new",1)\n',3,b"rpds.HashTrieMap: entry count exceeds subset limit")
+        def rpds_runtime_inclusion():
+            for source,used in (("print(7)",False),("import rpds\nprint(7)",False),
+                                (rpds_prefix+"m=M()\nprint(len(m))",True)):
+                folder,path=case(source)
+                out=run([sys.executable,converter,path],folder)
+                assert out.returncode==0,desc(out)
+                assert (b"mod py_rpds {" in out.stdout)==used
+        check("rpds: runtime included only on actual use",rpds_runtime_inclusion)
         check("json: null/bools/integers including both i128 endpoints", positive,
               dump+'print(d(None), d(True), d(False), d(0), d(-7))\n'
               +'print(d(-170141183460469231731687303715884105728), '
