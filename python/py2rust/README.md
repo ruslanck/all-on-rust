@@ -5673,6 +5673,61 @@ print(str(Calendar.from_ical(
 
 CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен.
 
+## vobject: синтетическая vCard 3.0, только FN (0.9.12)
+
+~~~python
+from vobject import readOne
+print(readOne("BEGIN:VCARD\r\nVERSION:3.0\r\nN:;;;;\r\nFN:Synthetic Example\r\nEND:VCARD\r\n").fn.value)
+~~~
+
+`import vobject [as v]`, `from vobject import readOne [as R]`.
+Только непосредственные `readOne(литерал str).name` (VCARD),
+`.fn.name` (FN) или `.fn.value` (обычный нативный str).
+Все три проекции проверяют весь документ. Нет хранимой модели
+компонента/свойства, динамического input, bytes, kwargs или
+других атрибутов.
+
+Точные строки uppercase BEGIN:VCARD, VERSION:3.0, N:;;;; (фиксированное
+пустое N), FN:<TEXT>, END:VCARD. Обязательное одинаковое LF или CRLF
+включая конец документа, UTF8 до2048 байт. Только FN допускает
+0..16 folded continuation lines SP/HT с непустым остатком;
+ровно один начальный marker удаляется. После unfolding однопроходное
+декодирование `\\`, `\n`/`\N` (LF), `\,`, `\;`; escape может
+быть разделён между физическими строками. Декодированный текст
+0..256 Unicode scalars, raw HT и U+0020..007E/U+00A0..D7FF/
+U+E000..FFFD/U+10000..10FFFF, сохраняются пробелы, исключены
+C0/C1/DEL, суррогаты, U+FFFE/FFFF, literal unescaped comma/semicolon,
+colon/slash/@ в FN (консервативная граница без URI/email-подобного
+содержимого), неизвестные/dangling escape, malformed EOL и лишние строки.
+Unfolded ASCII-case-insensitive substring quoted-printable отклоняется
+даже без параметра: эталон имеет предварительную обработку legacy QP
+до разбора свойств, и такая строка может изменить folding.
+
+Нет других полей (EMAIL/TEL/PHOTO), parameters, URI, реальных
+контактов/контактного хранилища, encoded resources, файлов, сети
+или общего разбора vCard. Нативный Rust реализует собственную
+ограниченную проверку и parser. Статическая проверка всех
+документов перед трансляцией, нативная проверка bounds/структуры
+повторно. Malformed/dynamic исходный код отклоняется атомарно;
+отдельные тесты нативного parser guard вызывают ValueError на
+отклоняемых синтетических литералах.
+
+Эталон: официальный [vobject 0.9.12](https://pypi.org/project/vobject/0.9.12/)
+и закреплённые колёса:
+
+- `vobject-0.9.12-py2.py3-none-any.whl`, SHA-256 `47c043daae3bf7a11170ab8c2e5a5f96379fd44fa6dc9a3ecf36e69fb853592e`
+- `python_dateutil-2.9.0.post0-py2.py3-none-any.whl`, SHA-256 `a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427`
+- `six-1.17.0-py2.py3-none-any.whl`, SHA-256 `4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274`
+- `pytz-2026.6-py2.py3-none-any.whl`, SHA-256 `7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3`
+- `tzdata-2026.6-py2.py3-none-any.whl`, SHA-256 `0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec`
+
+Все input эталона синтетические и заранее ограниченные; нет
+реальных контактных данных или arbitrary parsing. Проверяются точные
+выходные строки всех трёх проекций в debug/optimized, CPython 3.12.16
+и Rust 1.96 Linux x86_64. Готовая программа не требует Python,
+vobject, dateutil, six, pytz, tzdata или сторонних Rust-библиотек.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -7066,6 +7121,7 @@ python3 tests/xlrd_conformance.py --reference /path/to/xlrd-2.0.1-py2.py3-none-a
 python3 tests/xlsxwriter_conformance.py --reference /path/to/pinned-xlsxwriter-wheels-directory
 python3 tests/odf_conformance.py --reference /path/to/pinned-odfpy-sdist-and-defusedxml-wheel-directory
 python3 tests/pptx_conformance.py --reference /path/to/pinned-pptx-wheels-directory
+python3 tests/vobject_conformance.py --reference /path/to/pinned-vobject-wheels-directory
 python3 tests/icalendar_conformance.py --reference /path/to/pinned-icalendar-wheels-directory
 python3 tests/frontmatter_conformance.py --reference /path/to/pinned-frontmatter-wheels-directory
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory

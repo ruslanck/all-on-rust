@@ -580,6 +580,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "docx": ModuleAdapter({}, {"Document": 0}),
     "pptx": ModuleAdapter({}, {"Presentation": 0}),
     "frontmatter": ModuleAdapter({}, {"loads": 1}),
+    "vobject": ModuleAdapter({}, {"readOne": 1}),
     "icalendar": ModuleAdapter({}, {"Calendar": 0}),
     "odf": ModuleAdapter({}, {"OpenDocumentText": 0, "P": 0}),
     "xlwt": ModuleAdapter({}, {"Workbook": 0}),
@@ -786,6 +787,7 @@ def capabilities() -> dict:
                 **({"required_use": "main-scope Board() zero arguments, named same-type variables/shared aliases/rebind, and immediate Board().fen() or named board.fen() zero args -> ordinary str. Only standalone named board.push_uci(one positional literal exact [a-h][1-8][a-h][1-8]); one legal initial White pawn/knight move per Board (20 legal moves, runtime fail on illegal or second move). Algorithmic standard start board and FEN, w/b, KQkq, legal default en passant '-', halfmove pawn0/knight1, fullmove1. No returned Move, arbitrary FEN/options, further moves, other board state/projections/mutation, equality/identity/display/truth/len, engine/network or generalized chess rules"} if name == "chess" else {}),
                 **({"required_use": 'rtf_to_text(one positional literal printable ASCII str 1..4096 bytes), exact header {\\rtf1\\ansi then one ASCII delimiter space, balanced outer final brace, ordinary nested groups depth<=16 including outer. Plain printable ASCII; escaped backslash/braces; exact lowercase controls par/line->LF, tab->TAB, b/b0/b1/i/i0/i1/ul/ulnone/plain consume no text, maximal letters and digits, one optional delimiter space, signed numeric parameters excluded. Empty body allowed. Raw case-insensitive \\pict/\\bin/\\fonttbl/\\field substrings excluded even if escaped (reference preprocessing). Strict runtime rejection of malformed/header/unknown/control symbols, trailing data and overdepth; no codepages, destinations, object/embed, fields, links, binary, arbitrary RTF, dynamic source, kwargs/files/network'} if name == "striprtf" else {}),
                 **({"required_use": 'immediate frontmatter.loads(one positional literal str), exact --- LF opener, 0..32 unique flat key: scalar LF lines and exact --- LF closer, body<=4096 UTF8 bytes/document<=8192 UTF8 bytes. Keys ASCII [a-z][a-z0-9_]{0,31} excluding true,false,null,yes,no,on,off. Scalars explicit double-quoted 0..256 XML-compatible Unicode scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding doublequote/backslash/U+2028/U+2029, canonical 0 or signed nonzero decimal up to18 digits (no plus/-0/leading zero), exact lowercase true/false/null. Body ordinary same XML-compatible Unicode or LF/tab (quote/backslash/U+2028/U+2029 admitted), Python str.strip whitespace normalization. Immediate .content, unshadowed len(.metadata) or literal known key via .metadata[key] or post[key], types str/int/bool/None, full static/native validation. No stored post/mapping, general YAML/tags/anchors/aliases/merge/nested types/comments/directives/dynamic/options/resources/files/network/execution'} if name == "frontmatter" else {}),
+                **({"required_use": 'immediate readOne(one positional literal Unicode str).name, .fn.name or .fn.value -> ordinary str; canonical exact uppercase BEGIN:VCARD, VERSION:3.0, N:;;;; (fixed empty), FN:<TEXT>, END:VCARD; mandatory final uniform LF or CRLF, document<=2048 UTF8 bytes. FN only 0..16 folded continuation lines SP/HT marker plus nonempty remainder, remove exactly one marker then decode one-pass escapes backslash-backslash, backslash-n/N, backslash-comma, backslash-semicolon. Decoded text0..256 Unicode scalars, raw HT/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding raw comma/semicolon/colon/slash/@, no other/dangling escapes or malformed EOL. Unfolded ASCII-case-insensitive quoted-printable substring excluded (reference preprocessing). Exact static/native parser, no other fields/params/URI/contact stores/encoded resources/dynamic input/kwargs/files/network or stored component/property objects'} if name == "vobject" else {}),
                 **({"required_use": "immediate unshadowed str(Calendar.from_ical(one literal Unicode str or strict UTF8 bytes).walk('VEVENT')[0]['SUMMARY']); ordinary literal index 0, no kwargs. Canonical exact uppercase BEGIN:VCALENDAR, VERSION:2.0, PRODID:1..128 ASCII [A-Za-z0-9 ._/-] no leading/trailing space, BEGIN:VEVENT, SUMMARY:<TEXT>, END:VEVENT, END:VCALENDAR; mandatory final uniform LF or CRLF, document<=2048 UTF8 bytes. SUMMARY only 0..16 folded continuation lines SP/HT marker plus nonempty remainder; remove exactly one marker then decode TEXT escapes backslash-backslash, backslash-n/N, backslash-comma, backslash-semicolon in one pass. Decoded text0..256 Unicode scalars, raw HT/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding raw comma/semicolon, no other/dangling escapes, C0/C1/DEL or malformed EOL. Exact static/native parser, no other fields/components/params/dates/timezones/alarms/URI/attachments/dynamic input/file/resources/network or stored calendar/property objects"} if name == "icalendar" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
@@ -1153,6 +1155,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_vobject = False
         self.needs_icalendar = False
         self.needs_frontmatter = False
         self.needs_pdfplumber = False
@@ -1756,6 +1759,8 @@ class Compiler:
                 self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "vobject" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"vobject imports need a public ASCII name not shadowing builtins")
             if binding[0] == "icalendar" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"icalendar imports need a public ASCII name not shadowing builtins")
             if binding[0] == "frontmatter" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2287,6 +2292,14 @@ class Compiler:
             items = [self.require(self.expr(e, scope), Type.INT, e) for e in node.elts]
             return Value(Type.INT_LIST, f"py_rt::IntList::new(vec![{', '.join(items)}])")
         if isinstance(node, ast.Attribute):
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="fn"
+                    and isinstance(parsed:=node.value.value,ast.Call)
+                    and self.module_member(parsed.func)==("vobject","readOne")):
+                if node.attr not in ("name","value"):self.error(node,"vobject supports immediate .fn.name or .fn.value")
+                return self.vobject_projection(node,parsed,"fn_"+node.attr)
+            if (isinstance(parsed:=node.value,ast.Call) and self.module_member(parsed.func)==("vobject","readOne")):
+                if node.attr!="name":self.error(node,"vobject supports immediate .name, .fn.name or .fn.value")
+                return self.vobject_projection(node,parsed,"name")
             if (isinstance(node.value, ast.Call)
                     and self.module_member(node.value.func) == ("defusedxml", "fromstring")):
                 if node.attr not in ("tag", "text"):
@@ -7321,6 +7334,36 @@ class Compiler:
         data='b"'+''.join(f"\\x{n:02x}" for n in wire)+'"'
         return Value(ty,f"py_xlrd::{method}({data}, {self.location(node)})")
 
+    def vobject_projection(self,node:ast.Attribute,parsed:ast.Call,method:str)->Value:
+        invalid="vobject outside bounded synthetic vCard FN grammar"
+        if (len(parsed.args)!=1 or parsed.keywords or not isinstance(src:=parsed.args[0],ast.Constant) or type(src.value) is not str):
+            self.error(parsed,"vobject readOne requires one positional literal Unicode str")
+        wire=src.value
+        try:size=len(wire.encode("utf-8"))
+        except UnicodeError:self.error(src,invalid)
+        if size>2048 or not wire.endswith("\n"):self.error(src,invalid)
+        eol="\r\n" if "\r" in wire else "\n"
+        if not wire.endswith(eol):self.error(src,invalid)
+        lines=wire[:-len(eol)].split(eol)
+        if (not 5<=len(lines)<=21 or lines[:3]!=["BEGIN:VCARD","VERSION:3.0","N:;;;;"]
+                or not lines[3].startswith("FN:") or lines[-1]!="END:VCARD"):
+            self.error(src,invalid)
+        folds=lines[4:-1]
+        if any(len(line)<2 or line[0] not in " \t" for line in folds):self.error(src,invalid)
+        raw=lines[3][3:]+''.join(line[1:] for line in folds)
+        if "quoted-printable" in raw.translate(str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")):
+            self.error(src,invalid)
+        ix=count=0
+        while ix<len(raw):
+            c=raw[ix];ix+=1;count+=1;n=ord(c)
+            if (count>256 or not (c=="\t" or 32<=n<=126 or 0xa0<=n<=0xd7ff or 0xe000<=n<=0xfffd or 0x10000<=n<=0x10ffff) or c in ",;:/@"):
+                self.error(src,invalid)
+            if c=="\\":
+                if ix==len(raw) or raw[ix] not in "\\nN,;":self.error(src,invalid)
+                ix+=1
+        self.needs_vobject=True
+        return Value(Type.STR,f"py_vobject::{method}({rust_string(wire)}, {self.location(node)})")
+
     def icalendar_projection(self,node:ast.Call,arg:ast.Subscript,walk:ast.Call,parsed:ast.Call,scope:Scope)->Value:
         if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
                 or "__builtins__" in scope.builtin_stores
@@ -8565,6 +8608,8 @@ class Compiler:
             self.error(node,"pygments lex requires immediate list length or indexed type/text projection; no stored lexer")
         if binding == ("PIL","new"):
             self.error(node,"Pillow requires immediate getpixel; no stored image")
+        if binding == ("vobject","readOne"):
+            self.error(node,"vobject readOne requires immediate .name, .fn.name or .fn.value")
         if binding == ("icalendar","Calendar"):
             self.error(node,"icalendar requires immediate Calendar.from_ical SUMMARY str projection")
         if binding == ("frontmatter","loads"):
@@ -10991,6 +11036,7 @@ class Compiler:
                                          (self.needs_pdfplumber, "py_pdfplumber", "pdfplumber.rs"),
                                          (self.needs_frontmatter, "py_frontmatter", "frontmatter.rs"),
                                          (self.needs_icalendar, "py_icalendar", "icalendar.rs"),
+                                         (self.needs_vobject, "py_vobject", "vobject.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),
