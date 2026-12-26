@@ -5334,6 +5334,71 @@ exact stdout debug/optimized с числовыми операциями и ст�
 Готовая программа не требует Python, xlrd и сторонних Rust-библиотек.
 Windows не проверен.
 
+## xlwt: один числовой A1 в настоящем XLS (1.3.0)
+
+~~~python
+import io
+import base64
+from xlwt import Workbook
+w = Workbook()
+sh = w.add_sheet("Sheet1")
+sh.write(0, 0, -123456789)
+b = io.BytesIO()
+w.save(b)
+print(base64.b64encode(b.getvalue()).decode("ascii"))
+~~~
+
+Только 1..16 **полных последовательных групп из шести операторов
+верхнего уровня**, как в примере; импорты xlwt/io/base64 и начальная
+строка документации разрешены, другие исполняемые операторы нет.
+`w`, `sh`, `b` — три разных публичных ASCII имени, не затеняющих
+импорты/встроенные имена; повторное использование имён после
+предыдущей группы допускается. `from xlwt import Workbook [as W]`,
+`import xlwt [as x]`, io/base64 с алиасами и соответствующим
+from-import. Конструкторы без аргументов; add_sheet только с точным
+литералом 'Sheet1', write с обычными int-литералами 0,0 и значением
+обычного int с модулем не больше 999999999999999 (15 десятичных цифр);
+один унарный + или - для значения допустим, не bool, float, None,
+строка, формула или вычисляемое выражение. Только один save в новый
+пустой BytesIO и точный вывод Base64 с print из примера.
+
+Нативный Rust строит действительный XLS в памяти без копирования
+готового референсного файла. Канонический CFB v3 5632 байта,
+512-байтовый header, один directory sector SID0 с Root Entry и
+Workbook, 4096-байтовый обычный поток Workbook SIDs1..8,
+один FAT SID9 (exact chain, directory, DIFAT entries, sector offsets,
+no MiniFAT/extra streams). BIFF8 Workbook globals с BOF, CODEPAGE,
+фиксированными metadata, шрифтом Arial, 16 XF, STYLE и BOUNDSHEET
+с вычисленным абсолютным смещением sheet BOF. Worksheet с BOF,
+фиксированными параметрами, DIMENSIONS (одна строка/колонка),
+ROW, NUMBER (A1, XF15, точный IEEE-754 double) и оконечным EOF;
+нулевое заполнение Workbook. Записи/поля сериализуются алгоритмически
+на основе формата CFB/BIFF8. Не заявляется полная реализация
+всех обязательных/опциональных записей любых версий Excel.
+
+**Семантическое совпадение, не идентичность байтов:** Base64,
+структура CFB, metadata, оформление, способ записи числа могут
+отличаться от xlwt. Проверяются точный biff_version80, имя Sheet1,
+один лист, размер 1x1, тип XL_CELL_NUMBER (2), точное значение
+double через закреплённый xlrd 2.0.1 в двух режимах formatting_info.
+Нативный артефакт перед чтением побайтно сверяется с независимо
+собранной канонической CFB/BIFF8 структурой; проверки не исполняют
+содержимое и не читают произвольные файлы. Нативный xlrd предыдущего
+ранга не расширен (он по-прежнему только raw BIFF2 subset).
+Нет других листов/ячеек, состояния, формул, macros, links,
+вложений, произвольных XLS/CFB inputs, файлов, сети или ресурсов.
+
+Эталон: официальный [xlwt 1.3.0](https://pypi.org/project/xlwt/1.3.0/)
+и проверочный xlrd; закреплённые колёса:
+- `xlwt-1.3.0-py2.py3-none-any.whl`, SHA-256 `a082260524678ba48a297d922cc385f58278b8aa68741596a87de01a9c628b2e`
+- `xlrd-2.0.1-py2.py3-none-any.whl`, SHA-256 `6a33ee89877bd9abc1158129f6e94be74e2679636b8a205b43b85206c3f0bbdd`
+
+Форматы: [MS-XLS BIFF record structure](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/f67ac5ed-b0a7-4b2c-9b7a-28933eeaac7e)
+и [MS-CFB](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/).
+CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
+Готовая программа не требует Python, xlwt, xlrd или сторонних
+Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6718,6 +6783,7 @@ python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-
 python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheels-directory
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
+python3 tests/xlwt_conformance.py --reference /path/to/pinned-xlwt-wheels-directory
 python3 tests/openpyxl_conformance.py --reference /path/to/pinned-openpyxl-wheels-directory
 python3 tests/xlrd_conformance.py --reference /path/to/xlrd-2.0.1-py2.py3-none-any.whl
 python3 tests/xlsxwriter_conformance.py --reference /path/to/pinned-xlsxwriter-wheels-directory
