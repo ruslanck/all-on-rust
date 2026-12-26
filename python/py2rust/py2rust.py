@@ -570,6 +570,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "fontTools": ModuleAdapter({}, {"TTFont": 1}),
     "imageio": ModuleAdapter({}, {"imread": 1}),
     "imageio_ffmpeg": ModuleAdapter({}, {"count_frames_and_secs": 1}),
+    "svgwrite": ModuleAdapter({}, {"Drawing": 0}),
     "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
@@ -736,6 +737,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate Reader(bytes=literal PNG bytes).read()[0/1 or -4/-3] dimensions; [3/-1][literal greyscale/alpha/planes/bitdepth/interlace] or [3/-1]['size'][0/1/-2/-1]; unshadowed list(list(...read()[2/-2])[signed literal row index -256..255]) returns fresh list[int]. Entire PNG checked for every projection: grayscale8 color0 noninterlaced, dimensions1..256, wire <=1048576 bytes, <=1024 chunks, signature/IHDR/one or more consecutive IDAT/IEND only, no ancillary/trailing, strict CRC/zlib Adler32/default 32KiB window, filters0..4 and exact decoded row lengths, shared inflate <=4MiB. No filesystem/network/dynamic source, other options/format, stored reader/tuple/generator/meta/bytearray, arbitrary runtime or general malformed/diagnostic parity"} if name == "png" else {}),
                 **({"required_use": 'immediate TTFont(io.BytesIO(literal bytes),checkChecksums=2).getBestCmap()[literal Unicode scalar nonbool int] or unshadowed len(...); wire<=16384, canonical TrueType SFNT1.0 six sorted tables cmap/glyf/head/loca/maxp/post, contiguous aligned zero pad/checksums incl head adjustment and global sum, fixed synthetic head/no outlines, maxp v1 numGlyphs1..64 all other fields zero, short all-zero loca and empty glyf, post format2 .notdef and sequential unique custom ASCII identifiers1..32, cmap single Windows platform3 encoding10 format12 lang0 sorted singleton scalar groups0..64 valid nonzero glyph IDs, missing key KeyError decimal. No arbitrary fonts, outlines/instructions/shaping, dynamic bytes, files/network, options, stored font/cmap or other APIs'} if name == "fontTools" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
+                **({"required_use": "immediate Drawing().rect(insert=(x,y),size=(w,h),fill='#RRGGBB').tostring(); exact keyword set in any order, or two positional literal tuples and only fill keyword; zero-argument Drawing() and tostring(), ordinary nonbool signed integer literals x/y -1000000..1000000, w/h 0..1000000, exact ASCII '#' + six hex digits with case preserved. Serialize one rect element string only, exact sorted fill/height/width/x/y attributes, decimal integers, double quotes, self-closing space, no namespace or final LF; no stored drawing/rectangle, full document/DOM, dynamic values, other modes/options/attributes, arbitrary XML/CSS/refs/paths, rendering or I/O"} if name == "svgwrite" else {}),
                 **({"required_use": "immediate count_frames_and_secs(one literal positional 'clip.avi')[signed literal 0/-2 or 1/-1] returns ordinary int frame count or float seconds; Linux x86_64 owner-private cwd0700, owned nonsymlink regular single-link fixed basename, O_PATH/NOFOLLOW verified inode reopened via procfs, bounded read-only <=4194304 bytes, no same-UID mutation/race. Strict synthetic RIFF AVI only: RIFF AVI form, LIST hdrl(avih56, LIST strl(strh56,strf40)), LIST movi of exact 00db frame chunks and no other data/index/audio; single positive-height DIB BGR24, width/height1..64, frames1..256, integer fps in 1,2,4,5,10,20,25,50,100; exact main/stream/bitmap header fields, aligned stride and frame sizes/count, duration n/fps (pinned FFmpeg hundredths). No stored tuple, other filename/paths, options, codecs, generic AVI, rendering/playback, writes, network, subprocess or runtime FFmpeg"} if name == "imageio_ffmpeg" else {}),
                 **({"required_use": "immediate imageio.v3.imread(one explicit literal PNG bytes, extension='.png', plugin='pillow' both required) .shape[signed literal axis -3..2] -> int, str(... .dtype) -> 'uint8', int(...[known signed literal row,column,channel]) -> ordinary int; no stored ndarray/dtype/NumPy scalar. Strict PNG wire <=1048576 bytes, 1..256 width/height, RGB8 noninterlaced color2, compression/filter method0, exactly signature + IHDR13 + 1..1022 consecutive IDAT (combined nonempty) + empty final IEND, max1024 chunks, CRC all chunks, no ancillary/trailing, default32KiB dictionary-free zlib with strict DEFLATE/Adler32 and exact decoded scanlines, filters0..4, row-major RGB. Literal framing/CRC/IHDR/index checked before emission; bounded native full decode validates compression/filter and scanlines. No paths/files/network, dynamic input, arbitrary plugins/options, full ndarray API or general image decoder"} if name == "imageio" else {}),
                 **({"required_use": "len(list(lex(literal, PythonLexer()))) or list(lex(...))[signed literal known in-range index][1] text or str(list(lex(...))[signed literal known in-range index][0]) token type name; exact PythonLexer() no options from pygments.lexers; source ASCII 1..4096 UTF-8 bytes, 1..16 nonblank assignment lines, CRLF/CR normalize LF, optional one terminal LF; lines SP/TAB* lowercase ASCII name [a-z][a-z0-9_]{0,63} excluding hard keywords and fixed special-name roster, SP/TAB* '=' SP/TAB* optional adjacent +/- then canonical decimal 0 or 1..64 digits starting 1..9, SP/TAB*; preserve grouped horizontal whitespace, Name/Operator/Literal.Number.Integer/Text/Text.Whitespace, one LF token each line. Only immediate projections with unshadowed list/len/str; no lexer/generator/list/tuple/token storage, dynamic source, general Python lexer, execution, I/O, options/hooks or other API"} if name == "pygments" else {}),
@@ -1099,6 +1101,7 @@ class Compiler:
         self.needs_docutils = False
         self.needs_imageio = False
         self.needs_imageio_ffmpeg = False
+        self.needs_svgwrite = False
         self.needs_pillow = False
         self.needs_jinja2 = False
         self.needs_pygments = False
@@ -1604,6 +1607,8 @@ class Compiler:
                 self.error(alias, "pygments imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "PIL" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "PIL imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "svgwrite" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"svgwrite imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio_ffmpeg" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -5659,6 +5664,39 @@ class Compiler:
         self.needs_tifffile=True
         return 'b"'+''.join(f"\\x{n:02x}" for n in wire)+'"',h,w
 
+    def svgwrite_rect(self,node:ast.Call,rect:ast.Call,ctor:ast.Call)->Value:
+        if (ctor.args or ctor.keywords or rect.func.attr!="rect" or node.func.attr!="tostring"
+                or node.args or node.keywords):
+            self.error(node,"svgwrite requires immediate Drawing().rect(...).tostring() without constructor or tostring options")
+        keywords={k.arg:k.value for k in rect.keywords}
+        if len(rect.args)==0 and len(rect.keywords)==3 and set(keywords)=={"insert","size","fill"}:
+            insert,size,fill=(keywords[k] for k in ("insert","size","fill"))
+        elif len(rect.args)==2 and len(rect.keywords)==1 and set(keywords)=={"fill"}:
+            insert,size=rect.args;fill=keywords["fill"]
+        else:
+            self.error(rect,"svgwrite rect requires exactly insert/size/fill or two positional tuples plus fill")
+        def pair(arg,lo,hi):
+            if not isinstance(arg,ast.Tuple) or len(arg.elts)!=2:
+                self.error(arg,"svgwrite geometry requires literal two-int tuples")
+            vals=[]
+            for item in arg.elts:
+                literal=item;sign=1
+                if isinstance(literal,ast.UnaryOp) and isinstance(literal.op,(ast.USub,ast.UAdd)):
+                    sign=-1 if isinstance(literal.op,ast.USub) else 1
+                    literal=literal.operand
+                if not (isinstance(literal,ast.Constant) and type(literal.value) is int
+                        and lo<=sign*literal.value<=hi):
+                    self.error(item,"svgwrite geometry requires bounded signed nonbool integer literals")
+                vals.append(sign*literal.value)
+            return vals
+        x,y=pair(insert,-1000000,1000000)
+        w,h=pair(size,0,1000000)
+        if not (isinstance(fill,ast.Constant) and type(fill.value) is str
+                and re.fullmatch(r"#[0-9A-Fa-f]{6}",fill.value)):
+            self.error(fill,"svgwrite fill requires exact ASCII #RRGGBB literal")
+        self.needs_svgwrite=True
+        return Value(Type.STR,f"py_svgwrite::rect({x}_i128, {y}_i128, {w}_i128, {h}_i128, {rust_string(fill.value)}, {self.location(node)})")
+
     def imageio_ffmpeg_projection(self,node:ast.Call,key:ast.AST)->Value:
         if (len(node.args)!=1 or node.keywords or not isinstance(node.args[0],ast.Constant)
                 or type(node.args[0].value) is not str or node.args[0].value!="clip.avi"):
@@ -6724,6 +6762,10 @@ class Compiler:
         return Value(Type.PIL_PIXEL,f"py_pillow::getpixel({vals}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Attribute) and isinstance(rect:=node.func.value,ast.Call)
+                and isinstance(rect.func,ast.Attribute) and isinstance(ctor:=rect.func.value,ast.Call)
+                and self.module_member(ctor.func)==("svgwrite","Drawing")):
+            return self.svgwrite_rect(node,rect,ctor)
         if (isinstance(node.func, ast.Name) and node.func.id == "len" and len(node.args) == 1
                 and not node.keywords and self.fonttools_cmap(node.args[0])):
             if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
@@ -7854,6 +7896,8 @@ class Compiler:
             self.error(node,"CairoSVG supports only immediate printed Base64 PNG text")
         if binding == ("tifffile","imread"):
             self.error(node,"tifffile requires immediate shape/dtype/int(pixel) projection")
+        if binding == ("svgwrite", "Drawing"):
+            self.error(node,"svgwrite requires immediate Drawing().rect(...).tostring()")
         if binding == ("imageio_ffmpeg", "count_frames_and_secs"):
             self.error(node,"imageio_ffmpeg requires immediate [0] frame count or [1] seconds projection")
         if binding == ("imageio", "imread"):
@@ -8553,6 +8597,8 @@ class Compiler:
                 self.error(node,"module annotations with cairosvg require an unshadowed __annotations__")
             if any(mod == "tifffile" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with tifffile require an unshadowed __annotations__")
+            if any(mod == "svgwrite" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with svgwrite require an unshadowed __annotations__")
             if any(mod == "imageio_ffmpeg" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with imageio_ffmpeg require an unshadowed __annotations__")
             if any(mod == "imageio" for mod, _ in self.imports.values()):
@@ -9571,6 +9617,7 @@ class Compiler:
                                          (self.needs_pypng, "py_pypng", "pypng.rs"),
                                          (self.needs_imageio, "py_imageio", "imageio.rs"),
                                          (self.needs_imageio_ffmpeg, "py_imageio_ffmpeg", "imageio_ffmpeg.rs"),
+                                         (self.needs_svgwrite, "py_svgwrite", "svgwrite.rs"),
                                          (self.needs_tifffile, "py_tifffile", "tifffile.rs"),
                                          (self.needs_cairosvg, "py_cairosvg", "cairosvg.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),

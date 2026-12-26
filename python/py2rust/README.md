@@ -4722,6 +4722,42 @@ filter0, zlib stored DEFLATE и Adler32, потом Base64. Все провер�
 Готовая программа не требует Python, Cairo либо сторонних Rust-библиотек.
 Windows не проверен.
 
+## svgwrite: ограниченная сериализация одного rect (1.4.3)
+
+~~~python
+from svgwrite import Drawing
+print(Drawing().rect(insert=(-1,2),size=(30,40),fill='#aBc123').tostring())
+print(Drawing().rect((0,0),(1,2),fill='#AABBCC').tostring())
+~~~
+
+Непосредственный вызов Drawing() без аргументов, затем rect с ровно
+тремя именованными insert=(x,y), size=(w,h), fill='#RRGGBB' в любом
+порядке, или двумя позиционными кортежами insert,size и одним
+fill keyword; затем tostring() без аргументов. Кортежи — литералы
+ровно из двух обычных nonbool целых (включая явный унарный + или -),
+координаты x/y от -1000000 до 1000000, размеры w/h от 0 до 1000000.
+Цвет — литерал ровно '#' и шесть ASCII шестнадцатеричных цифр;
+регистр сохраняется. Например, точный строковый результат:
+
+~~~xml
+<rect fill="#aBc123" height="40" width="30" x="-1" y="2" />
+~~~
+
+Порядок атрибутов fill/height/width/x/y, двойные кавычки, канонические
+десятичные значения, пробел перед '/>', без namespace/конечного LF.
+Это фрагмент XML одного элемента, не SVG document или общее DOM.
+Нельзя сохранять Drawing/Rect, добавлять другие элементы/атрибуты,
+передавать динамические данные, произвольный XML/CSS/ссылки/ресурсы,
+дополнительные опции, рендерить, обращаться к файлам/сети или
+выполнять иные API. Транслятор проверяет грамматику; нативная Rust
+функция независимо проверяет ограничения и сериализует.
+
+Эталон: официальный [svgwrite 1.4.3](https://pypi.org/project/svgwrite/1.4.3/),
+wheel `svgwrite-1.4.3-py3-none-any.whl`, SHA-256
+`bb6b2b5450f1edbfa597d924f9ac2dd099e625562e492021d7dd614f65f8a22d`.
+Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
+без установки; Windows не проверен. Никаких Python-зависимостей у результата.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6105,6 +6141,7 @@ python3 tests/pypng_conformance.py --reference /path/to/pypng-0.20220715.0-py3-n
 python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl
 python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheels-directory
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
+python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
