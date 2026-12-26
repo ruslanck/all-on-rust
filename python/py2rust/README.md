@@ -5520,6 +5520,57 @@ print(base64.b64encode(b.getvalue()).decode("ascii"))
 
 **Семантическое совпадение, не byte/style/metadata identity:** проверяются повторное открытие actual pinned odfpy, тип документа, один текстовый абзац и точный extractText включая пробелы, нормализацию CRLF/CR; независимо проверены ZIP и XML. Не утверждается визуальная/полная API эквивалентность. Эталон — официальный [odfpy 1.4.1](https://pypi.org/project/odfpy/1.4.1/) sdist (без wheel), SHA-256 `db766a6e59c5103212f3cc92ec8dd50a0f3a02790233ed0b52148b70d3c438ec`; dependency pinned defusedxml-0.7.1-py2.py3-none-any.whl, SHA-256 `a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен.
 
+## striprtf: ограниченный ASCII RTF в обычный текст (0.0.35)
+
+~~~python
+from striprtf.striprtf import rtf_to_text
+text = rtf_to_text(r"{\rtf1\ansi Hello {\b world}\par Next\tab item \{literal\}}")
+print(text)
+~~~
+
+Поддерживается только один позиционный литерал обычного str,
+печатный ASCII32..126 длиной1..4096 байт. Импорты
+`from striprtf.striprtf import rtf_to_text [as f]`,
+`import striprtf.striprtf [as r]`, `from striprtf import striprtf [as r]`.
+Результат обычный нативный str; можно использовать его в существующих
+операциях строк. Нет kwargs, динамического input, байтов/файлов/сети.
+
+Точный префикс `{\rtf1\ansi ` с одним ASCII delimiter space, закрытая
+внешняя группа без trailing data; вложенные обычные группы допустимы
+до глубины16 (включая внешнюю), пустая группа/тело разрешены.
+Скобки образуют группы, `\\`, `\{`, `\}` — буквальные
+символы. Обычный printable ASCII сохраняется побайтно. Точные
+lowercase control words: `\par`, `\line` → LF, `\tab` → TAB;
+`\b`, `\b0`, `\b1`, `\i`, `\i0`, `\i1`,
+`\ul`, `\ulnone`, `\plain` не выводят текста.
+Разбираются maximal ASCII letters, следующие maximal decimal
+digits; допустимы только перечисленные точные лексемы.
+Один необязательный ASCII space после control word поглощается.
+Параметры с минусом перед цифрами отклоняются; одиночный знак
+или punctuation за допустимым словом — обычный текст (например,
+`\par-` → LF и '-'; `\b+1` → '+1').
+
+**Граница обработки:** raw case-insensitive подстроки `\pict`,
+`\bin`, `\fonttbl`, `\field` отклоняются даже при
+экранированном backslash, поскольку закреплённый эталон имеет
+предварительную обработку таких сигнатур до лексера. Никаких
+объектов, бинарных данных, fields, hyperlinks, destinations,
+встроенных ресурсов, кодировок, Unicode control words, hex escapes
+или произвольного RTF. Unknown, malformed, лишняя закрывающая
+скобка/данные, overdepth — нативный ValueError без результата;
+вне статической литеральной/ASCII/длиновой грамматики — отказ
+трансляции без частичного Rust. Ни эталон, ни нативный код не
+исполняют содержимое или не загружают внешние объекты.
+
+Семантика сверяется по точному stdout безопасных синтетических
+документов с закреплённым официальным [striprtf 0.0.35](https://pypi.org/project/striprtf/0.0.35/),
+wheel `striprtf-0.0.35-py3-none-any.whl`, SHA-256
+`2c8e207f47c9de355374d604167b17c99a06eb4d238e07cfba772f8669db60e4`.
+Отдельно проверяются атомарные статические отказы и нативные ошибки
+debug/optimized, CPython 3.12.16 и Rust 1.96 Linux x86_64.
+Готовая программа не требует Python, striprtf или сторонних
+Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6885,6 +6936,7 @@ python3 tests/bs4_conformance.py --reference /path/to/pinned-beautifulsoup-wheel
 python3 tests/xmltodict_conformance.py --reference /path/to/xmltodict-1.1.1-py3-none-any.whl
 python3 tests/jmespath_conformance.py --reference /path/to/jmespath-1.1.0-py3-none-any.whl
 python3 tests/defusedxml_conformance.py --reference /path/to/defusedxml-0.7.1-py2.py3-none-any.whl
+python3 tests/striprtf_conformance.py --reference /path/to/striprtf-0.0.35-py3-none-any.whl
 python3 tests/lxml_conformance.py --reference /path/to/lxml-6.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 python3 tests/soupsieve_conformance.py --reference /path/to/soupsieve-4.1.6-py3-none-any.whl  # рядом exact bs4/typing_extensions wheels
 python3 tests/html5lib_conformance.py --reference /path/to/html5lib-1.1-py2.py3-none-any.whl --six /path/to/six-1.17.0-py2.py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl

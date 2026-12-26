@@ -313,6 +313,8 @@ PDFMINER_IMPORT = "pdfminer.high_level"
 PDFMINER_PACKAGE = ("pdfminer", "<package>")
 DOCUTILS_IMPORT = "docutils.core"
 DOCUTILS_PACKAGE = ("docutils", "<package>")
+STRIPRTF_IMPORT = "striprtf.striprtf"
+STRIPRTF_PACKAGE = ("striprtf", "<package>")
 LXML_IMPORT = "lxml.etree"
 LXML_PACKAGE = ("lxml", "<package>")
 LXML_REQUIRED_USE = 'immediate etree.fromstring(one positional literal XML str or strict UTF-8 bytes).tag/.text; one root, <=65536 UTF-8 bytes, ASCII names <=128 bytes, depth<=32, elements<=4096, <=32 unique quoted attributes per element; ordinary XML 1.0 raw characters, normalized CRLF/CR, first root text before child or None; no references, BOM prefix, DTD, declarations, comments, PI, CDATA, namespaces, other options, dynamic data, stored elements, I/O or APIs'
@@ -554,6 +556,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "heapq": ModuleAdapter({}, {"heappush": 2, "heappop": 1}),
     "html": ModuleAdapter({}, {"escape": 1}),
     "http": ModuleAdapter({}, {"HTTPStatus": 1}),
+    "striprtf": ModuleAdapter({}, {"rtf_to_text": 1}),
     "lxml": ModuleAdapter({}, {"fromstring": 1}),
     "xml": ModuleAdapter({}, {"fromstring": 1}),
     "defusedxml": ModuleAdapter({}, {"fromstring": 1}),
@@ -776,6 +779,7 @@ def capabilities() -> dict:
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: b=io.BytesIO(); w=Workbook(b,{'in_memory':True}); s=w.add_worksheet(); s.write_string(0,0,literal str); w.close(); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text1..256 scalars U+0020..007E/U+00A0..00FF/U+0400..04FF; reject ASCII case-insensitive _xHHHH_ (4 hex digits) and x005f_ anywhere, preserving exact reader text; initial '=' and error/URL-like text explicitly string type. Row/col ordinary integer literal zero, exact single-key literal in_memory True dict, no options/kwargs. Canonical real one-sheet one-cell XLSX stored ZIP32 and OOXML shared string, exact CRC/offsets and XML escaping, Base64 semantics Sheet1/A1 type/value/default style/no hyperlink not byte/metadata identity. No arbitrary state/load, formulas/other cells/sheets/formats/macros/resources/files/network"} if name == "xlsxwriter" else {}),
                 **({"required_use": "whole top-level 1..16 complete eight-statement sequences only: p=Presentation(); s=p.slides.add_slide(p.slide_layouts[6]); t=s.shapes.add_textbox(x,y,w,h); t.text=literal str; print(len(p.slides),len(s.shapes),t.left,t.top,t.width,t.height,t.text); b=io.BytesIO(); p.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind complete groups. x/y ordinary nonnegative integer literals, w/h positive integer literals, x+w<=9144000/y+h<=6858000 EMU, no unary/boolean/dynamic. Text0..256 XML-compatible scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, exclude ASCII case-insensitive _xHHHH_ escape-like sequences, controls/surrogates/FFFE/FFFF. One blank slide default size 9144000x6858000, one TextBox 1 nonplaceholder shape type17, empty text zero runs else one run; exact text/space/geometry/slide count projection plus Base64 canonical real stored ZIP32 OPC/PresentationML including minimal master/layout/theme and internal relationships. Semantics not byte/style/template/metadata identity. No arbitrary PPTX load/state/other layouts/shapes/options/formatting/links/media/macros/resources/files/network"} if name == "pptx" else {}),
                 **({"required_use": "whole top-level 1..16 complete five-statement sequences only: d=OpenDocumentText(); d.text.addElement(P(text=literal str)); b=io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Explicit from odf.opendocument import OpenDocumentText and from odf.text import P with optional aliases; ordinary distinct public ASCII nonbuiltin nonimport names, rebind complete groups. Text0..256 XML-compatible scalars HT/LF/CR/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, controls/DEL/C1 and all plane-terminal noncharacters (low16 FFFE/FFFF) excluded. Genuine bounded ODF1.2 one-paragraph ODT stored ZIP32, mimetype first, content/styles/meta/manifest, exact CRC/offsets and XML escaping. Semantic reopened text including spaces and XML line normalization CRLF/CR to LF, not byte/style/metadata identity. No arbitrary ODT load/state/markup/other formatting/macros/links/resources/files/network"} if name == "odf" else {}),
+                **({"required_use": 'rtf_to_text(one positional literal printable ASCII str 1..4096 bytes), exact header {\\rtf1\\ansi then one ASCII delimiter space, balanced outer final brace, ordinary nested groups depth<=16 including outer. Plain printable ASCII; escaped backslash/braces; exact lowercase controls par/line->LF, tab->TAB, b/b0/b1/i/i0/i1/ul/ulnone/plain consume no text, maximal letters and digits, one optional delimiter space, signed numeric parameters excluded. Empty body allowed. Raw case-insensitive \\pict/\\bin/\\fonttbl/\\field substrings excluded even if escaped (reference preprocessing). Strict runtime rejection of malformed/header/unknown/control symbols, trailing data and overdepth; no codepages, destinations, object/embed, fields, links, binary, arbitrary RTF, dynamic source, kwargs/files/network'} if name == "striprtf" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1176,6 +1180,7 @@ class Compiler:
         self.needs_markupsafe = False
         self.needs_html5lib = False
         self.needs_cssselect = False
+        self.needs_striprtf = False
         self.needs_lxml = False
         self.needs_soupsieve = False
         self.needs_xml = False
@@ -1454,6 +1459,11 @@ class Compiler:
                     continue
                 if alias.name == "docutils":
                     self.error(alias, "import the supported docutils.core module explicitly")
+                if alias.name == STRIPRTF_IMPORT:
+                    bindings.append((alias, ("striprtf", None) if alias.asname else STRIPRTF_PACKAGE))
+                    continue
+                if alias.name == "striprtf":
+                    self.error(alias, "import the supported striprtf.striprtf module explicitly")
                 if alias.name == LXML_IMPORT:
                     bindings.append((alias, ("lxml", None) if alias.asname else LXML_PACKAGE))
                     continue
@@ -1614,6 +1624,11 @@ class Compiler:
                     if alias.name != "core":
                         self.error(alias, "docutils exposes only the core module in this subset")
                     bindings.append((alias, ("docutils", None)))
+            elif module == "striprtf":
+                for alias in node.names:
+                    if alias.name != "striprtf":
+                        self.error(alias, "striprtf exposes only the striprtf submodule in this subset")
+                    bindings.append((alias, ("striprtf", None)))
             elif module == "lxml":
                 for alias in node.names:
                     if alias.name != "etree":
@@ -1647,7 +1662,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {REPORTLAB_IMPORT:"reportlab", IMAGEIO_IMPORT:"imageio", MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", FONTTOOLS_IMPORT: "fontTools", PDFMINER_IMPORT: "pdfminer", DOCUTILS_IMPORT: "docutils", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {REPORTLAB_IMPORT:"reportlab", IMAGEIO_IMPORT:"imageio", MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", FONTTOOLS_IMPORT: "fontTools", PDFMINER_IMPORT: "pdfminer", DOCUTILS_IMPORT: "docutils", STRIPRTF_IMPORT: "striprtf", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1658,7 +1673,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding==IMAGEIO_PACKAGE:
                 name=alias.asname or "imageio"
             if binding==("qrcode",None) and alias.name in ("qrcode.util","qrcode.constants"):
@@ -1777,6 +1792,8 @@ class Compiler:
                 self.error(alias, "cssselect2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "html5lib" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "html5lib imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "striprtf" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "striprtf imports need a public ASCII name not shadowing builtins")
             if binding[0] == "lxml" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "lxml imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jmespath" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2029,7 +2046,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -2080,6 +2097,10 @@ class Compiler:
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == DOCUTILS_PACKAGE):
                 return "docutils", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "striprtf"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == STRIPRTF_PACKAGE):
+                return "striprtf", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "etree"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == LXML_PACKAGE):
@@ -8485,6 +8506,14 @@ class Compiler:
             return Value(Type.MARKUP,f"py_markupsafe::escape({source}, {self.location(node)})")
         if binding == ("markdown", "markdown"):
             return self.markdown_render(node)
+        if binding == ("striprtf", "rtf_to_text"):
+            if len(node.args)!=1 or node.keywords or not isinstance(arg:=node.args[0],ast.Constant) or type(arg.value) is not str:
+                self.error(node,"striprtf requires one positional literal printable ASCII RTF str")
+            source=arg.value
+            if not 1<=len(source)<=4096 or any(not 32<=ord(c)<=126 for c in source):
+                self.error(arg,"striprtf RTF literal must be printable ASCII 1..4096 bytes")
+            self.needs_striprtf=True
+            return Value(Type.STR,f"py_striprtf::rtf_to_text({rust_string(source)}, {self.location(node)})")
         if binding == ("lxml", "fromstring"):
             self.error(node, "lxml fromstring requires immediate .tag or .text projection")
         if binding == ("xml", "fromstring"):
@@ -9186,6 +9215,8 @@ class Compiler:
                 self.error(node, "module annotations with cssselect2 require an unshadowed __annotations__")
             if any(mod == "html5lib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with html5lib require an unshadowed __annotations__")
+            if any(mod == "striprtf" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with striprtf require an unshadowed __annotations__")
             if any(mod == "lxml" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with lxml require an unshadowed __annotations__")
             if any(mod == "jmespath" for mod, _ in self.imports.values()):
@@ -10802,6 +10833,7 @@ class Compiler:
                                          (self.needs_html5lib, "py_html5lib", "html5lib.rs"),
                                          (self.needs_cssselect, "py_cssselect", "cssselect.rs"),
                                          (self.needs_lxml, "py_lxml", "lxml.rs"),
+                                         (self.needs_striprtf, "py_striprtf", "striprtf.rs"),
                                          (self.needs_soupsieve, "py_soupsieve", "soupsieve.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),
                                          (self.needs_defusedxml, "py_defusedxml", "defusedxml.rs"),
