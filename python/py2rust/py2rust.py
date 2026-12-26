@@ -571,6 +571,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
     "pypdf": ModuleAdapter({}, {"PdfReader": 1}),
+    "pdfplumber": ModuleAdapter({}, {"open": 1}),
     "pdfminer": ModuleAdapter({}, {"extract_text": 1}),
     "drawsvg": ModuleAdapter({}, {"Drawing": 2, "Rectangle": 4}),
     "cairosvg": ModuleAdapter({}, {"svg2png": 1}),
@@ -754,6 +755,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate parse_path(one positional literal ASCII str).length() without options; 1..128 source bytes, exactly one explicit absolute M x y L x y segment, tokens separated by SP/TAB/LF/CR (optional same outer whitespace), coordinates canonical 1..4 decimal digits optional +/- including signed zero, no leading zero except 0, magnitude<=1024, exact f64 Euclidean length including 0.0 on tested Linux CPython/Rust hypot. No decimal/exponent, comma, adjacent commands, implicit/multiple/relative segments, curves/arcs/closepath, dynamic data, stored path, SVG document/rendering, files/network or other API'} if name == "svgpathtools" else {}),
                 **({"required_use": "immediate make_qr(one positional literal ASCII str or bytes 1..17 octets 0..127, version=1,error='L',mode='byte',mask=0,boost_error=False,encoding='iso-8859-1' exact six literal kwargs in any order).matrix[row][col] ordinary int 0/1, unshadowed list(matrix[row]) fresh list[int], unshadowed len(matrix) or len(matrix[row]) int21; signed literal row/col -21..20 nonbool. Genuine common QR version1 L mask0 byte encoder, 21x21 no quiet border. No empty/nonASCII/dynamic input, MicroQR, automatic mode/mask/version/ECC boost, other options, ECI, stored QR/matrix/bytearray, image output/files/network or other API"} if name == "segno" else {}),
                 **({"required_use": 'immediate pdfminer.high_level.extract_text(inline io.BytesIO(one positional literal canonical PDF bytes)), one positional argument/no kwargs; identical bounded pypdf synthetic PDF1.4 LF one-page five-object grammar max1024 wire bytes, fixed Catalog/Pages/Page/Type1 Helvetica WinAnsiEncoding/uncompressed BT Td Tj ET single text run, text1..256 ASCII32..126 excluding parentheses/backslash, full canonical object order/length/xref/trailer/startxref/EOF checked before translation and native revalidated. Preserve exact text including leading/trailing/repeated spaces; append LF+form feed if all ASCII spaces, otherwise LF LF form feed per PDFMiner reference. No arbitrary PDFs, dynamic source, stored stream/parser, other layouts/options, encryption/actions/links/JavaScript/attachments/metadata/fonts/filters/resources/files/network or other API'} if name == "pdfminer" else {}),
+                **({"required_use": "immediate pdfplumber.open(inline io.BytesIO(one literal canonical PDF bytes)).pages[0/-1 signed literal].chars, only unshadowed len(chars) or immediate known signed literal glyph index and literal field 'text', 'y0', 'y1', 'top', 'bottom', 'doctop', 'height', 'size'; exact fixed vertical coordinates from Helvetica descent -207/1000, baseline720, font12 and page height792; exactly same bounded canonical pypdf grammar, one page fixed Helvetica WinAnsiEncoding Tj text1..256 ASCII32..126 except parentheses/backslash, max1024 wire bytes, full static and native validation; no horizontal coordinates/other glyph fields, stored objects/dicts, tables/layout inference, dynamic source, arbitrary PDF/files/network/actions/JavaScript/encryption/attachments/resources/options or other API"} if name == "pdfplumber" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1118,6 +1120,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_pdfplumber = False
         self.needs_pdfminer = False
         self.needs_pypdf = False
         self.needs_drawsvg = False
@@ -1681,6 +1684,8 @@ class Compiler:
                 self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "pdfplumber" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "pdfplumber imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pdfminer" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "pdfminer imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "pypdf" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2380,6 +2385,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if isinstance(node.value, ast.Subscript) and self.pdfplumber_chars(node.value.value):
+                return self.pdfplumber_glyph(node.value,key)
             if isinstance(node.value, ast.Subscript) and self.segno_matrix(node.value.value):
                 return self.segno_cell(node.value, key)
             if self.fonttools_cmap(node.value):
@@ -5732,6 +5739,31 @@ class Compiler:
         index=sign*literal.value
         return Value(Type.STR,f"py_pygments::{method}({source}, {index}_i128, {self.location(node)})")
 
+    def pdfplumber_chars(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Attribute) and node.attr=="chars" and isinstance(page:=node.value,ast.Subscript)
+                and isinstance(pages:=page.value,ast.Attribute) and pages.attr=="pages"
+                and isinstance(opened:=pages.value,ast.Call) and self.module_member(opened.func)==("pdfplumber","open"))
+
+    def pdfplumber_wire(self,node:ast.Attribute)->str:
+        page=node.value
+        self.pypdf_index(page.slice)
+        wire=self.pypdf_literal(page.value.value)
+        self.needs_pdfplumber=True
+        return wire
+
+    def pdfplumber_glyph(self,node:ast.Subscript,key:ast.AST)->Value:
+        if not (isinstance(key,ast.Constant) and type(key.value) is str and key.value in ("text","y0","y1","top","bottom","doctop","height","size")):
+            self.error(key,"pdfplumber requires literal text or supported vertical glyph field")
+        wire=self.pdfplumber_wire(node.value)
+        data=node.value.value.value.value.args[0].args[0].value
+        start=b"BT\n/F1 12 Tf\n72 720 Td\n("
+        begin=data.index(start)+len(start)
+        n=data.index(b")",begin)-begin
+        index=self.tifffile_index(node.slice,n)
+        if key.value=="text":
+            return Value(Type.STR,f"py_pdfplumber::glyph({wire}, {index}_i128, {self.location(node)})")
+        return Value(Type.FLOAT,f'py_pdfplumber::coord({wire}, {index}_i128, "{key.value}", {self.location(node)})')
+
     def pypdf_reader(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("pypdf","PdfReader")
 
@@ -7093,6 +7125,13 @@ class Compiler:
         return Value(Type.NONE,f"({receiver}).append({x}_i128,{y}_i128,{w}_i128,{h}_i128,{color},{self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
+                and self.pdfplumber_chars(node.args[0])):
+            if (self.shadowed_builtin("len",scope) or self.declared("len") or self.declared("__builtins__")
+                    or "__builtins__" in self.main_builtin_stores or "__builtins__" in scope.builtin_stores):
+                self.error(node,"pdfplumber glyph count requires unshadowed len")
+            wire=self.pdfplumber_wire(node.args[0])
+            return Value(Type.INT,f"py_pdfplumber::count({wire}, {self.location(node)})")
         if self.module_member(node.func) == ("pdfminer", "extract_text"):
             # Reuse the exact canonical PDF input validator, not a second parser.
             # Guard the call shape here to retain a meaningful adapter diagnostic.
@@ -8268,6 +8307,8 @@ class Compiler:
             self.error(node,"pygments lex requires immediate list length or indexed type/text projection; no stored lexer")
         if binding == ("PIL","new"):
             self.error(node,"Pillow requires immediate getpixel; no stored image")
+        if binding == ("pdfplumber","open"):
+            self.error(node,"pdfplumber requires immediate chars len or glyph text/vertical coordinate projection")
         if binding == ("pypdf","PdfReader"):
             self.error(node,"pypdf requires immediate page text or page count projection")
         if binding == ("cairosvg","svg2png"):
@@ -8984,6 +9025,8 @@ class Compiler:
                 self.error(node, "module annotations with pygments require an unshadowed __annotations__")
             if any(mod == "PIL" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
+            if any(mod == "pdfplumber" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with pdfplumber require an unshadowed __annotations__")
             if any(mod == "pdfminer" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with pdfminer require an unshadowed __annotations__")
             if any(mod == "pypdf" for mod, _ in self.imports.values()):
@@ -10033,6 +10076,7 @@ class Compiler:
                                          (self.needs_drawsvg, "py_drawsvg", "drawsvg.rs"),
                                          (self.needs_pypdf, "py_pypdf", "pypdf.rs"),
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),
+                                         (self.needs_pdfplumber, "py_pdfplumber", "pdfplumber.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),

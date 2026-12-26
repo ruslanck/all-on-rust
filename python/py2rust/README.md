@@ -5048,6 +5048,27 @@ CPython3.12.16 Linux x86_64 через изолированный PYTHONPATH, т
 синтетические canonical PDFs передаются эталону. Нативный Rust не требует
 CPython, этих зависимостей или сторонних crate. Windows не проверен.
 
+## pdfplumber: глифы синтетической PDF-фикстуры (0.11.11)
+
+Только непосредственная проекция `pdfplumber.open(io.BytesIO(литерал bytes)).pages[0].chars`: `len(...)` с незатенённым builtin или `[индекс]['text']` для одного глифа. Допустимы import pdfplumber, import pdfplumber as P, from pdfplumber import open as O, io.BytesIO или импорт BytesIO. Имя open без алиаса затеняет builtin и не допускается. Индекс страницы 0/-1, индекс глифа — известный допустимый знаковый целочисленный литерал (включая отрицательную индексацию). Не сохраняются поток/парсер/страницы/список глифов/словарь.
+
+Поддержана точно та же каноническая структура, что у ограниченного pypdf: PDF1.4 LF, wire ≤1024 байт, одна страница, пять фиксированных объектов Catalog/Pages/Page/Type1 Helvetica WinAnsiEncoding/один несжатый текстовый stream с фиксированными MediaBox, F1, BT, Td, Tj, ET. Текст 1..256 ASCII символов 32..126 без круглых скобок и обратной косой черты; сохраняются пробелы, один глиф на символ, в исходном порядке. Весь wire, порядок объектов, длина stream, xref offsets/free entry, trailer/startxref/EOF проверяются существующим pypdf валидатором при трансляции и повторно при нативном исполнении (общий модуль без изменения его предыдущих байтов).
+
+Кроме text доступны только семь литеральных float полей `y0`, `y1`, `top`, `bottom`, `doctop`, `height`, `size`. Для фиксированной канонической геометрии вычисляются из Helvetica descent -207/1000, baseline 720, размера шрифта 12 и высоты страницы 792. Глифы имеют y0=717.516, y1=729.516, высоту 12.0, top/doctop=62.48400000000004, bottom=74.48400000000004 (точная арифметика float). Горизонтальные координаты и ширина, произвольные шрифты или layout, таблицы, другие поля, сохранённый DOM/объекты, динамический источник, произвольные PDF, шифрование, действия, ссылки, JavaScript, вложения, metadata, фильтры, файлы, сети и остальные параметры/API не поддерживаются. Это не общий PDF/glyph/layout/table extractor.
+
+Эталон: официальный [pdfplumber 0.11.11](https://pypi.org/project/pdfplumber/0.11.11/) и официальные зависимости, следующие SHA-256:
+
+- `pdfplumber-0.11.11-py3-none-any.whl`: `81fd7c493ac69a0645a68da49320e4e2cace05d99824439accc7b5b3d955f3bc`
+- `pypdfium2-5.15.2-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl`: `dc31aea5b0fb9fefc9b537a65f4113980b2c40798445736a7e6565bc85161e37`
+- `pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`: `42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca`
+- `cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl`: `c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf`
+- `charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl`: `e5e4785d8a0adeadfbdf75f4efc357911842674651cbafd7e97f69b11ec3cbc6`
+- `cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl`: `aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9`
+- `pdfminer_six-20260107-py3-none-any.whl`: `366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9`
+- `pycparser-3.0-py3-none-any.whl`: `b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992`
+
+CPython3.12.16 Linux x86_64 через изолированный PYTHONPATH; только безопасные синтетические canonical PDFs передаются эталону. Нативный Rust не требует CPython, зависимостей или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6439,6 +6460,7 @@ python3 tests/qrcode_conformance.py --reference /path/to/qrcode-8.3.1-py3-none-a
 python3 tests/segno_conformance.py --reference /path/to/segno-1.6.6-py3-none-any.whl
 python3 tests/barcode_conformance.py --reference /path/to/python_barcode-0.16.1-py3-none-any.whl
 python3 tests/pdfminer_conformance.py --reference /path/to/pdfminer_six-20260107-py3-none-any.whl --charset-normalizer /path/to/charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl --cryptography /path/to/cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl --cffi /path/to/cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl --pycparser /path/to/pycparser-3.0-py3-none-any.whl
+python3 tests/pdfplumber_conformance.py --reference /path/to/pdfplumber-0.11.11-py3-none-any.whl --pypdfium2 /path/to/pypdfium2-5.15.2-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl --pillow /path/to/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --pdfminer-six /path/to/pdfminer_six-20260107-py3-none-any.whl --charset-normalizer /path/to/charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl --cryptography /path/to/cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl --cffi /path/to/cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl --pycparser /path/to/pycparser-3.0-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
