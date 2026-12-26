@@ -548,6 +548,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "html5lib": ModuleAdapter({}, {"parseFragment": 1}),
     "xmltodict": ModuleAdapter({}, {"parse": 1}),
     "bs4": ModuleAdapter({}, {"BeautifulSoup": 2}),
+    "webencodings": ModuleAdapter({}, {"lookup": 1}),
     "soupsieve": ModuleAdapter({}, {"select": 2}),
     "jsonpointer": ModuleAdapter({}, {"resolve_pointer": 2}),
     "referencing": ModuleAdapter({}, {"Registry": 0, "Resource": 0}),
@@ -815,6 +816,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'} if name == "jsonschema" else {}),
                 **({"required_use": 'immediate Registry().with_resource(literal local ASCII urn, Resource.from_contents(inline flat literal object with exact draft2020-12 $schema) or Resource.opaque(inline flat literal object)); 1..16 registrations may chain; contents(literal known local urn) then known literal key/len/bool only; URIs <=256 ASCII bytes, rstrip # and last registration wins; <=64 unique Unicode-scalar string keys <=256 UTF-8 bytes, literal str/i128/bool/null values, aggregate key/string payload <=4096 bytes per resource; no dynamic input/storage, nesting, network, retrieval/crawl, other dialects/options/API'} if name == "referencing" else {}),
                 **({"required_use": 'apply_patch(typed flat list[int] <=4096, literal patch list 0..64 add/remove/replace dicts, optional in_place literal bool default False); canonical one-level array /0../4096 or /- only add, signed i128 literal value, true mutates list aliases, false detached copy; inline flat literal object <=64 unique Unicode-scalar str keys <=256 UTF-8 bytes and literal str/i128/bool/null values, one RFC6901 token with ~0/~1, valid known remove/replace, add upserts, total key/path/string payload <=4096 bytes, intermediate <=64 fields; immediate known key/len/bool for object only, either in_place bool on fresh literal; no dynamic patch, nested/root paths, objects stored, other ops/hooks/options/files'} if name == "jsonpatch" else {}),
+                **({"required_use": 'immediate lookup(one positional typed str <=4096 UTF-8 bytes).name; entire webencodings 0.6.1 table 228 labels/40 canonical names, trim ASCII SP/HT/LF/FF/CR then ASCII lowercase; evaluate once, unknown label exact AttributeError message + native exit, size cap diagnostic; no Encoding object/storage, codec lookup/encoding/decoding, other options or API'} if name == "webencodings" else {}),
                 **({"required_use": "immediate BeautifulSoup(one literal HTML str <=4096 UTF-8 bytes, literal 'html.parser').find('title').get_text(); sole title fragment or html/head/title and optional simple-text body wrapper, fixed ASCII tag names case-insensitive, HTML ASCII whitespace, six fixed named references; preserves mixed Unicode text, normalizes whitespace-only title; no attributes/nested text markup, declarations/comments/PI, other refs, resource loading, dynamic input, stored soup or other API"} if name == "bs4" else {}),
                 **({"required_use": 'parse(one positional literal XML str <=4096 UTF-8 bytes)[literal root][literal @attribute or #text] for attributed root; scalar str or None at attribute-free root; one element, ASCII names <=128 bytes, <=32 unique attrs; XML 1.0 chars, CR normalization, XML whitespace attributes, fixed five predefined entities only, default text stripping; no dynamic input, containers, nested elements, namespaces, DTD, declarations, PI/comments/CDATA, numeric/other entity refs, files, options/hooks or other API'} if name == "xmltodict" else {}),
                 **({"required_use": 'search(one literal ASCII field/index path, one literal JSON-like tree); bare [A-Za-z_][A-Za-z0-9_]* fields and dotted fields, bracket signed canonical decimal i32 indexes including negative/-0, <=256 path bytes/16 steps; literal scalar str/i128/bool/null or arrays/maps with unique str keys, root depth0 max depth8, <=256 total nodes, <=64 items per container, key <=256 UTF-8 bytes and aggregate keys/string values <=4096; scalar result or missing/null only; no selected containers, quoted fields, whitespace, projections/filters/slices/wildcards/functions, dynamic data/path, floats or other API'} if name == "jmespath" else {}),
@@ -1119,6 +1121,7 @@ class Compiler:
         self.needs_jmespath = False
         self.needs_xmltodict = False
         self.needs_bs4 = False
+        self.needs_webencodings = False
         self.needs_jsonpointer = False
         self.needs_referencing = False
         self.needs_fastjsonschema = False
@@ -1449,6 +1452,8 @@ class Compiler:
                 self.error(alias, "jsonpointer imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "soupsieve" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "soupsieve imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "webencodings" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "webencodings imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "bs4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "bs4 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "xmltodict" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1901,6 +1906,14 @@ class Compiler:
                 if name not in COLORAMA_CONSTANTS:
                     self.error(node, f"unsupported colorama constant {name!r}")
                 return COLORAMA_CONSTANTS[name]
+            if (isinstance(node.value, ast.Call)
+                    and self.module_member(node.value.func) == ("webencodings", "lookup")):
+                call = node.value
+                if node.attr != "name" or len(call.args) != 1 or call.keywords or isinstance(call.args[0], ast.Starred):
+                    self.error(node, "webencodings requires immediate lookup(one positional str).name")
+                src = self.require(self.expr(call.args[0], scope), Type.STR, call.args[0])
+                self.needs_webencodings = True
+                return Value(Type.STR, f"py_webencodings::lookup_name(&({src}), {self.location(call)})")
             if isinstance(node.value, ast.Subscript) and self.html5lib_call(node.value.value):
                 return self.html5lib_projection(node)
             if (isinstance(node.value, ast.Call)
@@ -7145,6 +7158,8 @@ class Compiler:
             return self.jsonpointer_result(node)
         if binding == ("jsonschema", "Draft202012Validator"):
             self.error(node, "jsonschema validator must be used directly with .is_valid(literal instance)")
+        if binding == ("webencodings", "lookup"):
+            self.error(node, "webencodings.lookup requires immediate .name projection")
         if binding == ("bs4", "BeautifulSoup"):
             self.error(node, "bs4.BeautifulSoup requires immediate find('title').get_text()")
         if binding == ("xmltodict", "parse"):
@@ -7480,6 +7495,8 @@ class Compiler:
                 self.error(node, "module annotations with jsonpointer require an unshadowed __annotations__")
             if any(mod == "soupsieve" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with soupsieve require an unshadowed __annotations__")
+            if any(mod == "webencodings" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with webencodings require an unshadowed __annotations__")
             if any(mod == "bs4" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with bs4 require an unshadowed __annotations__")
             if any(mod == "xmltodict" for mod, _ in self.imports.values()):
@@ -8470,6 +8487,7 @@ class Compiler:
                                          (self.needs_jmespath, "py_jmespath", "jmespath.rs"),
                                          (self.needs_xmltodict, "py_xmltodict", "xmltodict.rs"),
                                          (self.needs_bs4, "py_bs4", "bs4.rs"),
+                                         (self.needs_webencodings, "py_webencodings", "webencodings.rs"),
                                          (self.needs_jsonpointer, "py_jsonpointer", "jsonpointer.rs"),
                                          (self.needs_referencing, "py_referencing", "referencing.rs"),
                                          (self.needs_fastjsonschema, "py_fastjsonschema", "fastjsonschema.rs"),

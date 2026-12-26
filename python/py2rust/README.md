@@ -3832,6 +3832,80 @@ HTML5-парсер, не эквивалентность произвольных
 CPython 3.12.16 Linux x86_64; нативная программа не требует Python
 или сторонних Rust-библиотек. Windows не проверен.
 
+## webencodings: канонические имена (0.6.1)
+
+~~~python
+from webencodings import lookup
+label = " \tLATIN1 "
+print(lookup(label).name)             # windows-1252
+print(lookup("utf-16").name)          # utf-16le
+print(lookup("ISO-2022-CN-EXT").name) # replacement
+~~~
+
+Непосредственная цепочка `lookup(one positional typed str).name`;
+строка (включая переменную или результат поддерживаемой функции)
+вычисляется ровно один раз, размер 0..4096 байт UTF-8.
+Нативная таблица версии 0.6.1 содержит все 228 псевдонимов и 40
+канонических имён из зафиксированного колеса. Нормализация удаляет
+только краевые ASCII SP/HT/LF/FF/CR и приводит ASCII A-Z к a-z;
+остальные Unicode-символы не преобразуются. Например, ASCII и
+latin1 — windows-1252, старые имена ISO-2022-KR — replacement.
+Никакой загрузки/вызова кодека, декодирования байтов или кодирования
+не происходит. Для неизвестной метки в пределах размера эталонная
+цепочка обращается к None.name; нативная программа завершает работу
+кодом 1 с сообщением
+`AttributeError: 'NoneType' object has no attribute 'name'`
+и исходной позицией, без обещания полной трассировки или перехвата.
+Превышение ограничения — отдельная нативная диагностика.
+Самостоятельный lookup, сохранение Encoding, codec_info, иные
+методы/API/аргументы, bytes и lone surrogates не поддерживаются.
+
+Эталон: официальный [webencodings 0.6.1](https://pypi.org/project/webencodings/0.6.1/),
+`webencodings-0.6.1-py3-none-any.whl`, SHA-256
+`7fab6269c8bf237c657876b52058ccb182e861518d1c695c1a9aaa8c1c105d5b`.
+Фактические пары меток и имён извлечены из `webencodings/labels.py`
+(SHA-256 `910e9cca23c84d58824c6dea4fba3a27947fa077adfa3841cdc9293168d27277`).
+Нативный код поиска написан отдельно, уведомление BSD-3-Clause
+сохранено в нативном файле и в сгенерированном Rust. При распространении
+скомпилированных программ нужно сохранить приведённое ниже уведомление
+в документации/сопроводительных материалах. Эталон только для тестов;
+Rust не требует Python или сторонних crate. Сверка на CPython 3.12.16,
+Rust 1.96 Linux x86_64; Windows не проверен.
+
+### Лицензия таблицы webencodings
+
+~~~text
+BSD 3-Clause License
+
+Copyright (c) 2012, Simon Sapin
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+~~~
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5189,6 +5263,7 @@ python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pi
 python3 tests/referencing_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/rpds_conformance.py --reference-wheel /path/to/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/jsonpatch_conformance.py --reference-dir /path/to/pinned-wheels
+python3 tests/webencodings_conformance.py --reference /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/bs4_conformance.py --reference /path/to/pinned-beautifulsoup-wheels-directory
 python3 tests/xmltodict_conformance.py --reference /path/to/xmltodict-1.1.1-py3-none-any.whl
 python3 tests/jmespath_conformance.py --reference /path/to/jmespath-1.1.0-py3-none-any.whl
