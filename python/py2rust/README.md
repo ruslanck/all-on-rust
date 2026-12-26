@@ -4272,6 +4272,60 @@ SHA-256 `8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581`.
 Эталон проверен через изолированный PYTHONPATH на CPython 3.12.16 Linux x86_64,
 нативный Rust без сторонних crate или Python. Windows не проверен.
 
+## Mako: безопасное ограниченное подставление имени (1.4.3)
+
+~~~python
+from mako.template import Template
+name = "мир"
+print(Template("Привет, ${name}!\r\n").render(name=name))
+~~~
+
+Непосредственная цепочка `Template(one positional literal str).render(name=typed ordinary str)`.
+Поддерживаются импорты `from mako.template import Template [as T]`,
+`import mako.template [as t]`, `from mako import template [as t]`.
+Самостоятельный объект Template, bare import mako и другие импорты/API
+не поддерживаются. Ровно один позиционный литерал конструктора,
+один именованный аргумент name при render, без прочих параметров.
+
+Шаблон и значение name — каждый не более 65536 байт UTF-8,
+результат не более 1048576 байт UTF-8. До 256 вхождений
+точного токена `${name}` (включая соседние токены), допускается
+0 токенов. Обычная строка значения вычисляется ровно один раз,
+даже если в шаблоне нет подстановки. Нативный Rust заново
+проверяет исходный литерал и подставляет значение как текст,
+без повторной интерпретации. Сохраняются CRLF/CR/LF, TAB и
+BOM, без нормализации или добавления финального LF.
+Вне точных токенов в литерале запрещены угловые скобки, #, %,
+обратная косая черта, $, фигурные скобки, C0/C1/DEL кроме
+TAB/LF/CR; одиночные surrogate не допускаются.
+Все выражения, атрибуты, вызовы, фильтры, любые директивы
+шаблонизатора, Python-код, импорты из шаблона, loaders, внешние
+ресурсы и динамические шаблоны отвергаются до генерации Rust.
+Лимит значения и результата проверяется во время исполнения
+с отдельной явной диагностикой.
+
+**Экранирование не производится:** как и стандартный Mako,
+подстановка передаётся совершенно без изменения, включая
+угловые скобки, Unicode и управляющие символы.
+Не вставляйте результат в HTML с недоверенным значением name
+без отдельного корректного контекстного экранирования.
+Не помещайте секреты в литерал: они будут в исходном Rust.
+Полной эквивалентности Mako или его модели безопасности
+не заявляется.
+
+Эталон: официальный [Mako 1.4.3](https://pypi.org/project/Mako/1.4.3/),
+`mako-1.4.3-py3-none-any.whl`, SHA-256
+`723296007c870bfd6b3f0c3230dba7198096e5269297ebf5e4eff9e7ffa39d4f`;
+для эталона [MarkupSafe 3.0.4](https://pypi.org/project/MarkupSafe/3.0.4/)
+`markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl`
+SHA-256 `8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581`.
+Запуск эталона производится только с синтетическими
+проверенными литералами данной безопасной грамматики;
+неизвестные/отклоняемые шаблоны эталоном не исполняются.
+Сверка на CPython 3.12.16 и Rust 1.96 Linux x86_64.
+Готовая программа не требует Python или сторонних Rust-библиотек.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5629,6 +5683,7 @@ python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pi
 python3 tests/referencing_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/rpds_conformance.py --reference-wheel /path/to/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 python3 tests/jsonpatch_conformance.py --reference-dir /path/to/pinned-wheels
+python3 tests/mako_conformance.py --reference /path/to/pinned-mako-wheels-directory
 python3 tests/mistune_conformance.py --reference /path/to/mistune-3.4.0-py3-none-any.whl
 python3 tests/tinycss2_conformance.py --reference /path/to/pinned-tinycss2-wheels-directory
 python3 tests/webencodings_conformance.py --reference /path/to/webencodings-0.6.1-py3-none-any.whl
