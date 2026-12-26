@@ -299,6 +299,8 @@ DEFUSEDXML_IMPORT = "defusedxml.ElementTree"
 DEFUSEDXML_PACKAGE = ("defusedxml", "<package>")
 PIL_IMAGE_IMPORT = "PIL.Image"
 PIL_PACKAGE = ("PIL", "<package>")
+IMAGEIO_IMPORT = "imageio.v3"
+IMAGEIO_PACKAGE = ("imageio", "<package>")
 DOCUTILS_IMPORT = "docutils.core"
 DOCUTILS_PACKAGE = ("docutils", "<package>")
 LXML_IMPORT = "lxml.etree"
@@ -560,6 +562,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
+    "imageio": ModuleAdapter({}, {"imread": 1}),
     "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
@@ -722,6 +725,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate PIL.Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y)); all positional literal ordinary ints, width/height 1..256, RGB 0..255, 0<=x<width, 0<=y<height. Native uniform RGB representation, pixel tuple print/str/len/bool/signed literal indexing; no stored images, dynamic arguments, options, other modes, mutation, comparison, decoding/encoding/save or I/O"} if name == "PIL" else {}),
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
+                **({"required_use": "immediate imageio.v3.imread(one explicit literal PNG bytes, extension='.png', plugin='pillow' both required) .shape[signed literal axis -3..2] -> int, str(... .dtype) -> 'uint8', int(...[known signed literal row,column,channel]) -> ordinary int; no stored ndarray/dtype/NumPy scalar. Strict PNG wire <=1048576 bytes, 1..256 width/height, RGB8 noninterlaced color2, compression/filter method0, exactly signature + IHDR13 + 1..1022 consecutive IDAT (combined nonempty) + empty final IEND, max1024 chunks, CRC all chunks, no ancillary/trailing, default32KiB dictionary-free zlib with strict DEFLATE/Adler32 and exact decoded scanlines, filters0..4, row-major RGB. Literal framing/CRC/IHDR/index checked before emission; bounded native full decode validates compression/filter and scanlines. No paths/files/network, dynamic input, arbitrary plugins/options, full ndarray API or general image decoder"} if name == "imageio" else {}),
                 **({"required_use": "len(list(lex(literal, PythonLexer()))) or list(lex(...))[signed literal known in-range index][1] text or str(list(lex(...))[signed literal known in-range index][0]) token type name; exact PythonLexer() no options from pygments.lexers; source ASCII 1..4096 UTF-8 bytes, 1..16 nonblank assignment lines, CRLF/CR normalize LF, optional one terminal LF; lines SP/TAB* lowercase ASCII name [a-z][a-z0-9_]{0,63} excluding hard keywords and fixed special-name roster, SP/TAB* '=' SP/TAB* optional adjacent +/- then canonical decimal 0 or 1..64 digits starting 1..9, SP/TAB*; preserve grouped horizontal whitespace, Name/Operator/Literal.Number.Integer/Text/Text.Whitespace, one LF token each line. Only immediate projections with unshadowed list/len/str; no lexer/generator/list/tuple/token storage, dynamic source, general Python lexer, execution, I/O, options/hooks or other API"} if name == "pygments" else {}),
                 **({"required_use": 'escape(one positional typed ordinary Unicode-scalar str <=4096 UTF-8 bytes) returns bounded immutable distinct Markup; exact & < > apostrophe double-quote escapes, other scalars unchanged; escape(Markup) preserves escaped content without re-escaping (identity unsupported); inferred same-type aliases/rebind, plain str/print/interpolation, len scalar count and truth; str(Markup) loses marker and re-escape obeys ordinary-string cap; reject unsupported constructors, raw safe assertions, objects/__html__/hooks/options, comparisons/identity, concatenation/methods, indexing/iteration, markup templates, rendering, I/O; no general HTML security claim'} if name == "markupsafe" else {}),
                 **({"required_use": "markdown(one positional literal Unicode-scalar str <=4096 UTF-8 bytes); CRLF/CR normalize LF, <=64 normalized lines, blank line 0..3 ASCII spaces; ATX headings col0 1..6 hashes + ASCII space(s) + nonempty plain text, trim body ASCII spaces, optional 1..6 closing hashes after space(s) at line end; plain paragraph lines no indent, <=1 trailing space, group by blank line/heading, preserve soft LF; reject leading -+>= or decimal digits+'. ' in paragraph, inline markup chars #*_backtick[]backslash~, URL-like substrings :// www. mailto: file: http: https: ftp: (case-insensitive), '<' only before ASCII space, '&' only before ASCII space or end (after heading trim); reject controls except LF/CR incl DEL, non-ASCII whitespace, entities, raw HTML, links, extensions/kwargs/dynamic input/other syntax; emit escaped HTML text, no rendering or I/O"} if name == "markdown" else {}),
@@ -1077,6 +1081,7 @@ class Compiler:
         self.needs_re = False
         self.needs_html = False
         self.needs_docutils = False
+        self.needs_imageio = False
         self.needs_pillow = False
         self.needs_jinja2 = False
         self.needs_pygments = False
@@ -1340,6 +1345,9 @@ class Compiler:
                     continue
                 if alias.name == "PIL":
                     self.error(alias, "import the supported PIL.Image module explicitly")
+                if alias.name == IMAGEIO_IMPORT or alias.name=="imageio":
+                    bindings.append((alias,("imageio",None) if alias.name==IMAGEIO_IMPORT and alias.asname else IMAGEIO_PACKAGE))
+                    continue
                 if alias.name == DOCUTILS_IMPORT:
                     bindings.append((alias, ("docutils", None) if alias.asname else DOCUTILS_PACKAGE))
                     continue
@@ -1456,6 +1464,11 @@ class Compiler:
                     bindings.append((alias,("PIL",None)))
             elif module == "PIL.Image":
                 self.error(node,"import PIL.Image as a module, not individual members")
+            elif module == "imageio":
+                for alias in node.names:
+                    if alias.name!="v3":
+                        self.error(alias,"imageio exposes only v3 in this subset")
+                    bindings.append((alias,("imageio",None)))
             elif module == "docutils":
                 for alias in node.names:
                     if alias.name != "core":
@@ -1494,7 +1507,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", DOCUTILS_IMPORT: "docutils", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {IMAGEIO_IMPORT:"imageio", MAKO_IMPORT: "mako", DEFUSEDXML_IMPORT: "defusedxml", DOCUTILS_IMPORT: "docutils", LXML_IMPORT: "lxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1506,6 +1519,8 @@ class Compiler:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
             name = binding[0] if binding in (PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            if binding==IMAGEIO_PACKAGE:
+                name=alias.asname or "imageio"
             if binding == MSGSPEC_PACKAGE and alias.name == "msgspec.json":
                 name = "msgspec"
             if binding == RUAMEL_PACKAGE:
@@ -1562,6 +1577,8 @@ class Compiler:
                 self.error(alias, "pygments imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "PIL" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "PIL imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "docutils" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "docutils imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jinja2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1824,7 +1841,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1844,6 +1861,10 @@ class Compiler:
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == PIL_PACKAGE):
                 return "PIL", node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="v3"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==IMAGEIO_PACKAGE):
+                return "imageio",node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "core"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == DOCUTILS_PACKAGE):
@@ -2221,6 +2242,11 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
+                    and self.imageio_call(node.value.value)):
+                wire,_,_=self.imageio_literal(node.value.value)
+                axis=self.imageio_index(key,3)
+                return Value(Type.INT,f"py_imageio::shape({wire}, {axis}_i128, {self.location(node)})")
             if isinstance(node.value,ast.Subscript) and self.pygments_list(node.value.value):
                 if not (isinstance(key,ast.Constant) and type(key.value) is int and key.value==1):
                     self.error(node,"pygments text requires immediate [known index][1]; token type requires str(...[0])")
@@ -5487,6 +5513,68 @@ class Compiler:
         index=sign*literal.value
         return Value(Type.STR,f"py_pygments::{method}({source}, {index}_i128, {self.location(node)})")
 
+    def imageio_call(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("imageio","imread")
+
+    def imageio_builtin(self,node:ast.AST,scope:Scope,name:str)->None:
+        if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores
+                or self.shadowed_builtin(name,scope) or self.declared(name)):
+            self.error(node,"imageio projections require unshadowed builtin int/str")
+
+    def imageio_index(self,node:ast.AST,n:int)->int:
+        literal=node;sign=1
+        if isinstance(literal,ast.UnaryOp) and isinstance(literal.op,(ast.USub,ast.UAdd)):
+            sign=-1 if isinstance(literal.op,ast.USub) else 1
+            literal=literal.operand
+        if not (isinstance(literal,ast.Constant) and type(literal.value) is int
+                and -n<=sign*literal.value<n):
+            self.error(node,"imageio index must be known in-range nonbool integer literal")
+        return sign*literal.value
+
+    def imageio_literal(self,node:ast.Call)->tuple[str,int,int]:
+        if (len(node.args)!=1 or not isinstance(node.args[0],ast.Constant) or type(node.args[0].value) is not bytes
+                or len(node.keywords)!=2 or {k.arg for k in node.keywords}!={"extension","plugin"}):
+            self.error(node,"imageio.v3.imread needs one literal PNG bytes argument, extension='.png', plugin='pillow'")
+        opts={k.arg:k.value for k in node.keywords}
+        if any(not isinstance(opts[k],ast.Constant) or type(opts[k].value) is not str or opts[k].value!=v
+                for k,v in (("extension",".png"),("plugin","pillow"))):
+            self.error(node,"imageio requires literal extension='.png', plugin='pillow'")
+        # Structural validation only; bounded native Rust validates zlib/filter
+        # and allocates/decodes pixels. Never execute or open the input in Python.
+        import binascii
+        arg=node.args[0];wire=arg.value
+        if len(wire)>1048576 or wire[:8]!=b"\x89PNG\r\n\x1a\n":
+            self.error(arg,"imageio invalid PNG signature or wire size")
+        at=8;chunks=0;idats=0;size=0;h=w=0;ended=False
+        while at<len(wire):
+            chunks+=1
+            if chunks>1024 or len(wire)-at<12:
+                self.error(arg,"imageio truncated PNG chunk or chunk cap")
+            n=int.from_bytes(wire[at:at+4],"big")
+            if n>len(wire)-at-12:
+                self.error(arg,"imageio truncated PNG chunk data")
+            kind=wire[at+4:at+8];body=wire[at+8:at+8+n]
+            if (binascii.crc32(wire[at+4:at+8+n])&0xffffffff)!=int.from_bytes(wire[at+8+n:at+12+n],"big"):
+                self.error(arg,"imageio PNG chunk CRC mismatch")
+            at+=12+n
+            if kind==b"IHDR" and chunks==1 and n==13:
+                w=int.from_bytes(body[:4],"big");h=int.from_bytes(body[4:8],"big")
+                if not (1<=w<=256 and 1<=h<=256 and body[8:]==bytes([8,2,0,0,0])):
+                    self.error(arg,"imageio PNG dimensions or format outside bounded RGB8 subset")
+            elif kind==b"IDAT" and chunks>1 and w:
+                idats+=1;size+=n
+            elif kind==b"IEND" and idats>0 and n==0 and at==len(wire):
+                ended=True;break
+            else:
+                self.error(arg,"imageio PNG requires exactly IHDR, consecutive IDAT, final empty IEND")
+        if not ended or not size:
+            self.error(arg,"imageio PNG requires nonempty IDAT stream and final IEND")
+        self.needs_imageio=self.needs_bytes=True
+        self.used_byte_codecs.add("zlib")
+        escaped="".join(f"\\x{n:02x}" for n in wire)
+        return 'b"'+escaped+'"',h,w
+
     def docutils_projection(self, node: ast.Call, key: ast.expr) -> Value:
         if not (isinstance(key, ast.Constant) and type(key.value) is str
                 and key.value in ("title", "html_title")):
@@ -6350,6 +6438,19 @@ class Compiler:
         return Value(Type.PIL_PIXEL,f"py_pillow::getpixel({vals}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="str" and len(node.args)==1 and not node.keywords
+                and isinstance(arg:=node.args[0],ast.Attribute) and arg.attr=="dtype" and self.imageio_call(arg.value)):
+            self.imageio_builtin(node,scope,"str")
+            wire,_,_=self.imageio_literal(arg.value)
+            return Value(Type.STR,f"py_imageio::dtype({wire}, {self.location(node)})")
+        if (isinstance(node.func,ast.Name) and node.func.id=="int" and len(node.args)==1 and not node.keywords
+                and isinstance(arg:=node.args[0],ast.Subscript) and self.imageio_call(arg.value)):
+            self.imageio_builtin(node,scope,"int")
+            wire,h,w=self.imageio_literal(arg.value)
+            if not isinstance(arg.slice,ast.Tuple) or len(arg.slice.elts)!=3:
+                self.error(arg,"imageio pixel requires row,column,channel literal tuple")
+            y,x,c=(self.imageio_index(v,n) for v,n in zip(arg.slice.elts,(h,w,3)))
+            return Value(Type.INT,f"py_imageio::pixel({wire}, {y}_i128, {x}_i128, {c}_i128, {self.location(node)})")
         if (isinstance(node.func,ast.Attribute) and isinstance(node.func.value,ast.Call)
                 and self.module_member(node.func.value.func)==("PIL","new")):
             return self.pillow_pixel(node)
@@ -7440,6 +7541,8 @@ class Compiler:
             self.error(node,"pygments lex requires immediate list length or indexed type/text projection; no stored lexer")
         if binding == ("PIL","new"):
             self.error(node,"Pillow requires immediate getpixel; no stored image")
+        if binding == ("imageio", "imread"):
+            self.error(node,"imageio.v3.imread requires immediate indexed shape or str(dtype) or int(pixel) projection")
         if binding == ("docutils", "publish_parts"):
             self.error(node, "docutils.publish_parts requires immediate literal title or html_title projection; no stored parts")
         if binding == ("jinja2", "Environment"):
@@ -8127,6 +8230,8 @@ class Compiler:
                 self.error(node, "module annotations with pygments require an unshadowed __annotations__")
             if any(mod == "PIL" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
+            if any(mod == "imageio" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with imageio require an unshadowed __annotations__")
             if any(mod == "docutils" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with docutils require an unshadowed __annotations__")
             if any(mod == "jinja2" for mod, _ in self.imports.values()):
@@ -9132,6 +9237,8 @@ class Compiler:
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_docutils, "py_docutils", "docutils.rs"),
+                                         (self.needs_imageio, "py_png_decode", "png_decode.rs"),
+                                         (self.needs_imageio, "py_imageio", "imageio.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),

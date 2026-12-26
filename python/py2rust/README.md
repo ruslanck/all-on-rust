@@ -4443,6 +4443,54 @@ print/str/len/bool и знаковый литеральный индекс (вк
 не импортирует Pillow, не требует Python и сторонних библиотек.
 Windows не проверен.
 
+## ImageIO: ограниченное чтение RGB8 PNG из байтов (2.38.2)
+
+~~~python
+from imageio.v3 import imread
+print(imread(b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xe0\x12\x91\x03\x00\x00h\x00=T\x08\xa3\xf7\x00\x00\x00\x00IEND\xaeB`\x82', extension='.png', plugin='pillow').shape[0])
+~~~
+
+Один позиционный литерал bytes PNG до 1048576 байт, два обязательных
+литеральных kwargs extension='.png' и plugin='pillow' в любом порядке.
+Прямые проекции: .shape[литеральная ось -3..2] (height,width,3),
+str(... .dtype) (uint8), int(...[литеральные row,column,channel])
+с известными допустимыми знаковыми индексами; отрицательные индексы
+от конца, bool/выражения/срезы запрещены. Результаты проекций — обычный
+int/str, не ndarray/NumPy scalar/dtype. Поддерживаются import imageio,
+import imageio.v3 (и псевдонимы), from imageio import v3,
+from imageio.v3 import imread. Незатенённые int/str.
+
+Строгий PNG RGB8 (color type 2), 1..256 пикселей по каждой оси,
+битовая глубина 8, compression/filter/interlace method 0; сигнатура,
+ровно IHDR из 13 байт, 1..1022 последовательных IDAT (суммарно непустой
+поток), пустой IEND строго в конце; максимум 1024 chunks, CRC32 всех.
+Без дополнительных chunks/метаданных, палитры/alpha, анимации, interlace,
+других форматов, путей/файлов/сети, плагинов/настроек, динамических
+данных, хранимых ndarray/dtype/scalar или прочих API.
+Транслятор проверяет структуру/CRC/IHDR/индексы, нативный Rust заново
+проверяет framing и CRC, использует ранее проверенный ограниченный zlib/
+DEFLATE decoder: стандартное 32 KiB окно, без словаря, Adler32, точное
+завершение потока и общий лимит распаковки 4 MiB. Размер распакованных
+scanlines обязан быть height*(1+3*width). Фильтры 0..4, modulo 256,
+row-major порядок RGB. Неверный поток/фильтр завершает нативную
+программу собственной диагностикой; общего PNG decoder или полной
+семантики Pillow/ImageIO/NumPy не заявляется.
+
+Эталон: официальные [ImageIO 2.38.2](https://pypi.org/project/imageio/2.38.2/),
+[Pillow 13.0.0](https://pypi.org/project/Pillow/13.0.0/),
+[NumPy 2.5.5](https://pypi.org/project/numpy/2.5.5/).
+Wheel SHA-256:
+* imageio-2.38.2-py3-none-any.whl:
+  d71174e7af8369a4f73525c5b1c0d2621eb2827ed3cfd7327560be02ac1b4084
+* pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl:
+  42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca
+* numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl:
+  704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507
+
+Эталонные колёса только локально распакованы для сверки на CPython 3.12.16
+и Rust 1.96 Linux x86_64, без установки; Windows не проверен.
+Никаких Python-зависимостей у сгенерированной программы.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5820,6 +5868,7 @@ python3 tests/jinja2_conformance.py --reference /path/to/jinja2-3.1.6-py3-none-a
 python3 tests/pygments_conformance.py --reference /path/to/pygments-2.21.0-py3-none-any.whl
 python3 tests/pillow_conformance.py --reference /path/to/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/docutils_conformance.py --reference /path/to/docutils-0.23.2-py3-none-any.whl
+python3 tests/imageio_conformance.py --reference /path/to/imageio-2.38.2-py3-none-any.whl --pillow /path/to/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
