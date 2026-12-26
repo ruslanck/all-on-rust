@@ -535,6 +535,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "json5": ModuleAdapter({}, {"loads": 1}),
     "cbor2": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "jsonschema": ModuleAdapter({}, {"Draft202012Validator": 1}),
+    "referencing": ModuleAdapter({}, {"Registry": 0, "Resource": 0}),
     "fastjsonschema": ModuleAdapter({}, {"compile": 1}),
     "jsonpickle": ModuleAdapter({}, {"encode": 1}),
     "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
@@ -790,6 +791,7 @@ def capabilities() -> dict:
                 **({"required_use": 'encode(one positional flat typed list[int] <=4096 elements, required unpicklable=literal False); signed i128 int elements, default stdlib JSON backend spacing, result str, argument evaluated once; no bool elements, decoding, other options/hook/classes/backend mutation/files'} if name == "jsonpickle" else {}),
                 **({"required_use": 'immediate compile(one literal schema dict)(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; scalar return unchanged, container immediate known literal key/in-range index or unshadowed len/bool; runtime type then required validation with reference exception message, no traceback parity; no nested values, references, other keywords/options, dynamic instances, stored validator/container or arbitrary loading'} if name == "fastjsonschema" else {}),
                 **({"required_use": 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'} if name == "jsonschema" else {}),
+                **({"required_use": 'immediate Registry().with_resource(literal local ASCII urn, Resource.from_contents(inline flat literal object with exact draft2020-12 $schema) or Resource.opaque(inline flat literal object)); 1..16 registrations may chain; contents(literal known local urn) then known literal key/len/bool only; URIs <=256 ASCII bytes, rstrip # and last registration wins; <=64 unique Unicode-scalar string keys <=256 UTF-8 bytes, literal str/i128/bool/null values, aggregate key/string payload <=4096 bytes per resource; no dynamic input/storage, nesting, network, retrieval/crawl, other dialects/options/API'} if name == "referencing" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1081,6 +1083,7 @@ class Compiler:
         self.needs_json5 = False
         self.needs_cbor2 = False
         self.needs_jsonschema = False
+        self.needs_referencing = False
         self.needs_fastjsonschema = False
         self.needs_jsonpickle = False
         self.needs_msgpack = False
@@ -1378,6 +1381,8 @@ class Compiler:
                 self.error(alias, "jsonpickle imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "fastjsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "fastjsonschema imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "referencing" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "referencing imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonschema imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cbor2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1982,6 +1987,8 @@ class Compiler:
             key = node.slice
             if self.fastjsonschema_call(node.value):
                 return self.fastjsonschema_projection(node.value, key)
+            if self.referencing_contents_call(node.value):
+                return self.referencing_projection(node.value, key)
             if self.json5_load_call(node.value):
                 return self.json5_projection(node.value, key)
             if self.ujson_load_call(node.value):
@@ -3695,6 +3702,104 @@ class Compiler:
             return self.fastjsonschema_scalar(f"{code}.at({idx}_i128)", value[idx])
         self.error(key, "fastjsonschema subscript projection requires a flat list or object result")
 
+    def referencing_contents_call(self, node: ast.AST) -> bool:
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "contents"):
+            return False
+        chain = node.func.value
+        # Recognize the chain without accepting unrelated contents methods.
+        while isinstance(chain, ast.Call) and isinstance(chain.func, ast.Attribute) and chain.func.attr == "with_resource":
+            chain = chain.func.value
+        return isinstance(chain, ast.Call) and self.module_member(chain.func) == ("referencing", "Registry")
+
+    def referencing_contents(self, node: ast.Call) -> tuple[str, dict[str, object]]:
+        def uri(arg):
+            if (not isinstance(arg, ast.Constant) or type(arg.value) is not str
+                    or len(arg.value) > 256 or not re.fullmatch(r"urn:[A-Za-z0-9][A-Za-z0-9_.:-]*#*", arg.value)):
+                self.error(arg, "referencing requires a literal local ASCII urn <=256 bytes")
+            return arg.value
+        if len(node.args) != 1 or node.keywords:
+            self.error(node, "referencing contents requires one positional literal local urn")
+        lookup = uri(node.args[0])
+        chain = node.func.value
+        regs = []
+        while isinstance(chain, ast.Call) and isinstance(chain.func, ast.Attribute) and chain.func.attr == "with_resource":
+            if len(regs) >= 16 or len(chain.args) != 2 or chain.keywords:
+                self.error(chain, "referencing allows 1..16 with_resource(literal urn, inline Resource) calls")
+            regs.append(chain.args)
+            chain = chain.func.value
+        if not regs or chain.args or chain.keywords:
+            self.error(chain, "referencing Registry() must be empty and register at least one resource")
+        def text(arg, cap):
+            if (not isinstance(arg, ast.Constant) or type(arg.value) is not str
+                    or any(0xd800 <= ord(c) <= 0xdfff for c in arg.value)
+                    or len(arg.value.encode("utf-8")) > cap):
+                self.error(arg if arg is not None else node, f"referencing requires literal Unicode scalar string <= {cap} UTF-8 bytes")
+            return arg.value
+        rendered = []
+        fields_by_uri = {}
+        for address, resource in reversed(regs):
+            address_text = uri(address)
+            if (not isinstance(resource, ast.Call) or not isinstance(resource.func, ast.Attribute)
+                    or self.module_member(resource.func.value) != ("referencing", "Resource")
+                    or resource.func.attr not in ("from_contents", "opaque")
+                    or len(resource.args) != 1 or resource.keywords
+                    or not isinstance(resource.args[0], ast.Dict)):
+                self.error(resource, "referencing supports only inline Resource.from_contents/opaque(literal flat object)")
+            document = resource.args[0]
+            if len(document.keys) > 64:
+                self.error(document, "referencing resource exceeds 64 fields")
+            fields = {}
+            pairs = []
+            total = 0
+            for key, val in zip(document.keys, document.values):
+                name = text(key, 256)
+                if name in fields:
+                    self.error(key, "referencing resource keys must be unique")
+                total += len(name.encode("utf-8"))
+                if isinstance(val, ast.Constant):
+                    value = val.value
+                elif (isinstance(val, ast.UnaryOp) and isinstance(val.op, (ast.UAdd, ast.USub))
+                      and isinstance(val.operand, ast.Constant) and type(val.operand.value) is int):
+                    value = -val.operand.value if isinstance(val.op, ast.USub) else val.operand.value
+                else:
+                    self.error(val, "referencing resource requires literal scalar field values")
+                if value is None:
+                    scalar = "Null"
+                elif type(value) is bool:
+                    scalar = "Bool(" + str(value).lower() + ")"
+                elif type(value) is int and INT_MIN <= value <= INT_MAX:
+                    scalar = f"Int({value}_i128)"
+                elif type(value) is str:
+                    value = text(val, 4096)
+                    total += len(value.encode("utf-8"))
+                    scalar = f"Text({rust_string(value)})"
+                else:
+                    self.error(val, "referencing supports literal signed i128/bool/null/Unicode-scalar str fields")
+                fields[name] = value
+                pairs.append(f"({rust_string(name)}, py_referencing::Scalar::{scalar})")
+            if total > 4096:
+                self.error(document, "referencing resource key/string payload exceeds 4096 UTF-8 bytes")
+            if resource.func.attr == "from_contents":
+                dialect = fields.get("$schema")
+                if type(dialect) is not str or dialect.rstrip("#") != "https://json-schema.org/draft/2020-12/schema":
+                    self.error(document, "referencing Resource.from_contents requires the exact draft2020-12 $schema")
+            fields_by_uri[address_text.rstrip("#")] = fields
+            rendered.append(f"({rust_string(address_text)}, &[{', '.join(pairs)}])")
+        fields = fields_by_uri.get(lookup.rstrip("#"))
+        if fields is None:
+            self.error(node.args[0], "referencing contents requires a known registered local urn")
+        self.needs_referencing = True
+        return f"py_referencing::contents(&[{', '.join(rendered)}], {rust_string(lookup)}, {self.location(node)})", fields
+
+    def referencing_projection(self, node: ast.Call, key: ast.expr) -> Value:
+        code, fields = self.referencing_contents(node)
+        if not isinstance(key, ast.Constant) or type(key.value) is not str or key.value not in fields:
+            self.error(key, "referencing contents needs known literal string key")
+        kind, method = {int:(Type.INT,"int_at"),bool:(Type.BOOL,"bool_at"),
+                        str:(Type.STR,"str_at"),type(None):(Type.NONE,"null_at")}[type(fields[key.value])]
+        return Value(kind, f"{code}.{method}({rust_string(key.value)}, {self.location(key)})")
+
     def jsonschema_validate(self, node: ast.Call) -> Value:
         ctor = node.func.value
         if (node.func.attr != "is_valid" or len(ctor.args) != 1 or ctor.keywords
@@ -4876,6 +4981,16 @@ class Compiler:
             self.needs_tzdata = self.needs_bytes = True
             return Value(Type.BYTES, "py_tzdata::utc_resource()")
         if (isinstance(node.func, ast.Name) and node.func.id in {"len", "bool"}
+                and len(node.args) == 1 and not node.keywords and self.referencing_contents_call(node.args[0])):
+            name = node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name, scope)):
+                self.error(node, "referencing object projection requires the unshadowed builtin len/bool")
+            code, _ = self.referencing_contents(node.args[0])
+            count = f"{code}.len()"
+            return Value(Type.INT if name == "len" else Type.BOOL,
+                         count if name == "len" else f"({count} != 0)")
+        if (isinstance(node.func, ast.Name) and node.func.id in {"len", "bool"}
                 and len(node.args) == 1 and not node.keywords and self.json5_load_call(node.args[0])):
             name = node.func.id
             if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
@@ -5992,6 +6107,8 @@ class Compiler:
             return self.jsonpickle_encode(node, scope)
         if binding == ("fastjsonschema", "compile"):
             self.error(node, "fastjsonschema compile must be called immediately with a literal instance")
+        if binding in (("referencing", "Registry"), ("referencing", "Resource")):
+            self.error(node, "referencing requires direct Registry().with_resource(...).contents(...) projection")
         if binding == ("jsonschema", "Draft202012Validator"):
             self.error(node, "jsonschema validator must be used directly with .is_valid(literal instance)")
         if binding == ("cbor2", "dumps"):
@@ -6313,6 +6430,8 @@ class Compiler:
                 self.error(node, "module annotations with jsonpickle require an unshadowed __annotations__")
             if any(mod == "fastjsonschema" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with fastjsonschema require an unshadowed __annotations__")
+            if any(mod == "referencing" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with referencing require an unshadowed __annotations__")
             if any(mod == "jsonschema" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonschema require an unshadowed __annotations__")
             if any(mod == "cbor2" for mod, _ in self.imports.values()):
@@ -7282,6 +7401,7 @@ class Compiler:
                                          (self.needs_json5, "py_json5", "json5.rs"),
                                          (self.needs_cbor2, "py_cbor2", "cbor2.rs"),
                                          (self.needs_jsonschema, "py_jsonschema", "jsonschema.rs"),
+                                         (self.needs_referencing, "py_referencing", "referencing.rs"),
                                          (self.needs_fastjsonschema, "py_fastjsonschema", "fastjsonschema.rs"),
                                          (self.needs_jsonpickle, "py_jsonpickle", "jsonpickle.rs"),
                                          (self.needs_msgpack, "py_msgpack", "msgpack.rs"),

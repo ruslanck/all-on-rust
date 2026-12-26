@@ -330,6 +330,7 @@ def main():
                 "json5": ([], ["loads"]),
                 "cbor2": ([], ["dumps", "loads"]),
                 "jsonschema": ([], ["Draft202012Validator"]),
+                "referencing": ([], ["Registry", "Resource"]),
                 "fastjsonschema": ([], ["compile"]),
                 "jsonpickle": ([], ["encode"]),
                 "orjson": ([], ["dumps", "loads"]),
@@ -689,6 +690,8 @@ def main():
                     expected["required_use"] = 'encode(one positional flat typed list[int] <=4096 elements, required unpicklable=literal False); signed i128 int elements, default stdlib JSON backend spacing, result str, argument evaluated once; no bool elements, decoding, other options/hook/classes/backend mutation/files'
                 if name == "fastjsonschema":
                     expected["required_use"] = 'immediate compile(one literal schema dict)(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; scalar return unchanged, container immediate known literal key/in-range index or unshadowed len/bool; runtime type then required validation with reference exception message, no traceback parity; no nested values, references, other keywords/options, dynamic instances, stored validator/container or arbitrary loading'
+                if name == "referencing":
+                    expected["required_use"] = 'immediate Registry().with_resource(literal local ASCII urn, Resource.from_contents(inline flat literal object with exact draft2020-12 $schema) or Resource.opaque(inline flat literal object)); 1..16 registrations may chain; contents(literal known local urn) then known literal key/len/bool only; URIs <=256 ASCII bytes, rstrip # and last registration wins; <=64 unique Unicode-scalar string keys <=256 UTF-8 bytes, literal str/i128/bool/null values, aggregate key/string payload <=4096 bytes per resource; no dynamic input/storage, nesting, network, retrieval/crawl, other dialects/options/API'
                 if name == "jsonschema":
                     expected["required_use"] = 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'
                 if name == "cbor2":
@@ -7667,6 +7670,72 @@ print(e([h.heappop(a),h.heappop(a)],unpicklable=False),e(b,unpicklable=False))
                 path.write_text(decl+'print(1)\n');b=run([sys.executable,converter,path],folder)
                 assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_jsonschema' not in b.stdout
         check('jsonschema: unused imports do not embed validator',jsonschema_inert)
+        ref_header = "import referencing as r\nfrom referencing import Registry as G, Resource as R\n"
+        ref_chain = 'G().with_resource("urn:x",R.opaque({"a":1}))'
+        ref_expr=ref_chain+'.contents("urn:x")'
+        def referencing_native():
+            folder,path=case(ref_header+"""
+print(G().with_resource("urn:x",R.from_contents({"$schema":"https://json-schema.org/draft/2020-12/schema##","n":-170141183460469231731687303715884105728})).contents("urn:x#")["n"])
+print(G().with_resource("urn:x#",R.opaque({"x":True})).with_resource("urn:x##",R.opaque({"x":None})).contents("urn:x")["x"])
+print(r.Registry().with_resource("urn:z",r.Resource.opaque({"ключ":"Привет🦀"})).with_resource("urn:y",R.opaque({"k":3})).contents("urn:z#")["ключ"])
+print(len(G().with_resource("urn:x",R.opaque({})).contents("urn:x")))
+print(bool(G().with_resource("urn:x",R.opaque({"x":False})).contents("urn:x")))
+print(G().with_resource("urn:x",R.opaque({"a":True})).contents("urn:x")["a"])
+print(G().with_resource("urn:x",R.opaque({"n":170141183460469231731687303715884105727})).contents("urn:x")["n"])
+""")
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_referencing' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            expected='-170141183460469231731687303715884105728\nNone\nПривет🦀\n0\nTrue\nTrue\n170141183460469231731687303715884105727\n'.encode()
+            assert got.returncode==0 and not got.stderr and got.stdout==expected,desc(got)
+        check('referencing: literal local registry, dialect, latest wins and projections',referencing_native)
+        for statement in (
+            'G()', 'G(retrieve=None)', 'R.opaque({})', 'R.from_contents({})', ref_chain,
+            ref_expr, ref_expr+'["missing"]', ref_expr+'[1]', ref_expr+'[True]',
+            'G().contents("urn:x")["a"]',ref_chain+'.contents("urn:y")["a"]',
+            ref_chain+'.contents()','G().with_resource("urn:x",R.opaque({"n":1})).contents(uri)["n"]',
+            'G().with_resource("http://x",R.opaque({"a":1})).contents("http://x")["a"]',
+            'G().with_resource("urn:x#frag",R.opaque({"a":1})).contents("urn:x#frag")["a"]',
+            'G().with_resource("urn:Я",R.opaque({"a":1})).contents("urn:Я")["a"]',
+            'G().with_resource('+repr('urn:'+'a'*253)+',R.opaque({"a":1})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.opaque({"a":1,"a":2})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.opaque({1:2})).contents("urn:x")[1]',
+            'G().with_resource("urn:x",R.opaque({"a":1.5})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.opaque({"a":[1]})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.opaque({"a":{"b":1}})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.opaque({"a":171000000000000000000000000000000000000})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.opaque({"a":b"x"})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.from_contents({})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.from_contents({"$schema":"http://json-schema.org/draft-07/schema#","a":1})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.from_contents({"$schema":True,"a":1})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.opaque({**{"a":1}})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.opaque({"a":open("MUST_NOT_EXIST","w")})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.opaque({"a":"\\ud800"})).contents("urn:x")["a"]',
+            'G().with_resource("urn:x",R.opaque('+repr({'a':'x'*4096})+')).contents("urn:x")["a"]',
+            'len(G().with_resource("urn:x",R.opaque('+repr({'k'*257:1})+')).contents("urn:x"))',
+            'len(G().with_resource("urn:x",R.opaque('+repr({str(n):n for n in range(65)})+')).contents("urn:x"))',
+            'len(G()'+'.with_resource("urn:x",R.opaque({}))'*17+'.contents("urn:x"))',
+            'G().with_resource("urn:x",R.opaque({}),3).contents("urn:x")',
+            ref_chain+'.crawl()',
+            ref_chain+'.get_or_retrieve("urn:x")',
+            ref_chain+'.contents("urn:x",extra=True)["a"]',
+            'G(retrieve=None).with_resource("urn:x",R.opaque({"a":1})).contents("urn:x")["a"]',
+            'from referencing import *','from referencing import Specification',
+            'import referencing as print','from referencing import Registry as __annotations__',
+            'G=2','R=2',
+            'len=1\nprint(len('+ref_expr+'))',
+            'bool=1\nprint(bool('+ref_expr+'))',
+        ):
+            check('referencing: reject '+statement[:110],rejection,ref_header+statement+'\n',line=3,marker='MUST_NOT_EXIST')
+        def referencing_inert():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(ref_header+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_referencing' not in b.stdout
+        check('referencing: unused imports do not embed registry',referencing_inert)
         check("json: null/bools/integers including both i128 endpoints", positive,
               dump+'print(d(None), d(True), d(False), d(0), d(-7))\n'
               +'print(d(-170141183460469231731687303715884105728), '

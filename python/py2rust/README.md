@@ -3308,6 +3308,57 @@ integer, number, string, array, object) и/или `required`
 литералами. Эталон используется только в тестах; Rust не требует Python
 или сторонних Rust-библиотек. Windows не проверен.
 
+## referencing: подмножество referencing 0.37.0
+
+~~~python
+from referencing import Registry, Resource
+print(Registry().with_resource(
+    "urn:local:example",
+    Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema",
+                            "type": "integer"})
+).contents("urn:local:example#")["type"])
+~~~
+
+Нативная поддержка только непосредственной цепочки
+`Registry().with_resource(uri, resource).contents(uri)` с 1..16
+вызовами with_resource, включая повторную регистрацию. Все URI —
+литеральные локальные ASCII-идентификаторы формы
+`urn:[A-Za-z0-9][A-Za-z0-9_.:-]*#*`, не более 256 байт каждый.
+Это ограниченная грамматика идентификаторов, а не общий валидатор URI.
+Конечные символы # удаляются перед сравнением; последняя регистрация
+того же ключа заменяет прежнюю. В Rust выполняется поиск по всем
+зарегистрированным данным, без вычисления ответа в трансляторе.
+
+Ресурс задаётся непосредственно `Resource.opaque({...})` либо
+`Resource.from_contents({...})`; второй вариант требует точного
+литерального поля `$schema` со значением
+`https://json-schema.org/draft/2020-12/schema` (включая допустимые
+конечные #). Только плоский словарь из 0..64 уникальных Unicode-scalar
+str-ключей до 256 UTF-8 байт и литеральных значений signed i128,
+bool, None, Unicode-scalar str. Суммарная длина ключей и строковых
+значений каждого ресурса — не более 4096 UTF-8 байт. Результат
+используется непосредственно через известный литеральный str-ключ
+либо незатенённый встроенный len/bool. Неизвестные URI и ключи
+отклоняются при трансляции. Вложенные объекты, массивы, сохранение
+объектов Registry/Resource/contents, динамический ввод, другие
+диалекты, дополнительные параметры и иные API не поддерживаются.
+Строковые метаданные остаются данными: нет разрешения ссылок,
+индексации якорей, crawl, retrieve, I/O, сети или хуков.
+
+Эталон: официальный [referencing 0.37.0](https://pypi.org/project/referencing/0.37.0/)
+и его фиксированные зависимости только для сравнения на CPython 3.12.16 Linux x86_64.
+Колёса: `referencing-0.37.0-py3-none-any.whl` SHA-256
+`381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231`,
+`attrs-26.1.0-py3-none-any.whl` SHA-256
+`c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309`,
+`rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
+SHA-256 `addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab`,
+`typing_extensions-4.16.0-py3-none-any.whl` SHA-256
+`481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8`.
+Для трансляции и готового Rust не требуются эти пакеты, Python runtime
+или сторонние crate. Не заявляется эквивалентность диагностик за
+пределами подмножества. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4661,6 +4712,7 @@ python3 tests/ujson_conformance.py --reference /path/to/ujson-6.1.0-cp312-cp312-
 python3 tests/cbor2_conformance.py --reference /path/to/cbor2-6.3.0-cp312-cp312-manylinux_2_28_x86_64.whl
 python3 tests/jsonpickle_conformance.py --reference /path/to/jsonpickle-4.1.4-py3-none-any.whl
 python3 tests/jsonschema_conformance.py --reference /path/to/directory-of-six-pinned-wheels
+python3 tests/referencing_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
