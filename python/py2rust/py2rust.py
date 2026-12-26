@@ -535,6 +535,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "json5": ModuleAdapter({}, {"loads": 1}),
     "cbor2": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "jsonschema": ModuleAdapter({}, {"Draft202012Validator": 1}),
+    "fastjsonschema": ModuleAdapter({}, {"compile": 1}),
     "jsonpickle": ModuleAdapter({}, {"encode": 1}),
     "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "simplejson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
@@ -787,6 +788,7 @@ def capabilities() -> dict:
                 **({"required_use": 'packb(one positional typed str/bytes/int, optional literal bool use_bin_type, default True; payload <=4096 bytes, int [-2^63,2^64-1]); unpackb(one literal bytes <=4101 bytes, optional literal bool raw, default False; exactly one valid str/raw/bin/int scalar, payload <=4096 bytes, UTF-8 scalar str when raw=False); no collections, float/bool/null, trailing bytes, dynamic unpack, other options or APIs'} if name == "msgpack" else {}),
                 **({"required_use": 'dumps(one positional str/bytes/int/bool/None expression, optional canonical literal bool); integer primitive [-2^64,2^64-1], text UTF-8/bytes payload <=4096, shortest definite encoding for default/canonical; loads(one positional literal bytes <=4105) one complete shortest-form primitive int/bool/null/str/bytes only, payload <=4096, strict UTF-8; no tags, floats, arrays/maps, nonminimal/trailing/indefinite input, dynamic loads or other API'} if name == "cbor2" else {}),
                 **({"required_use": 'encode(one positional flat typed list[int] <=4096 elements, required unpicklable=literal False); signed i128 int elements, default stdlib JSON backend spacing, result str, argument evaluated once; no bool elements, decoding, other options/hook/classes/backend mutation/files'} if name == "jsonpickle" else {}),
+                **({"required_use": 'immediate compile(one literal schema dict)(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; scalar return unchanged, container immediate known literal key/in-range index or unshadowed len/bool; runtime type then required validation with reference exception message, no traceback parity; no nested values, references, other keywords/options, dynamic instances, stored validator/container or arbitrary loading'} if name == "fastjsonschema" else {}),
                 **({"required_use": 'immediate Draft202012Validator(one literal schema dict).is_valid(one literal scalar/flat list/flat string-key dict); schema only optional type (one of seven JSON types) and required (unique literal str list <=64), instance finite f64/i128/bool/null/Unicode-scalar str or <=64 scalar fields/items, key <=256 UTF-8 bytes, aggregate key/string payload <=4096; no nested values, references, other keywords/options, dynamic instances, stored validator or arbitrary loading'} if name == "jsonschema" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
@@ -1079,6 +1081,7 @@ class Compiler:
         self.needs_json5 = False
         self.needs_cbor2 = False
         self.needs_jsonschema = False
+        self.needs_fastjsonschema = False
         self.needs_jsonpickle = False
         self.needs_msgpack = False
         self.needs_tomli_w = False
@@ -1373,6 +1376,8 @@ class Compiler:
                 self.error(alias, "orjson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonpickle" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonpickle imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "fastjsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "fastjsonschema imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jsonschema imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cbor2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1975,6 +1980,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.fastjsonschema_call(node.value):
+                return self.fastjsonschema_projection(node.value, key)
             if self.json5_load_call(node.value):
                 return self.json5_projection(node.value, key)
             if self.ujson_load_call(node.value):
@@ -3569,6 +3576,125 @@ class Compiler:
         self.needs_cbor2 = self.needs_bytes = True
         return Value(kind, f'py_cbor2::load_{method}(b"{escaped}", {self.location(node)})')
 
+    def fastjsonschema_call(self, node: ast.AST) -> bool:
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Call)
+                and self.module_member(node.func.func) == ("fastjsonschema", "compile"))
+
+    def fastjsonschema_validate(self, node: ast.Call) -> tuple[str, object]:
+        ctor = node.func
+        if (len(ctor.args) != 1 or ctor.keywords or not isinstance(ctor.args[0], ast.Dict)
+                or len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred)):
+            self.error(node, "fastjsonschema requires immediate compile(literal schema dict)(literal instance)")
+        schema = ctor.args[0]
+        def text(value, cap):
+            if (not isinstance(value, ast.Constant) or type(value.value) is not str
+                    or any(0xd800 <= ord(c) <= 0xdfff for c in value.value)
+                    or len(value.value.encode("utf-8")) > cap):
+                self.error(value if value is not None else node, f"fastjsonschema requires literal Unicode scalar string <= {cap} UTF-8 bytes")
+            return value.value
+        kind = None
+        required = []
+        seen = set()
+        for key_node, val in zip(schema.keys, schema.values):
+            key = text(key_node, 256)
+            if key in seen or key not in {"type", "required"}:
+                self.error(key_node, "fastjsonschema schema allows only unique type and required keys")
+            seen.add(key)
+            if key == "type":
+                kind = text(val, 32)
+                if kind not in {"null", "boolean", "integer", "number", "string", "array", "object"}:
+                    self.error(val, "fastjsonschema type must name one of the seven JSON types")
+            else:
+                if not isinstance(val, ast.List) or len(val.elts) > 64:
+                    self.error(val, "fastjsonschema required must be a literal list of <=64 unique string keys")
+                required = [text(x, 256) for x in val.elts]
+                if len(required) != len(set(required)) or sum(len(k.encode("utf-8")) for k in required) > 4096:
+                    self.error(val, "fastjsonschema required keys must be unique and total <=4096 UTF-8 bytes")
+        total = 0
+        def scalar(item):
+            nonlocal total
+            if isinstance(item, ast.Constant):
+                n = item.value
+            elif (isinstance(item, ast.UnaryOp) and isinstance(item.op, (ast.UAdd, ast.USub))
+                    and isinstance(item.operand, ast.Constant) and type(item.operand.value) in (int, float)):
+                n = -item.operand.value if isinstance(item.op, ast.USub) else item.operand.value
+            else:
+                self.error(item, "fastjsonschema instance must contain literal JSON scalars only")
+            prefix = "py_fastjsonschema::Scalar::"
+            if n is None:
+                return prefix + "Null", n
+            if type(n) is bool:
+                return prefix + "Bool(" + str(n).lower() + ")", n
+            if type(n) is int:
+                if not INT_MIN <= n <= INT_MAX:
+                    self.error(item, "fastjsonschema instance integer outside signed i128 range")
+                return prefix + f"Int({n}_i128)", n
+            if type(n) is float:
+                if not math.isfinite(n):
+                    self.error(item, "fastjsonschema instance number must be finite")
+                return prefix + f"Float({n!r}_f64)", n
+            if type(n) is str:
+                st = text(item, 4096)
+                total += len(st.encode("utf-8"))
+                return prefix + f"Text({rust_string(st)})", st
+            self.error(item, "fastjsonschema instance must contain literal JSON scalars only")
+        data = node.args[0]
+        if isinstance(data, ast.List):
+            if len(data.elts) > 64:
+                self.error(data, "fastjsonschema flat instance list exceeds 64 items")
+            items = [scalar(x) for x in data.elts]
+            rendered = "py_fastjsonschema::Instance::Array(&[" + ", ".join(x[0] for x in items) + "])"
+            value = [x[1] for x in items]
+        elif isinstance(data, ast.Dict):
+            if len(data.keys) > 64:
+                self.error(data, "fastjsonschema flat instance object exceeds 64 fields")
+            pairs = []
+            value = {}
+            for k, v in zip(data.keys, data.values):
+                name = text(k, 256)
+                if name in value:
+                    self.error(k, "fastjsonschema instance object keys must be unique")
+                total += len(name.encode("utf-8"))
+                code, scalar_value = scalar(v)
+                value[name] = scalar_value
+                pairs.append(f"({rust_string(name)}, {code})")
+            rendered = "py_fastjsonschema::Instance::Object(&[" + ", ".join(pairs) + "])"
+        else:
+            code, value = scalar(data)
+            rendered = "py_fastjsonschema::Instance::Scalar(" + code + ")"
+        if total > 4096:
+            self.error(data, "fastjsonschema instance key/string payload exceeds 4096 UTF-8 bytes")
+        self.needs_fastjsonschema = True
+        t = "None" if kind is None else f"Some({rust_string(kind)})"
+        keys = ", ".join(f"({rust_string(k)}, {rust_string(repr(k))})" for k in required)
+        return f"py_fastjsonschema::validate({t}, &[{keys}], {rendered}, {self.location(node)})", value
+
+    @staticmethod
+    def fastjsonschema_scalar(code: str, value: object) -> Value:
+        kind, method = {int: (Type.INT, "int_value"), bool: (Type.BOOL, "bool_value"),
+                        str: (Type.STR, "str_value"), float: (Type.FLOAT, "float_value"),
+                        type(None): (Type.NONE, "null_value")}[type(value)]
+        return Value(kind, f"{code}.{method}()")
+
+    def fastjsonschema_projection(self, node: ast.Call, key: ast.expr) -> Value:
+        code, value = self.fastjsonschema_validate(node)
+        if type(value) is dict:
+            if not isinstance(key, ast.Constant) or type(key.value) is not str or key.value not in value:
+                self.error(key, "fastjsonschema object projection requires a known literal str key")
+            return self.fastjsonschema_scalar(f"{code}.field({rust_string(key.value)})", value[key.value])
+        if type(value) is list:
+            if isinstance(key, ast.Constant) and type(key.value) is int:
+                idx = key.value
+            elif (isinstance(key, ast.UnaryOp) and isinstance(key.op, (ast.UAdd, ast.USub))
+                    and isinstance(key.operand, ast.Constant) and type(key.operand.value) is int):
+                idx = -key.operand.value if isinstance(key.op, ast.USub) else key.operand.value
+            else:
+                self.error(key, "fastjsonschema array projection requires a literal integer index")
+            if not -len(value) <= idx < len(value):
+                self.error(key, "fastjsonschema array projection requires an in-range literal index")
+            return self.fastjsonschema_scalar(f"{code}.at({idx}_i128)", value[idx])
+        self.error(key, "fastjsonschema subscript projection requires a flat list or object result")
+
     def jsonschema_validate(self, node: ast.Call) -> Value:
         ctor = node.func.value
         if (node.func.attr != "is_valid" or len(ctor.args) != 1 or ctor.keywords
@@ -4684,6 +4810,22 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.fastjsonschema_call(node):
+            code, value = self.fastjsonschema_validate(node)
+            if type(value) in {dict, list}:
+                self.error(node, "fastjsonschema container results require immediate known key/index or len/bool")
+            return self.fastjsonschema_scalar(f"{code}.scalar()", value)
+        if (isinstance(node.func, ast.Name) and node.func.id in {"len", "bool"}
+                and len(node.args) == 1 and not node.keywords and self.fastjsonschema_call(node.args[0])
+                and len(node.args[0].args) == 1 and isinstance(node.args[0].args[0], (ast.Dict, ast.List))):
+            name = node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name, scope)):
+                self.error(node, "fastjsonschema container projection requires the unshadowed builtin len/bool")
+            code, _ = self.fastjsonschema_validate(node.args[0])
+            count = f"{code}.len()"
+            return Value(Type.INT if name == "len" else Type.BOOL,
+                         count if name == "len" else f"({count} != 0)")
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func) == ("jsonschema", "Draft202012Validator")):
             return self.jsonschema_validate(node)
@@ -5848,6 +5990,8 @@ class Compiler:
             return self.orjson_call(binding[1], node, scope)
         if binding == ("jsonpickle", "encode"):
             return self.jsonpickle_encode(node, scope)
+        if binding == ("fastjsonschema", "compile"):
+            self.error(node, "fastjsonschema compile must be called immediately with a literal instance")
         if binding == ("jsonschema", "Draft202012Validator"):
             self.error(node, "jsonschema validator must be used directly with .is_valid(literal instance)")
         if binding == ("cbor2", "dumps"):
@@ -6167,6 +6311,8 @@ class Compiler:
                 self.error(node, "module annotations with orjson require an unshadowed __annotations__")
             if any(mod == "jsonpickle" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonpickle require an unshadowed __annotations__")
+            if any(mod == "fastjsonschema" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with fastjsonschema require an unshadowed __annotations__")
             if any(mod == "jsonschema" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jsonschema require an unshadowed __annotations__")
             if any(mod == "cbor2" for mod, _ in self.imports.values()):
@@ -7136,6 +7282,7 @@ class Compiler:
                                          (self.needs_json5, "py_json5", "json5.rs"),
                                          (self.needs_cbor2, "py_cbor2", "cbor2.rs"),
                                          (self.needs_jsonschema, "py_jsonschema", "jsonschema.rs"),
+                                         (self.needs_fastjsonschema, "py_fastjsonschema", "fastjsonschema.rs"),
                                          (self.needs_jsonpickle, "py_jsonpickle", "jsonpickle.rs"),
                                          (self.needs_msgpack, "py_msgpack", "msgpack.rs"),
                                          (self.needs_simplejson_loads, "py_simplejson", "simplejson.rs"),

@@ -3256,6 +3256,58 @@ SHA-256 всех шести колёс указан в `tests/jsonschema_conform
 Сгенерированный Rust проверяет тип и наличие обязательных ключей без
 Python, сторонних crate или внешнего доступа. Windows не проверен.
 
+## fastjsonschema: подмножество 2.22.3
+
+~~~python
+import fastjsonschema as f
+from fastjsonschema import compile as make_validator
+
+print(f.compile({"type": "integer"})(2.0))  # 2.0
+print(make_validator({"type": "object", "required": ["имя"]})({"имя": "Иван"})["имя"])
+print(len(f.compile({"type": "array"})([1, 2, 3])))
+~~~
+
+Только непосредственный вызов `compile(литеральный словарь)(литеральное значение)`,
+по одному позиционному аргументу, без дополнительных параметров.
+Пустая схема или уникальные ключи `type` (один из null, boolean,
+integer, number, string, array, object) и/или `required`
+(список до 64 уникальных Unicode-строк ≤256 UTF-8 байт каждая,
+суммарно до 4096 байт). Проверка типа первой, `required` применимо
+только к объектам. Bool не является integer/number, конечный
+целочисленный float проходит integer без преобразования в int.
+
+Значение — литеральный None/bool/signed i128/конечный f64/Unicode scalar str
+или плоский список до 64 скаляров или словарь до 64 уникальных
+строковых ключей ≤256 UTF-8 байт и скалярных значений.
+Суммарная полезная нагрузка ключей и строковых значений ≤4096 байт,
+поддерживаются литеральные знаки +/− у чисел. Нативная функция
+валидирует исходное литеральное значение и возвращает его без изменений.
+Скаляр возвращается исходным типом; для контейнеров только непосредственное
+чтение известного литерального str-ключа, литерального индекса списка
+в границах (включая отрицательный), либо прямые len/bool с
+непереопределёнными встроенными функциями. Нельзя сохранить контейнер
+или скомпилированный callable. Для импорта compile используйте псевдоним,
+так как имя compile зарезервировано.
+
+Нативная проверка не выполняет произвольный код схемы и не обращается
+к сети. Для не прошедшего проверку допустимого литерала программа
+завершается с кодом 1 и диагностикой `JsonSchemaValueException: data must ...`
+с проверенным текстом эталона (отсутствующие required-ключи сортируются
+по Unicode, repr каждого литерального ключа подготовлен при переводе).
+Не заявляется совпадение traceback или объектной идентичности/алиасов.
+Неподдерживаемые схемы, динамические данные, вложенность, распаковки,
+переопределения типов, дополнительные ключевые слова/параметры,
+внешние ссылки, произвольная загрузка, другие API отклоняются при переводе.
+Не помещайте приватные данные в литералы: они сохраняются
+в сгенерированном Rust.
+
+Эталон: официальный [fastjsonschema 2.22.3](https://pypi.org/project/fastjsonschema/2.22.3/),
+колесо `fastjsonschema-2.22.3-py3-none-any.whl`, SHA-256
+`f670b443830b75aca3f00b75949efa20f4b2a80302ec7a21505c28dd54cffd43`.
+Сверка на CPython 3.12.16 Linux x86_64 с синтетическими фиксированными
+литералами. Эталон используется только в тестах; Rust не требует Python
+или сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4601,6 +4653,7 @@ python3 tests/tomli_w_conformance.py --reference /path/to/tomli_w-1.2.0-py3-none
 python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
 python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl
 python3 tests/simplejson_conformance.py --reference /path/to/simplejson-4.3.0-py3-none-any.whl
+python3 tests/fastjsonschema_conformance.py --reference /path/to/fastjsonschema-2.22.3-py3-none-any.whl
 python3 tests/json5_conformance.py --reference /path/to/json5-0.17.3-py3-none-any.whl
 python3 tests/msgpack_conformance.py --reference /path/to/msgpack-1.2.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/tomlkit_conformance.py --reference /path/to/tomlkit-0.15.3-py3-none-any.whl
