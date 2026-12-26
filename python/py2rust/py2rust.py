@@ -565,6 +565,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "tifffile": ModuleAdapter({}, {"imread": 1}),
     "png": ModuleAdapter({}, {"Reader": 1}),
     "imageio": ModuleAdapter({}, {"imread": 1}),
+    "imageio_ffmpeg": ModuleAdapter({}, {"count_frames_and_secs": 1}),
     "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
@@ -729,6 +730,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate tifffile.imread(inline io.BytesIO(one positional literal TIFF bytes)) .shape[signed literal axis -2..1], str(... .dtype), int(...[known signed literal row,column]); no stored ndarray/dtype/scalar/BytesIO source. Classic II/MM, magic42, IFD offset8 exactly ten sorted count1 tags 256/257/273/278/279 LONG, 258/259/262/277/284 SHORT with zero padding; width/height1..256, bits8/compression1/photometric1/samples1/planar1, rows=height, strip offset134, count=width*height, next IFD0, exact wire length134+pixels. Native revalidates entire wire and projects row-major grayscale8. No paths/files/network/multi-page/compression/metadata/dynamic input/other options/plugins/mutation or general TIFF decoder'} if name == "tifffile" else {}),
                 **({"required_use": "immediate Reader(bytes=literal PNG bytes).read()[0/1 or -4/-3] dimensions; [3/-1][literal greyscale/alpha/planes/bitdepth/interlace] or [3/-1]['size'][0/1/-2/-1]; unshadowed list(list(...read()[2/-2])[signed literal row index -256..255]) returns fresh list[int]. Entire PNG checked for every projection: grayscale8 color0 noninterlaced, dimensions1..256, wire <=1048576 bytes, <=1024 chunks, signature/IHDR/one or more consecutive IDAT/IEND only, no ancillary/trailing, strict CRC/zlib Adler32/default 32KiB window, filters0..4 and exact decoded row lengths, shared inflate <=4MiB. No filesystem/network/dynamic source, other options/format, stored reader/tuple/generator/meta/bytearray, arbitrary runtime or general malformed/diagnostic parity"} if name == "png" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
+                **({"required_use": "immediate count_frames_and_secs(one literal positional 'clip.avi')[signed literal 0/-2 or 1/-1] returns ordinary int frame count or float seconds; Linux x86_64 owner-private cwd0700, owned nonsymlink regular single-link fixed basename, O_PATH/NOFOLLOW verified inode reopened via procfs, bounded read-only <=4194304 bytes, no same-UID mutation/race. Strict synthetic RIFF AVI only: RIFF AVI form, LIST hdrl(avih56, LIST strl(strh56,strf40)), LIST movi of exact 00db frame chunks and no other data/index/audio; single positive-height DIB BGR24, width/height1..64, frames1..256, integer fps in 1,2,4,5,10,20,25,50,100; exact main/stream/bitmap header fields, aligned stride and frame sizes/count, duration n/fps (pinned FFmpeg hundredths). No stored tuple, other filename/paths, options, codecs, generic AVI, rendering/playback, writes, network, subprocess or runtime FFmpeg"} if name == "imageio_ffmpeg" else {}),
                 **({"required_use": "immediate imageio.v3.imread(one explicit literal PNG bytes, extension='.png', plugin='pillow' both required) .shape[signed literal axis -3..2] -> int, str(... .dtype) -> 'uint8', int(...[known signed literal row,column,channel]) -> ordinary int; no stored ndarray/dtype/NumPy scalar. Strict PNG wire <=1048576 bytes, 1..256 width/height, RGB8 noninterlaced color2, compression/filter method0, exactly signature + IHDR13 + 1..1022 consecutive IDAT (combined nonempty) + empty final IEND, max1024 chunks, CRC all chunks, no ancillary/trailing, default32KiB dictionary-free zlib with strict DEFLATE/Adler32 and exact decoded scanlines, filters0..4, row-major RGB. Literal framing/CRC/IHDR/index checked before emission; bounded native full decode validates compression/filter and scanlines. No paths/files/network, dynamic input, arbitrary plugins/options, full ndarray API or general image decoder"} if name == "imageio" else {}),
                 **({"required_use": "len(list(lex(literal, PythonLexer()))) or list(lex(...))[signed literal known in-range index][1] text or str(list(lex(...))[signed literal known in-range index][0]) token type name; exact PythonLexer() no options from pygments.lexers; source ASCII 1..4096 UTF-8 bytes, 1..16 nonblank assignment lines, CRLF/CR normalize LF, optional one terminal LF; lines SP/TAB* lowercase ASCII name [a-z][a-z0-9_]{0,63} excluding hard keywords and fixed special-name roster, SP/TAB* '=' SP/TAB* optional adjacent +/- then canonical decimal 0 or 1..64 digits starting 1..9, SP/TAB*; preserve grouped horizontal whitespace, Name/Operator/Literal.Number.Integer/Text/Text.Whitespace, one LF token each line. Only immediate projections with unshadowed list/len/str; no lexer/generator/list/tuple/token storage, dynamic source, general Python lexer, execution, I/O, options/hooks or other API"} if name == "pygments" else {}),
                 **({"required_use": 'escape(one positional typed ordinary Unicode-scalar str <=4096 UTF-8 bytes) returns bounded immutable distinct Markup; exact & < > apostrophe double-quote escapes, other scalars unchanged; escape(Markup) preserves escaped content without re-escaping (identity unsupported); inferred same-type aliases/rebind, plain str/print/interpolation, len scalar count and truth; str(Markup) loses marker and re-escape obeys ordinary-string cap; reject unsupported constructors, raw safe assertions, objects/__html__/hooks/options, comparisons/identity, concatenation/methods, indexing/iteration, markup templates, rendering, I/O; no general HTML security claim'} if name == "markupsafe" else {}),
@@ -1088,6 +1090,7 @@ class Compiler:
         self.needs_pypng = False
         self.needs_docutils = False
         self.needs_imageio = False
+        self.needs_imageio_ffmpeg = False
         self.needs_pillow = False
         self.needs_jinja2 = False
         self.needs_pygments = False
@@ -1583,6 +1586,8 @@ class Compiler:
                 self.error(alias, "pygments imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "PIL" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "PIL imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "imageio_ffmpeg" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "tifffile" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2252,6 +2257,9 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if (isinstance(node.value,ast.Call)
+                    and self.module_member(node.value.func)==("imageio_ffmpeg","count_frames_and_secs")):
+                return self.imageio_ffmpeg_projection(node.value,key)
             if (isinstance(node.value, ast.Subscript) and isinstance(node.value.value, ast.Subscript)
                     and self.pypng_read(node.value.value.value)):
                 return self.pypng_size(node.value.value, node.value.slice, key)
@@ -5583,6 +5591,22 @@ class Compiler:
         self.needs_tifffile=True
         return 'b"'+''.join(f"\\x{n:02x}" for n in wire)+'"',h,w
 
+    def imageio_ffmpeg_projection(self,node:ast.Call,key:ast.AST)->Value:
+        if (len(node.args)!=1 or node.keywords or not isinstance(node.args[0],ast.Constant)
+                or type(node.args[0].value) is not str or node.args[0].value!="clip.avi"):
+            self.error(node,"imageio_ffmpeg requires one positional literal 'clip.avi'")
+        literal=key;sign=1
+        if isinstance(literal,ast.UnaryOp) and isinstance(literal.op,(ast.USub,ast.UAdd)):
+            sign=-1 if isinstance(literal.op,ast.USub) else 1
+            literal=literal.operand
+        if not (isinstance(literal,ast.Constant) and type(literal.value) is int
+                and -2<=sign*literal.value<=1):
+            self.error(key,"imageio_ffmpeg requires known signed tuple index 0/-2 or 1/-1")
+        self.needs_imageio_ffmpeg=True
+        if sign*literal.value in (0,-2):
+            return Value(Type.INT,f"py_imageio_ffmpeg::frames({self.location(node)})")
+        return Value(Type.FLOAT,f"py_imageio_ffmpeg::seconds({self.location(node)})")
+
     def imageio_call(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("imageio","imread")
 
@@ -7712,6 +7736,8 @@ class Compiler:
             self.error(node,"Pillow requires immediate getpixel; no stored image")
         if binding == ("tifffile","imread"):
             self.error(node,"tifffile requires immediate shape/dtype/int(pixel) projection")
+        if binding == ("imageio_ffmpeg", "count_frames_and_secs"):
+            self.error(node,"imageio_ffmpeg requires immediate [0] frame count or [1] seconds projection")
         if binding == ("imageio", "imread"):
             self.error(node,"imageio.v3.imread requires immediate indexed shape or str(dtype) or int(pixel) projection")
         if binding == ("png", "Reader"):
@@ -8405,6 +8431,8 @@ class Compiler:
                 self.error(node, "module annotations with PIL require an unshadowed __annotations__")
             if any(mod == "tifffile" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with tifffile require an unshadowed __annotations__")
+            if any(mod == "imageio_ffmpeg" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with imageio_ffmpeg require an unshadowed __annotations__")
             if any(mod == "imageio" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with imageio require an unshadowed __annotations__")
             if any(mod == "png" for mod, _ in self.imports.values()):
@@ -9417,6 +9445,7 @@ class Compiler:
                                          (self.needs_imageio or self.needs_pypng, "py_png_decode", "png_decode.rs"),
                                          (self.needs_pypng, "py_pypng", "pypng.rs"),
                                          (self.needs_imageio, "py_imageio", "imageio.rs"),
+                                         (self.needs_imageio_ffmpeg, "py_imageio_ffmpeg", "imageio_ffmpeg.rs"),
                                          (self.needs_tifffile, "py_tifffile", "tifffile.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),

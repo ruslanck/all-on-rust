@@ -4572,6 +4572,55 @@ RowsPerStrip=height, StripByteCounts=width*height, next IFD0.
 пикселей, размеров, dtype в Rust 1.96 debug/optimized; готовый Rust
 не требует Python/NumPy и сторонних библиотек. Windows не проверен.
 
+## ImageIO-FFmpeg: ограниченный нативный счётчик кадров AVI (0.8.2)
+
+~~~python
+from imageio_ffmpeg import count_frames_and_secs
+print(count_frames_and_secs('clip.avi')[0])
+print(count_frames_and_secs('clip.avi')[1])
+~~~
+
+Один позиционный литерал строго 'clip.avi', непосредственная проекция
+[0]/[-2] числа кадров (обычный int) или [1]/[-1] длительности
+(обычный float); signed literal + также допустим, bool/выражения/срезы
+и хранимый кортеж не поддерживаются. Для исполнения требуется Linux
+x86_64 и локальный синтетический клип в текущем каталоге владельца
+строго с mode 0700. Файл принадлежит текущему euid, regular,
+без symlink/hardlink (nlink=1), не более 4194304 байт; O_PATH/NOFOLLOW
+проверяет entry без открытия FIFO/device. Проверенный inode повторно
+открывается для чтения через локальный procfs /proc/self/fd,
+проверяются идентичность, размер и времена изменений до/после чтения.
+Без записи, сети, произвольных путей или подпроцессов; не допускается
+изменение файла/каталога одновременно тем же UID. Трансляция не
+открывает clip.avi. Другие платформы диагностируются нативно.
+
+Только точный синтетический RIFF AVI form: LIST hdrl с avih (56 байт),
+LIST strl со strh (56) и strf (40), далее LIST movi с ровно n chunks
+00db и без остального (нет idx1, аудио, metadata/JUNK, trailing data).
+Width/height 1..64, n 1..256, fps один из 1,2,4,5,10,20,25,50,100.
+24-bit BGR bottom-up DIB (видс/handler 'DIB '), строка выровнена до
+4 байт, точный размер frame = stride*height. Native Rust проверяет
+все поля заголовков, declared RIFF/chunk lengths, размеры кадров и
+фактическое число кадров. avih: microseconds=1000000/fps,
+maxbytes=frame_size*fps, streams=1, suggested_buffer=frame_size,
+totalframes=n, размеры w,h, прочие поля 0. strh: vids/DIB, scale=1,
+rate=fps,length=n,suggested_buffer=frame_size,quality=0xffffffff,
+rcFrame=(0,0,w,h), прочие поля 0. strf: BITMAPINFOHEADER size40,
+positive w,h, planes1, bitcount24, compression0,
+sizeImage=frame_size, прочее0. Длительность n/fps, для этих fps
+точность сотых секунды соответствует эталону. Это не универсальный
+AVI parser или видеодекодер, не поддержка FFmpeg runtime, кодеков,
+metadata, произвольных файлов, конвертации, воспроизведения или API.
+
+Эталон: официальный [imageio-ffmpeg 0.8.2](https://pypi.org/project/imageio-ffmpeg/0.8.2/),
+wheel `imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl`, SHA-256
+`4749aa8d7c46c0c194373e97d0dba0b8cee66cd1c4fcea84a91ac37d46f79dc1`.
+Включённый эталонный FFmpeg `ffmpeg-linux-x86_64-v9.0.2`, SHA-256
+`0d709a0bed1a43f24cd2c420878c63afea4580671b6949ad19ed124572f3bc3d`,
+запускался только для сравнения самостоятельно созданных синтетических
+клипов CPython 3.12.16; Rust 1.96 Linux x86_64. Сгенерированная
+программа не требует FFmpeg, Python или сторонних crate.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5952,6 +6001,7 @@ python3 tests/docutils_conformance.py --reference /path/to/docutils-0.23.2-py3-n
 python3 tests/imageio_conformance.py --reference /path/to/imageio-2.38.2-py3-none-any.whl --pillow /path/to/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/tifffile_conformance.py --reference /path/to/pinned-tifffile-numpy-wheels-directory
 python3 tests/pypng_conformance.py --reference /path/to/pypng-0.20220715.0-py3-none-any.whl
+python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl
