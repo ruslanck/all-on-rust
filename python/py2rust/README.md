@@ -3592,6 +3592,52 @@ TAB/LF в атрибутах — в пробел; пробелы атрибут�
 для тестов, готовый Rust не требует Python или сторонних crate.
 Windows не проверен.
 
+## defusedxml: ограниченное ElementTree.fromstring (0.7.1)
+
+~~~python
+from defusedxml.ElementTree import fromstring
+print(fromstring("<book id='7'>Русский текст<child/>tail</book>", forbid_dtd=True).tag)
+print(fromstring("<book id='7'>Русский текст<child/>tail</book>").text)
+print(fromstring("<book id='7'/>").get("id"))
+print(fromstring("<book/>").text is None)
+~~~
+
+Один позиционный литерал str с Unicode scalar values, не более 65536
+байт UTF-8, и необязательный точный литеральный `forbid_dtd=True`.
+Принимается обычное корректное XML-дерево с одним корнем; пробелы,
+табуляции и переводы строк до/после корня допустимы. Глубина от 1
+до 32, максимум 4096 элементов, до 32 уникальных атрибутов на
+элемент. Имена строго ASCII `[A-Za-z_][A-Za-z0-9_-]{0,127}`;
+значения атрибутов заключены в одинарные или двойные кавычки.
+Переводы строк CRLF и CR нормализуются в LF, пробелы в атрибутах
+нормализуются согласно XML 1.0 (LF/TAB становятся SP). Допустимы
+прямые Unicode scalar values XML 1.0. Вложенные элементы проверяются
+полностью. Только непосредственные проекции корня `.tag` (str),
+`.text` (первая порция текста до первого дочернего элемента или
+None при отсутствии) и `.get(литеральное простое ASCII имя)`
+(str или None при отсутствии). Текст хвостов и потомков не
+включается в `.text`. Не поддерживаются хранение XML-объекта,
+динамические данные, прочие параметры/методы, namespace, чтение
+файлов или сетевые операции.
+
+Транслятор проверяет грамматику без XML-бэкенда; Rust повторно
+разбирает исходный литерал с теми же пределами. Все DTD (даже
+пустые), ссылки на сущности и символы (включая встроенные
+amp/lt/gt/apos/quot), XML-декларации, PI, комментарии, CDATA,
+namespace, XInclude, неподдерживаемые символы и некорректный XML
+отклоняются до вывода Rust и независимо в нативном парсере.
+Ни один механизм разрешения ссылок не реализован. У эталонной
+библиотеки forbid_dtd по умолчанию False, здесь DTD всегда
+запрещены. Это более узкая грамматика, а не эквивалентность
+всего defusedxml, всех исключений или его политики безопасности.
+Не помещайте секреты в литералы.
+
+Эталон: официальный [defusedxml 0.7.1](https://pypi.org/project/defusedxml/0.7.1/),
+`defusedxml-0.7.1-py2.py3-none-any.whl`, SHA-256
+`a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61`.
+Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
+без установки; Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4951,6 +4997,7 @@ python3 tests/rpds_conformance.py --reference-wheel /path/to/rpds_py-2026.9.1-cp
 python3 tests/jsonpatch_conformance.py --reference-dir /path/to/pinned-wheels
 python3 tests/xmltodict_conformance.py --reference /path/to/xmltodict-1.1.1-py3-none-any.whl
 python3 tests/jmespath_conformance.py --reference /path/to/jmespath-1.1.0-py3-none-any.whl
+python3 tests/defusedxml_conformance.py --reference /path/to/defusedxml-0.7.1-py2.py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

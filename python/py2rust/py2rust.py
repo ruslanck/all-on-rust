@@ -290,6 +290,8 @@ COLORAMA_CONSTANTS = {
     for namespace, palette in COLORAMA_CODES.items() for name, code in palette.items()
 }
 
+DEFUSEDXML_IMPORT = "defusedxml.ElementTree"
+DEFUSEDXML_PACKAGE = ("defusedxml", "<package>")
 XML_IMPORT = "xml.etree.ElementTree"
 XML_PACKAGE = ("xml", "<package>")
 XML_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,127}")
@@ -529,6 +531,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "html": ModuleAdapter({}, {"escape": 1}),
     "http": ModuleAdapter({}, {"HTTPStatus": 1}),
     "xml": ModuleAdapter({}, {"fromstring": 1}),
+    "defusedxml": ModuleAdapter({}, {"fromstring": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "json": ModuleAdapter({}, {"dumps": 1}),
     "msgspec": ModuleAdapter({}, {"encode": 1, "decode": 1}),
@@ -682,6 +685,7 @@ def capabilities() -> dict:
                 **({"required_use": "escape(one positional str, optional literal bool quote default True; second positional or keyword); no unescape"}
                    if name == "html" else {}),
                 **({"required_use": XML_REQUIRED_USE} if name == "xml" else {}),
+                **({"required_use": 'immediate defusedxml.ElementTree.fromstring(one positional valid literal plain XML str <=65536 UTF-8 bytes, optional exact forbid_dtd=True).tag/.text/get(simple literal ASCII attribute name); root depth1 max depth32, <=4096 elements, <=32 unique attrs/element, ASCII names [A-Za-z_][A-Za-z0-9_-]{0,127}, XML 1.0 allowed scalars, EOL/attribute whitespace normalization; root text before first child or None, absent attribute None; all references, DTD, namespaces, other markup, dynamic input, malformed XML, I/O, stored elements and other API rejected; narrower grammar, not general defusedxml security equivalence'} if name == "defusedxml" else {}),
                 **({"required_use": EMAIL_REQUIRED_USE} if name == "email" else {}),
                 **({"required_use": URLLIB_REQUIRED_USE} if name == "urllib" else {}),
                 **({"required_use": HTTP_REQUIRED_USE} if name == "http" else {}),
@@ -1023,6 +1027,7 @@ class Compiler:
         self.needs_re = False
         self.needs_html = False
         self.needs_xml = False
+        self.needs_defusedxml = False
         self.needs_email = False
         self.needs_urllib = False
         self.needs_http = False
@@ -1253,6 +1258,11 @@ class Compiler:
                     continue
                 if alias.name == "concurrent":
                     self.error(alias, f"import the supported {CONCURRENT_IMPORT} module explicitly")
+                if alias.name == DEFUSEDXML_IMPORT:
+                    bindings.append((alias, ("defusedxml", None) if alias.asname else DEFUSEDXML_PACKAGE))
+                    continue
+                if alias.name == "defusedxml":
+                    self.error(alias, f"import the supported {DEFUSEDXML_IMPORT} module explicitly")
                 if alias.name == XML_IMPORT:
                     bindings.append((alias, ("xml", None) if alias.asname else XML_PACKAGE))
                     continue
@@ -1337,6 +1347,11 @@ class Compiler:
                     if alias.name != "futures":
                         self.error(alias, "concurrent exposes only the futures module in this subset")
                     bindings.append((alias, ("concurrent", None)))
+            elif module == "defusedxml":
+                for alias in node.names:
+                    if alias.name != "ElementTree":
+                        self.error(alias, "defusedxml exposes only the ElementTree module in this subset")
+                    bindings.append((alias, ("defusedxml", None)))
             elif module == "xml.etree":
                 for alias in node.names:
                     if alias.name != "ElementTree":
@@ -1365,7 +1380,7 @@ class Compiler:
             else:
                 if module == "xml":
                     self.error(node, f"import from the supported {XML_IMPORT} module explicitly")
-                canonical = {XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
+                canonical = {DEFUSEDXML_IMPORT: "defusedxml", XML_IMPORT: "xml", EMAIL_IMPORT: "email", URLLIB_IMPORT: "urllib", CONCURRENT_IMPORT: "concurrent", MATPLOTLIB_IMPORT: "matplotlib", RICH_IMPORT: "rich", BOLTONS_IMPORT: "boltons", BABEL_IMPORT: "babel", PACKAGING_IMPORT: "packaging", DATEUTIL_IMPORT: "dateutil"}.get(module, module)
                 adapter = self.validate_module(node, canonical)
                 for alias in node.names:
                     if (alias.name not in adapter.constants and alias.name not in adapter.functions
@@ -1376,7 +1391,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (DEFUSEDXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding == MSGSPEC_PACKAGE and alias.name == "msgspec.json":
                 name = "msgspec"
             if binding == RUAMEL_PACKAGE:
@@ -1409,6 +1424,8 @@ class Compiler:
                 self.error(alias, "jsonpointer imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "xmltodict" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "xmltodict imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "defusedxml" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "defusedxml imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jmespath" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jmespath imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jsonschema" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1659,7 +1676,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (DEFUSEDXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1667,6 +1684,10 @@ class Compiler:
                 binding = self.imports.get(receiver.id)
                 if binding is not None and binding[1] is None:
                     return binding[0], node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "ElementTree"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == DEFUSEDXML_PACKAGE):
+                return "defusedxml", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "ElementTree"
                     and isinstance(receiver.value, ast.Attribute) and receiver.value.attr == "etree"
                     and isinstance(receiver.value.value, ast.Name)
@@ -1831,6 +1852,12 @@ class Compiler:
             items = [self.require(self.expr(e, scope), Type.INT, e) for e in node.elts]
             return Value(Type.INT_LIST, f"py_rt::IntList::new(vec![{', '.join(items)}])")
         if isinstance(node, ast.Attribute):
+            if (isinstance(node.value, ast.Call)
+                    and self.module_member(node.value.func) == ("defusedxml", "fromstring")):
+                if node.attr not in ("tag", "text"):
+                    self.error(node, "defusedxml requires immediate .tag, .text or .get(literal key)")
+                code = self.defusedxml_parse(node.value)
+                return Value(Type.STR if node.attr == "tag" else Type.XML_TEXT, f"{code}.{node.attr}()")
             namespace = self.module_member(node.value)
             if namespace is not None and namespace[0] == "colorama" and namespace[1] in COLORAMA_CODES:
                 name = namespace[1] + "." + node.attr
@@ -4813,6 +4840,84 @@ class Compiler:
             self.error(node, f"unsupported INI line {line_num}; use unindented sections and key=value options")
         return rust_string(text)
 
+    def defusedxml_parse(self, node: ast.Call) -> str:
+        # Validate the entire grammar without invoking an XML backend on the input.
+        # The emitted native parser independently enforces the same limits.
+        if (len(node.args) != 1 or isinstance(node.args[0], ast.Starred)
+                or (node.keywords and (len(node.keywords) != 1
+                    or node.keywords[0].arg != "forbid_dtd"
+                    or not isinstance(node.keywords[0].value, ast.Constant)
+                    or node.keywords[0].value.value is not True))):
+            self.error(node, "defusedxml requires one positional literal XML str, optional forbid_dtd=True")
+        arg = node.args[0]
+        if (not isinstance(arg, ast.Constant) or type(arg.value) is not str
+                or len(arg.value) > 65536
+                or any(0xd800 <= ord(c) <= 0xdfff for c in arg.value)
+                or len(arg.value.encode("utf-8")) > 65536):
+            self.error(arg, "defusedxml requires a Unicode scalar XML literal <=65536 UTF-8 bytes")
+        source = arg.value
+        st = source.replace("\r\n", "\n").replace("\r", "\n")
+        if "&" in st or any(not (ord(c) in (9,10) or 32 <= ord(c) <= 0xd7ff
+                       or 0xe000 <= ord(c) <= 0xfffd or 0x10000 <= ord(c) <= 0x10ffff) for c in st):
+            self.error(arg, "defusedxml restricted XML forbids all references and disallowed XML scalars")
+        stack = []
+        root = False
+        at = elements = 0
+        # The accepted token grammar has no productions for declarations, entities,
+        # namespaces, comment/CDATA/PI or any file/network input.
+        name_re = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,127}")
+        space_re = re.compile(r"[ \t\n]*")
+        attr_re = re.compile(r"""([A-Za-z_][A-Za-z0-9_-]{0,127})[ \t\n]*=[ \t\n]*(?:"([^"<]*)"|'([^'<]*)')""")
+        while at < len(st):
+            if st[at] != "<":
+                end = st.find("<", at)
+                if end < 0:
+                    end = len(st)
+                segment = st[at:end]
+                if (not stack and segment.strip(" \t\n")) or "]]>" in segment:
+                    self.error(arg, "defusedxml unexpected XML text outside root or CDATA terminator")
+                at = end
+                continue
+            if st.startswith("</", at):
+                end_name = name_re.match(st, at + 2)
+                if not end_name or not stack or stack[-1] != end_name.group():
+                    self.error(arg, "defusedxml mismatched or invalid XML end tag")
+                at = space_re.match(st, end_name.end()).end()
+                if at >= len(st) or st[at] != ">":
+                    self.error(arg, "defusedxml malformed XML end tag")
+                stack.pop()
+                at += 1
+                continue
+            if not stack and root:
+                self.error(arg, "defusedxml exactly one XML root is required")
+            start_name = name_re.match(st, at + 1)
+            if not start_name:
+                self.error(arg, "defusedxml expected plain XML start tag, no DTD or other markup")
+            elements += 1
+            if len(stack) >= 32 or elements > 4096:
+                self.error(arg, "defusedxml XML depth or element count limit exceeded")
+            root = True
+            at = start_name.end()
+            attrs = set()
+            while True:
+                sep = space_re.match(st, at).end()
+                if st.startswith("/>", sep):
+                    at = sep + 2
+                    break
+                if st.startswith(">", sep):
+                    at = sep + 1
+                    stack.append(start_name.group())
+                    break
+                attr = attr_re.match(st, sep) if sep > at else None
+                if not attr or attr[1] == "xmlns" or attr[1] in attrs or len(attrs) == 32:
+                    self.error(arg, "defusedxml malformed, duplicate, namespace or excessive XML attributes")
+                attrs.add(attr[1])
+                at = attr.end()
+        if stack or not root:
+            self.error(arg, "defusedxml incomplete or absent XML root")
+        self.needs_defusedxml = True
+        return f"py_defusedxml::fromstring({rust_string(source)}, {self.location(node)})"
+
     def xml_fromstring(self, node: ast.Call) -> Value:
         if len(node.args) != 1 or node.keywords:
             self.error(node, "XML fromstring needs one positional XML str literal")
@@ -5455,6 +5560,15 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("defusedxml", "fromstring")):
+            if (node.func.attr != "get" or len(node.args) != 1 or node.keywords
+                    or not isinstance(node.args[0], ast.Constant)
+                    or type(node.args[0].value) is not str
+                    or not XML_NAME.fullmatch(node.args[0].value)):
+                self.error(node, "defusedxml requires immediate .get(one literal simple ASCII attribute name)")
+            code = self.defusedxml_parse(node.func.value)
+            return Value(Type.XML_TEXT, f"{code}.get({rust_string(node.args[0].value)})")
         if (isinstance(node.func, ast.Name) and node.func.id in {"len", "bool"}
                 and len(node.args) == 1 and not node.keywords and self.jsonpointer_call(node.args[0])):
             name = node.func.id
@@ -6430,6 +6544,8 @@ class Compiler:
             self.error(node, "inspect.signature requires immediate str(inspect.signature(f))")
         if binding == ("graphlib", "TopologicalSorter"):
             self.error(node, "use tuple(graphlib.TopologicalSorter(literal graph).static_order()) immediately")
+        if binding == ("defusedxml", "fromstring"):
+            self.error(node, "defusedxml requires immediate .tag, .text or .get(literal key); no stored elements")
         if binding == ("xml", "fromstring"):
             return self.xml_fromstring(node)
         if binding == ("email", "format_datetime"):
@@ -7057,6 +7173,8 @@ class Compiler:
                 self.error(node, "module annotations with jsonpointer require an unshadowed __annotations__")
             if any(mod == "xmltodict" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with xmltodict require an unshadowed __annotations__")
+            if any(mod == "defusedxml" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with defusedxml require an unshadowed __annotations__")
             if any(mod == "jmespath" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jmespath require an unshadowed __annotations__")
             if any(mod == "jsonschema" for mod, _ in self.imports.values()):
@@ -8047,6 +8165,7 @@ class Compiler:
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_xml, "py_xml", "xml.rs"),
+                                         (self.needs_defusedxml, "py_defusedxml", "defusedxml.rs"),
                                          (self.needs_email, "py_email", "email_datetime.rs"),
                                          (self.needs_urllib, "py_urllib", "urllib_quote.rs"),
                                          (self.needs_http, "py_http", "http_status.rs"),
