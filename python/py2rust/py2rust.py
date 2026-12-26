@@ -607,6 +607,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
+    "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "markdown": ModuleAdapter({}, {"markdown": 1}),
     "markupsafe": ModuleAdapter({}, {"escape": 1}),
     "cssselect": ModuleAdapter({}, {"GenericTranslator": 0}),
@@ -797,6 +798,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate imageio.v3.imread(one explicit literal PNG bytes, extension='.png', plugin='pillow' both required) .shape[signed literal axis -3..2] -> int, str(... .dtype) -> 'uint8', int(...[known signed literal row,column,channel]) -> ordinary int; no stored ndarray/dtype/NumPy scalar. Strict PNG wire <=1048576 bytes, 1..256 width/height, RGB8 noninterlaced color2, compression/filter method0, exactly signature + IHDR13 + 1..1022 consecutive IDAT (combined nonempty) + empty final IEND, max1024 chunks, CRC all chunks, no ancillary/trailing, default32KiB dictionary-free zlib with strict DEFLATE/Adler32 and exact decoded scanlines, filters0..4, row-major RGB. Literal framing/CRC/IHDR/index checked before emission; bounded native full decode validates compression/filter and scanlines. No paths/files/network, dynamic input, arbitrary plugins/options, full ndarray API or general image decoder"} if name == "imageio" else {}),
                 **({"required_use": "len(list(lex(literal, PythonLexer()))) or list(lex(...))[signed literal known in-range index][1] text or str(list(lex(...))[signed literal known in-range index][0]) token type name; exact PythonLexer() no options from pygments.lexers; source ASCII 1..4096 UTF-8 bytes, 1..16 nonblank assignment lines, CRLF/CR normalize LF, optional one terminal LF; lines SP/TAB* lowercase ASCII name [a-z][a-z0-9_]{0,63} excluding hard keywords and fixed special-name roster, SP/TAB* '=' SP/TAB* optional adjacent +/- then canonical decimal 0 or 1..64 digits starting 1..9, SP/TAB*; preserve grouped horizontal whitespace, Name/Operator/Literal.Number.Integer/Text/Text.Whitespace, one LF token each line. Only immediate projections with unshadowed list/len/str; no lexer/generator/list/tuple/token storage, dynamic source, general Python lexer, execution, I/O, options/hooks or other API"} if name == "pygments" else {}),
                 **({"required_use": 'escape(one positional typed ordinary Unicode-scalar str <=4096 UTF-8 bytes) returns bounded immutable distinct Markup; exact & < > apostrophe double-quote escapes, other scalars unchanged; escape(Markup) preserves escaped content without re-escaping (identity unsupported); inferred same-type aliases/rebind, plain str/print/interpolation, len scalar count and truth; str(Markup) loses marker and re-escape obeys ordinary-string cap; reject unsupported constructors, raw safe assertions, objects/__html__/hooks/options, comparisons/identity, concatenation/methods, indexing/iteration, markup templates, rendering, I/O; no general HTML security claim'} if name == "markupsafe" else {}),
+                **({"required_use": 'markdownify(one positional literal Unicode str), exact whole one lowercase strong/b/em/i tag pair, no attrs/nesting/exterior text. Input<=4096 UTF8 bytes, decoded text0..256 scalars, raw ASCII32..126 excluding angle brackets, ampersand, slash/backslash, colon/@, square brackets/backtick; U+00A1..00FF and U+0400..04FF only. Exact nonrecursive entities &amp; &quot; &#39; (no other/raw ampersand). Collapse ASCII space runs, empty/all spaces -> empty, retain one leading/trailing ASCII space for nonempty; wrap core ** for strong/b or * for em/i, escape each * and _ with backslash. Exact static/native parser, no arbitrary HTML, markup/options/nesting, URI/links/resources/dynamic input/kwargs/files/network'} if name == "markdownify" else {}),
                 **({"required_use": "markdown(one positional literal Unicode-scalar str <=4096 UTF-8 bytes); CRLF/CR normalize LF, <=64 normalized lines, blank line 0..3 ASCII spaces; ATX headings col0 1..6 hashes + ASCII space(s) + nonempty plain text, trim body ASCII spaces, optional 1..6 closing hashes after space(s) at line end; plain paragraph lines no indent, <=1 trailing space, group by blank line/heading, preserve soft LF; reject leading -+>= or decimal digits+'. ' in paragraph, inline markup chars #*_backtick[]backslash~, URL-like substrings :// www. mailto: file: http: https: ftp: (case-insensitive), '<' only before ASCII space, '&' only before ASCII space or end (after heading trim); reject controls except LF/CR incl DEL, non-ASCII whitespace, entities, raw HTML, links, extensions/kwargs/dynamic input/other syntax; emit escaped HTML text, no rendering or I/O"} if name == "markdown" else {}),
                 **({"required_use": "immediate GenericTranslator().css_to_xpath(one positional typed str expression); default descendant-or-self:: prefix only; ASCII selector 1..1024 bytes, one compound optional tag identifier or '*', 0..16 class/id qualifiers (at least tag or qualifier), identifiers [A-Za-z_][A-Za-z0-9_-]{0,63}; exact left-associative case-preserving XPath string, literal invalid grammar rejected at translation, dynamic invalid selector native diagnostic; no whitespace/combinators/groups/namespaces/escapes/attributes/pseudo, XPath evaluation, stored translator, kwargs/options or other API"} if name == "cssselect" else {}),
                 **({"required_use": "immediate len(select(literal tag.class, BeautifulSoup(literal HTML str <=65536 UTF-8 bytes,'html.parser'))) or select(...)[known literal signed i128 index].get_text(); exact 2 positional args, tag one of div/span/section/article/main/p/b/i/em/strong/ul/ol/li/h1..h6/a, class [A-Za-z_][A-Za-z0-9_-]{0,63} case-sensitive; balanced paired lowercase tags, max depth32/4096 tags/32 unique quoted attrs per tag, lowercase ASCII attr names <=64, Unicode-scalar text (reject ASCII controls other than TAB/LF/CR/FF, including DEL), class split Python Unicode whitespace, descendant text in document order with bs4 ASCII-whitespace-only runs normalized LF or SP; no entities, self-closing/void/raw-text tags, namespaces, other markup, malformed/dynamic input, stored DOM, full CSS or other API"} if name == "soupsieve" else {}),
@@ -1190,6 +1192,7 @@ class Compiler:
         self.needs_markdown_it = False
         self.needs_mistune = False
         self.needs_cssselect2 = False
+        self.needs_markdownify = False
         self.needs_markdown = False
         self.needs_markupsafe = False
         self.needs_html5lib = False
@@ -1759,6 +1762,8 @@ class Compiler:
                 self.error(alias,"imageio_ffmpeg imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "imageio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "markdownify" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"markdownify imports need a public ASCII name not shadowing builtins")
             if binding[0] == "vobject" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"vobject imports need a public ASCII name not shadowing builtins")
             if binding[0] == "icalendar" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8689,6 +8694,35 @@ class Compiler:
             source=self.require(val,Type.STR,arg)
             self.needs_markupsafe=True
             return Value(Type.MARKUP,f"py_markupsafe::escape({source}, {self.location(node)})")
+        if binding == ("markdownify","markdownify"):
+            invalid="markdownify outside bounded single emphasis tag grammar"
+            if (len(node.args)!=1 or node.keywords or not isinstance(src:=node.args[0],ast.Constant) or type(src.value) is not str):
+                self.error(node,"markdownify requires one positional literal Unicode str")
+            source=src.value
+            try:size=len(source.encode("utf-8"))
+            except UnicodeError:self.error(src,invalid)
+            if size>4096:self.error(src,invalid)
+            body=None
+            for tag in ("strong","b","em","i"):
+                start="<"+tag+">";end="</"+tag+">"
+                if source.startswith(start) and source.endswith(end):
+                    body=source[len(start):-len(end)];break
+            if body is None:self.error(src,invalid)
+            ix=count=0
+            while ix<len(body):
+                c=body[ix];count+=1
+                if count>256:self.error(src,invalid)
+                if c=="&":
+                    entity=next((e for e in ("&amp;","&quot;","&#39;") if body.startswith(e,ix)),None)
+                    if entity is None:self.error(src,invalid)
+                    ix+=len(entity)
+                else:
+                    n=ord(c)
+                    if not (32<=n<=126 or 0xa1<=n<=0xff or 0x400<=n<=0x4ff) or c in "<>&/\\:@[]`":
+                        self.error(src,invalid)
+                    ix+=1
+            self.needs_markdownify=True
+            return Value(Type.STR,f"py_markdownify::markdownify({rust_string(source)}, {self.location(node)})")
         if binding == ("markdown", "markdown"):
             return self.markdown_render(node)
         if binding == ("chess", "Board"):
@@ -11045,6 +11079,7 @@ class Compiler:
                                          (self.needs_mistune, "py_mistune", "mistune.rs"),
                                          (self.needs_cssselect2, "py_cssselect2", "cssselect2.rs"),
                                          (self.needs_markdown, "py_markdown", "markdown.rs"),
+                                         (self.needs_markdownify, "py_markdownify", "markdownify.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
                                          (self.needs_html5lib, "py_html5lib", "html5lib.rs"),
                                          (self.needs_cssselect, "py_cssselect", "cssselect.rs"),

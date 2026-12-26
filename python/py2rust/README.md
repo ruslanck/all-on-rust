@@ -5728,6 +5728,59 @@ Unfolded ASCII-case-insensitive substring quoted-printable отклоняетс�
 vobject, dateutil, six, pytz, tzdata или сторонних Rust-библиотек.
 Windows не проверен.
 
+## markdownify: один HTML emphasis tag в Markdown (1.2.4)
+
+~~~python
+from markdownify import markdownify
+print(markdownify("<strong>Привет &amp; Café</strong>"))
+print(markdownify("<em>a*b_c</em>"))
+~~~
+
+`import markdownify [as m]`, `from markdownify import markdownify [as M]`.
+Только один позиционный литерал обычного Unicode str, до4096 UTF8 байт.
+Точно одна от начала до конца пара строчных тегов strong/b/em/i,
+без attributes, nesting, дополнительного текста снаружи, других HTML
+tags или синтаксиса. Результат обычный нативный str.
+
+Допускаются 0..256 декодированных Unicode scalars: raw ASCII32..126
+кроме angle brackets, ampersand, slash/backslash, colon/@, square
+brackets/backtick; U+00A1..00FF (NBSP исключён), U+0400..04FF
+(кириллица). Raw controls, newlines, другое Unicode и whitespace
+отклоняются. Ampersand только в точных entities `&amp;`, `&quot;`,
+`&#39;`; однократное нерекурсивное декодирование. Нет других
+entities/сырого &, произвольной HTML-разметки, URL/links, ресурсов,
+файлов, сети, HTML execution, DOM или kwargs.
+
+ASCII space runs сжимаются до одного пробела; пустое тело или
+тело из одних пробелов дают пустую строку. Непустой текст
+сохраняет ровно один начальный/конечный ASCII space если он был;
+core обёрнут `**` (strong/b) либо `*` (em/i), каждый literal
+`*` и `_` в core экранируется обратным слешем. Остальной
+допустимый текст сохраняется. Например `<em>a*b_c</em>` даёт
+`*a\*b\_c*`. Не заявлена общая реализация HTML-to-Markdown
+или поддержка всех опций markdownify.
+
+Точная статическая проверка всего литерала перед трансляцией и
+независимо реализованный нативный parser guard. Неизвестный тег,
+атрибуты, malformed/unknown entity, недопустимые символы, overcap
+или динамический источник отклоняются атомарно; реальные нативные
+guard tests проверяют ValueError на отклоняемых синтетических
+литералах. Эталон выполняет только допустимые безопасные
+синтетические фрагменты, без внешнего HTML/ресурсов.
+
+Эталон: официальный [markdownify 1.2.4](https://pypi.org/project/markdownify/1.2.4/)
+и закреплённые колёса:
+
+- `markdownify-1.2.4-py3-none-any.whl`, SHA-256 `e0375484fdd2bb007e86779fe34c59673d0011b14f8299953aaf0bf092269220`
+- `beautifulsoup4-4.15.0-py3-none-any.whl`, SHA-256 `d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9`
+- `soupsieve-4.1.6-py3-none-any.whl`, SHA-256 `85558f511c7d71e6695637939f3ff5997d54100abeca44df0d02903fe9368808`
+- `typing_extensions-4.16.0-py3-none-any.whl`, SHA-256 `481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8`
+
+CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
+Выходной код не требует Python, markdownify, BeautifulSoup,
+soupsieve, typing_extensions или сторонних Rust-библиотек.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -7100,6 +7153,7 @@ python3 tests/soupsieve_conformance.py --reference /path/to/soupsieve-4.1.6-py3-
 python3 tests/html5lib_conformance.py --reference /path/to/html5lib-1.1-py2.py3-none-any.whl --six /path/to/six-1.17.0-py2.py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/cssselect_conformance.py --reference /path/to/cssselect-1.6.0-py3-none-any.whl
 python3 tests/cssselect2_conformance.py --reference /path/to/cssselect2-0.10.1-py3-none-any.whl --tinycss2 /path/to/tinycss2-1.5.1-py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
+python3 tests/markdownify_conformance.py --reference /path/to/pinned-markdownify-wheels-directory
 python3 tests/markdown_conformance.py --reference /path/to/markdown-3.11.4-py3-none-any.whl
 python3 tests/markdown_it_conformance.py --reference /path/to/markdown_it_py-4.4.0-py3-none-any.whl --mdurl /path/to/mdurl-0.1.2-py3-none-any.whl
 python3 tests/markupsafe_conformance.py --reference /path/to/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
