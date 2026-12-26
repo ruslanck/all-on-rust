@@ -572,6 +572,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
+    "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
     "fpdf": ModuleAdapter({}, {"FPDF": 1}),
     "reportlab": ModuleAdapter({}, {"Canvas": 1}),
     "pypdf": ModuleAdapter({}, {"PdfReader": 1}),
@@ -750,6 +751,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
                 **({"required_use": "immediate PIL.Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y)); all positional literal ordinary ints, width/height 1..256, RGB 0..255, 0<=x<width, 0<=y<height. Native uniform RGB representation, pixel tuple print/str/len/bool/signed literal indexing; no stored images, dynamic arguments, options, other modes, mutation, comparison, decoding/encoding/save or I/O"} if name == "PIL" else {}),
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
+                **({"required_use": "whole top-level 1..16 complete five-statement sequences only: w=Workbook(); w.active['A1']= literal str or signed int; b=io.BytesIO(); w.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text1..256 scalars U+0020..007E/U+00A0..00FF/U+0400..04FF, no initial '=' or exact seven spreadsheet error tokens. Ordinary signed integer literal including one unary sign, magnitude<=999999999999999, no bool. Canonical real one-sheet one-cell XLSX stored ZIP32 and OOXML, exact CRC/offsets and XML escaping, Base64 semantics Sheet/A1 type/value not byte/metadata identity. No arbitrary load_workbook, state, formulas, other cells/sheets/options/markup/macros/resources/files/network"} if name == "openpyxl" else {}),
                 **({"required_use": "whole top-level 1..16 complete five-statement sequences only: p=FPDF(unit='pt',format='Letter'); p.add_page(); p.set_font('Helvetica',size=12); p.cell(w=0,h=12,text=literal str); print(base64.b64encode(p.output()).decode('ascii')). Public ASCII nonbuiltin nonimport names; rebind across complete groups; exact literal kwargs, text1..256 scalars U+0020..007E or U+00A0..00FF including literal parentheses/backslash. Native one-page PDF1.4 Helvetica12 WinAnsi canonical xref/stream, MediaBox612x792 text at31.18,754.05; Base64 emitted semantic page/text/font/coords, not byte/metadata identity. No arbitrary FPDF state, stored results, byte introspection, other geometry/fonts/options/markup/actions/formats/resources/files/network"} if name == "fpdf" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: buf=io.BytesIO(); c=Canvas(buf,pagesize=(612,792),invariant=1,pageCompression=0); c.setFont('Helvetica',12); c.drawString(72,720,literal str); c.save(); print(base64.b64encode(buf.getvalue()).decode('ascii')). Ordinary distinct names within group, rebind allowed across complete groups; exact literal ordinary ints/options, text1..256 ASCII32..126 excluding parentheses/backslash. Native one-page PDF1.4 Helvetica12 WinAnsi canonical xref/stream, MediaBox612x792 text at72,720; Base64 emitted semantic page/text/font/coords, not byte/metadata identity. No arbitrary buffers/Canvas state observation, stored results, byte introspection, other geometry/fonts/options/markup/actions/formats/resources/files/network"} if name == "reportlab" else {}),
                 **({"required_use": 'immediate PdfReader(inline io.BytesIO(one positional literal PDF bytes)).pages[0/-1 signed literal].extract_text() or unshadowed len(... .pages); max1024 wire bytes, exact synthetic PDF1.4 LF five objects Catalog/Pages/Page/Type1 Helvetica WinAnsiEncoding/single uncompressed text stream, fixed MediaBox and F1/font/BT Td Tj ET; text1..256 ASCII32..126 excluding parentheses/backslash, preserve spaces no LF. Exact object order/length/xref offsets/free entry/trailer/startxref/EOF validated before translation and native revalidated. No dynamic source, stored reader/pages/page, encryption/actions/links/JavaScript/attachments/metadata/general PDF/fonts/filters/options/resources/files/network'} if name == "pypdf" else {}),
@@ -1128,6 +1130,7 @@ class Compiler:
         self.needs_html = False
         self.needs_pdfplumber = False
         self.needs_pdfminer = False
+        self.needs_openpyxl = False
         self.needs_fpdf = False
         self.needs_reportlab = False
         self.needs_pypdf = False
@@ -1705,6 +1708,8 @@ class Compiler:
                 self.error(alias, "pdfplumber imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pdfminer" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "pdfminer imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "openpyxl" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"openpyxl imports need a public ASCII name not shadowing builtins")
             if binding[0] == "fpdf" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"fpdf imports need a public ASCII name not shadowing builtins")
             if binding[0] == "reportlab" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8335,6 +8340,8 @@ class Compiler:
             self.error(node,"Pillow requires immediate getpixel; no stored image")
         if binding == ("pdfplumber","open"):
             self.error(node,"pdfplumber requires immediate chars len or glyph text/vertical coordinate projection")
+        if binding == ("openpyxl","Workbook"):
+            self.error(node,"openpyxl Workbook requires complete top-level XLSX output sequence")
         if binding == ("fpdf","FPDF"):
             self.error(node,"fpdf FPDF requires complete top-level PDF output sequence")
         if binding == ("reportlab","Canvas"):
@@ -10099,6 +10106,81 @@ class Compiler:
         self.used_byte_codecs.add("base64")
         return out
 
+    def openpyxl_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func)==("openpyxl","Workbook")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod not in ("openpyxl","io","base64") for mod,_ in self.imports.values())):
+            self.error(calls[0],"openpyxl requires only top-level Workbook output sequences and their three imports")
+        if not 5<=len(main_nodes)<=80 or len(main_nodes)%5:
+            self.error(calls[0],"openpyxl requires 1..16 complete five-statement Workbook output sequences")
+        if self.declared("print") or self.shadowed_builtin("print",scope) or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores:
+            self.error(calls[0],"openpyxl requires unshadowed print")
+        def assignment(node):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1
+                    or not isinstance(target:=node.targets[0],ast.Name)
+                    or not self.public_record_name(target.id) or target.id in vars(builtins)
+                    or self.declared(target.id) or not isinstance(ctor:=node.value,ast.Call)):
+                self.error(node,"openpyxl requires simple public nonbuiltin assignment to constructor")
+            return target.id,ctor
+        def call(node):
+            if not isinstance(node,ast.Expr) or not isinstance(node.value,ast.Call):
+                self.error(node,"openpyxl requires the exact standalone call sequence")
+            return node.value
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def literal(node,expected):
+            return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        out=[]
+        for start in range(0,len(main_nodes),5):
+            initial,cell,buffer,save,printnode=main_nodes[start:start+5]
+            name,ctor=assignment(initial)
+            if self.module_member(ctor.func)!=("openpyxl","Workbook") or ctor.args or ctor.keywords:
+                self.error(initial,"openpyxl requires Workbook()")
+            if (not isinstance(cell,ast.Assign) or len(cell.targets)!=1
+                    or not isinstance(sub:=cell.targets[0],ast.Subscript) or not literal(sub.slice,"A1")
+                    or not isinstance(sheet:=sub.value,ast.Attribute) or sheet.attr!="active" or not isname(sheet.value,name)):
+                self.error(cell,"openpyxl requires workbook.active['A1']=literal")
+            value=cell.value
+            if isinstance(value,ast.Constant) and type(value.value) is str:
+                text=value.value
+                if (not 1<=len(text)<=256 or text.startswith("=") or text in ("#NULL!","#DIV/0!","#VALUE!","#REF!","#NAME?","#NUM!","#N/A")
+                        or any(not (32<=ord(ch)<=126 or 160<=ord(ch)<=255 or 0x400<=ord(ch)<=0x4ff) for ch in text)):
+                    self.error(cell,"openpyxl requires bounded printable nonformula cell text")
+                native=f"py_openpyxl::render_text({rust_string(text)}, {self.location(cell)})"
+            else:
+                sign=1
+                if isinstance(value,ast.UnaryOp) and isinstance(value.op,(ast.UAdd,ast.USub)):
+                    sign=-1 if isinstance(value.op,ast.USub) else 1
+                    value=value.operand
+                if (not isinstance(value,ast.Constant) or type(value.value) is not int
+                        or not 0<=value.value<=999999999999999):
+                    self.error(cell,"openpyxl requires ordinary integer literal of magnitude <=999999999999999")
+                native=f"py_openpyxl::render_int({sign*value.value}i128, {self.location(cell)})"
+            buf,ctor=assignment(buffer)
+            if buf==name or self.module_member(ctor.func)!=("io","BytesIO") or ctor.args or ctor.keywords:
+                self.error(buffer,"openpyxl requires a distinct new empty io.BytesIO()")
+            saved=call(save)
+            if (not isinstance(saved.func,ast.Attribute) or saved.func.attr!="save"
+                    or not isname(saved.func.value,name) or len(saved.args)!=1 or not isname(saved.args[0],buf)
+                    or saved.keywords):
+                self.error(save,"openpyxl requires workbook.save(new_buffer)")
+            pr=call(printnode)
+            if not isname(pr.func,"print") or len(pr.args)!=1 or pr.keywords:
+                self.error(printnode,"openpyxl requires direct Base64 XLSX print output")
+            outer=pr.args[0]
+            if (not isinstance(outer,ast.Call) or not isinstance(outer.func,ast.Attribute) or outer.func.attr!="decode"
+                    or len(outer.args)!=1 or outer.keywords or not literal(outer.args[0],"ascii")
+                    or not isinstance(enc:=outer.func.value,ast.Call) or self.module_member(enc.func)!=("base64","b64encode")
+                    or len(enc.args)!=1 or enc.keywords or not isinstance(get:=enc.args[0],ast.Call)
+                    or not isinstance(get.func,ast.Attribute) or get.func.attr!="getvalue"
+                    or not isname(get.func.value,buf) or get.args or get.keywords):
+                self.error(printnode,"openpyxl requires print(base64.b64encode(buffer.getvalue()).decode('ascii'))")
+            out.append(f'{{ let t={native}; py_rt::print(&[t]," ","\n"); }}')
+        self.needs_openpyxl=self.needs_bytes=True
+        self.used_byte_codecs.add("base64")
+        return out
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
         main_nodes: list[ast.stmt] = []
         entries = self.strip_docstring(tree.body)
@@ -10164,7 +10246,8 @@ class Compiler:
         scope = Scope(self)
         reportlab_body = self.reportlab_main(tree,main_nodes,scope)
         fpdf_body = self.fpdf_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None else (reportlab_body if reportlab_body is not None else fpdf_body)
+        openpyxl_body = self.openpyxl_main(tree,main_nodes,scope)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -10248,6 +10331,7 @@ class Compiler:
                                          (self.needs_pypdf, "py_pypdf", "pypdf.rs"),
                                          (self.needs_reportlab, "py_reportlab", "reportlab.rs"),
                                          (self.needs_fpdf, "py_fpdf", "fpdf.rs"),
+                                         (self.needs_openpyxl, "py_openpyxl", "openpyxl.rs"),
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),
                                          (self.needs_pdfplumber, "py_pdfplumber", "pdfplumber.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),

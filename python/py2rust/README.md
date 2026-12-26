@@ -5202,6 +5202,68 @@ CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
 Готовая программа не требует Python, fpdf2, pypdf или сторонних
 Rust-библиотек. Windows не проверен.
 
+## openpyxl: одна ячейка в настоящем XLSX (3.1.5)
+
+~~~python
+import io
+import base64
+from openpyxl import Workbook
+w = Workbook()
+w.active["A1"] = "Привет & Café"
+b = io.BytesIO()
+w.save(b)
+print(base64.b64encode(b.getvalue()).decode("ascii"))
+~~~
+
+Только 1..16 **полных последовательных групп из пяти операторов
+верхнего уровня**, как в примере; импорты openpyxl/io/base64
+и начальная строка документации разрешены, другие исполняемые
+операторы нет. `w`, `b` — два разных публичных ASCII имени, не
+затеняющих импорты/встроенные имена; повторное использование имён
+после предыдущей группы допустимо. `from openpyxl import Workbook [as W]`,
+`import openpyxl [as x]`, io/base64 с алиасами и соответствующим
+from-import. Конструкторы без аргументов; только присваивание
+`w.active["A1"] = literal`, сохранение `w.save(b)` и точный вывод
+Base64 с print из примера.
+
+Литерал обычного str — 1..256 Unicode scalar values U+0020–007E,
+U+00A0–00FF и U+0400–04FF (ASCII, Latin-1, кириллица; пробелы и
+NBSP сохраняются). Начальный знак = и семь точных error tokens
+(#NULL!, #DIV/0!, #VALUE!, #REF!, #NAME?, #NUM!, #N/A) отклоняются.
+Не допускаются формулы, управляющие символы, пустая строка и
+прочий Unicode. Литерал обычного int с модулем не больше
+999999999999999 (15 десятичных цифр), один унарный + или - допустим,
+не bool, float, None или вычисляемое выражение.
+
+Нативный Rust строит действительный XLSX в памяти: строго 5 записей
+ZIP32 без сжатия, extras, comment или descriptors, CRC32, размеры,
+local/central offsets, EOCD, deterministic DOS date. OOXML
+[Content_Types].xml, _rels/.rels, xl/workbook.xml,
+xl/_rels/workbook.xml.rels, xl/worksheets/sheet1.xml. Один лист Sheet,
+размер A1:A1, один typed cell A1 с inlineStr/числом; XML
+экранирование &amp;, &lt;, &gt; и xml:space preserve. Архив
+небольше 4096 байт. Никаких внешних файлов, сети, макросов,
+ссылок, объектов, стилей, других листов/ячеек, формул, произвольных
+load_workbook/ZIP/XML, отражения состояния, чтения/записи байтов или
+сохранения в переменную. Прежние адаптеры не изменены.
+
+**Семантическое совпадение, не идентичность байтов:** Base64,
+структура ZIP/OOXML, метаданные, styles и сжатие могут отличаться
+от openpyxl. Проверяются точные имя листа Sheet, размер A1:A1,
+значение и тип A1 через настоящий pinned openpyxl load_workbook.
+Нативный архив до чтения побайтно сверяется с независимой
+сборкой канонической ZIP/OOXML структуры. Не заявляется общая
+реализация openpyxl или поддержка произвольного чтения XLSX.
+
+Эталон: официальный [openpyxl 3.1.5](https://pypi.org/project/openpyxl/3.1.5/)
+и закреплённые колёса:
+- `openpyxl-3.1.5-py2.py3-none-any.whl`, SHA-256 `5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2`
+- `et_xmlfile-2.0.0-py3-none-any.whl`, SHA-256 `7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa`
+
+CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
+Готовая программа не требует Python, openpyxl, et_xmlfile или
+сторонних Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6586,6 +6648,7 @@ python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-
 python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheels-directory
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
+python3 tests/openpyxl_conformance.py --reference /path/to/pinned-openpyxl-wheels-directory
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
 python3 tests/pypdf_conformance.py --reference /path/to/pypdf-7.4.2-py3-none-any.whl
