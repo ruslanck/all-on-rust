@@ -534,6 +534,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "ujson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "json5": ModuleAdapter({}, {"loads": 1}),
     "cbor2": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
+    "jsonpickle": ModuleAdapter({}, {"encode": 1}),
     "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "simplejson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "math": ModuleAdapter(
@@ -784,6 +785,7 @@ def capabilities() -> dict:
                 **({"required_use": 'dumps(one inline literal dict; optional literal bool ensure_ascii/escape_forward_slashes), 0..64 unique Unicode-scalar literal str keys, literal str/signed i128/bool/None values, <=4096 total UTF-8 bytes of keys/string values; loads(one literal valid flat JSON object str <=4096 UTF-8 bytes), <=64 unique decoded keys, scalar values only; immediate known key subscript or direct len/bool; no stored mapping, duplicates, nested objects, arrays, floats, malformed JSON or other API'} if name == "ujson" else {}),
                 **({"required_use": 'packb(one positional typed str/bytes/int, optional literal bool use_bin_type, default True; payload <=4096 bytes, int [-2^63,2^64-1]); unpackb(one literal bytes <=4101 bytes, optional literal bool raw, default False; exactly one valid str/raw/bin/int scalar, payload <=4096 bytes, UTF-8 scalar str when raw=False); no collections, float/bool/null, trailing bytes, dynamic unpack, other options or APIs'} if name == "msgpack" else {}),
                 **({"required_use": 'dumps(one positional str/bytes/int/bool/None expression, optional canonical literal bool); integer primitive [-2^64,2^64-1], text UTF-8/bytes payload <=4096, shortest definite encoding for default/canonical; loads(one positional literal bytes <=4105) one complete shortest-form primitive int/bool/null/str/bytes only, payload <=4096, strict UTF-8; no tags, floats, arrays/maps, nonminimal/trailing/indefinite input, dynamic loads or other API'} if name == "cbor2" else {}),
+                **({"required_use": 'encode(one positional flat typed list[int] <=4096 elements, required unpicklable=literal False); signed i128 int elements, default stdlib JSON backend spacing, result str, argument evaluated once; no bool elements, decoding, other options/hook/classes/backend mutation/files'} if name == "jsonpickle" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1074,6 +1076,7 @@ class Compiler:
         self.needs_ujson = False
         self.needs_json5 = False
         self.needs_cbor2 = False
+        self.needs_jsonpickle = False
         self.needs_msgpack = False
         self.needs_tomli_w = False
         self.needs_config = False
@@ -1365,6 +1368,8 @@ class Compiler:
                 self.error(alias, "simplejson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "orjson" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "orjson imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "jsonpickle" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "jsonpickle imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cbor2" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "cbor2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "json5" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3464,6 +3469,20 @@ class Compiler:
                         str: (Type.STR, "str_at"), type(None): (Type.NONE, "null_at")}[type(obj[key.value])]
         self.needs_ujson = True
         return Value(kind, f"py_ujson::loads({rust_string(doc)}, {self.location(node)}).{method}({rust_string(key.value)})")
+
+    def jsonpickle_encode(self, node: ast.Call, scope: Scope) -> Value:
+        if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
+            self.error(node, "jsonpickle.encode requires one positional flat list[int]")
+        if (len(node.keywords) != 1 or node.keywords[0].arg != "unpicklable"
+                or not isinstance(node.keywords[0].value, ast.Constant)
+                or node.keywords[0].value.value is not False):
+            self.error(node, "jsonpickle.encode requires explicit unpicklable=False")
+        arg = node.args[0]
+        if isinstance(arg, ast.List) and len(arg.elts) > 4096:
+            self.error(arg, "jsonpickle list exceeds 4096 elements")
+        value = self.require(self.expr(arg, scope), Type.INT_LIST, arg)
+        self.needs_jsonpickle = self.needs_json = True
+        return Value(Type.STR, f"py_jsonpickle::encode({value}, {self.location(node)})")
 
     def cbor2_dump(self, node: ast.Call, scope: Scope) -> Value:
         if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
@@ -5732,6 +5751,8 @@ class Compiler:
             return self.msgspec_call(binding[1], node, scope)
         if binding in (("orjson", "loads"), ("orjson", "dumps")):
             return self.orjson_call(binding[1], node, scope)
+        if binding == ("jsonpickle", "encode"):
+            return self.jsonpickle_encode(node, scope)
         if binding == ("cbor2", "dumps"):
             return self.cbor2_dump(node, scope)
         if binding == ("cbor2", "loads"):
@@ -6047,6 +6068,8 @@ class Compiler:
                 self.error(node, "module annotations with simplejson require an unshadowed __annotations__")
             if any(mod == "orjson" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with orjson require an unshadowed __annotations__")
+            if any(mod == "jsonpickle" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with jsonpickle require an unshadowed __annotations__")
             if any(mod == "cbor2" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with cbor2 require an unshadowed __annotations__")
             if any(mod == "json5" for mod, _ in self.imports.values()):
@@ -7013,6 +7036,7 @@ class Compiler:
                                          (self.needs_ujson, "py_ujson", "ujson.rs"),
                                          (self.needs_json5, "py_json5", "json5.rs"),
                                          (self.needs_cbor2, "py_cbor2", "cbor2.rs"),
+                                         (self.needs_jsonpickle, "py_jsonpickle", "jsonpickle.rs"),
                                          (self.needs_msgpack, "py_msgpack", "msgpack.rs"),
                                          (self.needs_simplejson_loads, "py_simplejson", "simplejson.rs"),
                                          (self.needs_tomli_w, "py_tomli_w", "tomli_w.rs"),

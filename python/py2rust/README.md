@@ -3186,6 +3186,35 @@ print(len(loads("{a: 1,}")), bool(loads("{}")))
 только при сверке, скомпилированный Rust не требует Python
 или сторонних Rust-библиотек. Windows не проверен.
 
+## jsonpickle: подмножество jsonpickle 4.1.4
+
+~~~python
+from jsonpickle import encode
+print(encode([1, -2, 3], unpicklable=False))
+~~~
+
+Нативная поддержка только `encode` с одним позиционным
+типизированным плоским списком `list[int]` из 0..4096 элементов
+и обязательным буквальным параметром `unpicklable=False`.
+Целые числа — signed i128, без bool. Результат — обычная
+строка JSON с десятичными числами, разделитель — запятая и пробел,
+в порядке исходного списка. Аргумент вычисляется один раз;
+сериализация отражает текущее состояние списка, предыдущая строка
+остаётся неизменной. Лимит проверяется в Rust, известный слишком
+большой inline-список отклоняется при трансляции.
+
+Эталон: официальный [jsonpickle 4.1.4](https://pypi.org/project/jsonpickle/4.1.4/)
+на CPython 3.12.16 Linux x86_64, колесо
+`jsonpickle-4.1.4-py3-none-any.whl`, SHA-256
+`c46024ba4acd8adb9a8b8485d074e141cbfacafe334c2aa982e5b32efabc2f0e`.
+Сверка с чистым стандартным JSON backend без дополнительных
+библиотек; предупреждение DeprecationWarning об изменении defaults
+в будущей версии не воспроизводится. Не поддерживаются иные
+backend, параметры (включая отсутствие unpicklable=False), декодирование,
+объекты, вложения, хуки, файлы и другие API. Скомпилированный Rust
+не импортирует jsonpickle, Python или сторонние crate. Не заявляется
+совпадение диагностик вне проверенного подмножества. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4536,6 +4565,7 @@ python3 tests/msgpack_conformance.py --reference /path/to/msgpack-1.2.4-cp312-cp
 python3 tests/tomlkit_conformance.py --reference /path/to/tomlkit-0.15.3-py3-none-any.whl
 python3 tests/ujson_conformance.py --reference /path/to/ujson-6.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 python3 tests/cbor2_conformance.py --reference /path/to/cbor2-6.3.0-cp312-cp312-manylinux_2_28_x86_64.whl
+python3 tests/jsonpickle_conformance.py --reference /path/to/jsonpickle-4.1.4-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

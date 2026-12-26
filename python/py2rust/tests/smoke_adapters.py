@@ -329,6 +329,7 @@ def main():
                 "ujson": ([], ["dumps", "loads"]),
                 "json5": ([], ["loads"]),
                 "cbor2": ([], ["dumps", "loads"]),
+                "jsonpickle": ([], ["encode"]),
                 "orjson": ([], ["dumps", "loads"]),
                 "simplejson": ([], ["dumps", "loads"]),
                 "math": (["pi", "e", "tau"], ["sqrt", "isqrt", "floor", "ceil", "trunc", "fabs"]),
@@ -682,6 +683,8 @@ def main():
                     expected["required_use"] = 'dumps(one positional str/int/bool/None or inline flat dict 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and scalar values), returns bytes; str <=4096 UTF-8 bytes, int [-2^63,2^64-1], left-to-right once, default compact UTF-8; loads(one literal str/UTF-8 bytes <=4096 bytes, valid JSON scalar only str/int/bool/null in same range); no floats, arrays, nested values, duplicate keys, dynamic loads, surrogate code points, kwargs or other API'
                 if name == "msgpack":
                     expected["required_use"] = 'packb(one positional typed str/bytes/int, optional literal bool use_bin_type, default True; payload <=4096 bytes, int [-2^63,2^64-1]); unpackb(one literal bytes <=4101 bytes, optional literal bool raw, default False; exactly one valid str/raw/bin/int scalar, payload <=4096 bytes, UTF-8 scalar str when raw=False); no collections, float/bool/null, trailing bytes, dynamic unpack, other options or APIs'
+                if name == "jsonpickle":
+                    expected["required_use"] = 'encode(one positional flat typed list[int] <=4096 elements, required unpicklable=literal False); signed i128 int elements, default stdlib JSON backend spacing, result str, argument evaluated once; no bool elements, decoding, other options/hook/classes/backend mutation/files'
                 if name == "cbor2":
                     expected["required_use"] = 'dumps(one positional str/bytes/int/bool/None expression, optional canonical literal bool); integer primitive [-2^64,2^64-1], text UTF-8/bytes payload <=4096, shortest definite encoding for default/canonical; loads(one positional literal bytes <=4105) one complete shortest-form primitive int/bool/null/str/bytes only, payload <=4096, strict UTF-8; no tags, floats, arrays/maps, nonminimal/trailing/indefinite input, dynamic loads or other API'
                 if name == "json5":
@@ -7553,6 +7556,59 @@ print(old[0])
             path.write_text(cb_header+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_cbor2' not in b.stdout
         check('cbor2: unused imports do not embed codec',cbor2_inert)
+        jp_header = "import jsonpickle as jp\nfrom jsonpickle import encode as e\n"
+        def jsonpickle_native():
+            folder,path=case(jp_header+"""import heapq as h
+def once(n: int) -> int:
+    print("once")
+    return n
+print(e([],unpicklable=False))
+print(e([once(-170141183460469231731687303715884105728),170141183460469231731687303715884105727],unpicklable=False))
+a=[1,4,8]
+b=a
+x=e(a,unpicklable=False)
+h.heappush(b,-9)
+print(x, jp.encode(a,unpicklable=False),e(b,unpicklable=False))
+print(e([h.heappop(a),h.heappop(a)],unpicklable=False),e(b,unpicklable=False))
+""")
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            assert b'mod py_jsonpickle' in rust.read_bytes() and b'mod py_json' in rust.read_bytes()
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            expected=b'[]\nonce\n[-170141183460469231731687303715884105728, 170141183460469231731687303715884105727]\n[1, 4, 8] [-9, 1, 8, 4] [-9, 1, 8, 4]\n[-9, 1] [4, 8]\n'
+            assert got.returncode==0 and not got.stderr and got.stdout==expected,desc(got)
+        check('jsonpickle: native list encoding preserves effects and aliases',jsonpickle_native)
+        for statement in (
+            'e()', 'e([])', 'e([],False)', 'e([],unpicklable=True)',
+            'e([],unpicklable=0)', 'e([],unpicklable=not True)',
+            'e([],unpicklable=False,unpicklable=False)',
+            'e([],unpicklable=False,make_refs=False)', 'e([],unpicklable=False,keys=False)',
+            'e([],unpicklable=False,indent=2)', 'e([],unpicklable=False,backend=None)',
+            'e([],**{"unpicklable":False})','e(obj=[],unpicklable=False)','e(*[[]],unpicklable=False)',
+            'e(1,unpicklable=False)','e(True,unpicklable=False)','e(None,unpicklable=False)',
+            'e("x",unpicklable=False)','e(b"x",unpicklable=False)','e({"x":1},unpicklable=False)',
+            'e((1,),unpicklable=False)','e([True],unpicklable=False)','e([1.5],unpicklable=False)',
+            'e([[1]],unpicklable=False)','e([1,"x"],unpicklable=False)',
+            'e([170141183460469231731687303715884105728],unpicklable=False)',
+            'e('+repr([0]*4097)+',unpicklable=False)',
+            'jp.decode("[]")','jp.set_preferred_backend("json")','jp.dumps([],unpicklable=False)',
+            'e(open("MUST_NOT_EXIST","w"),unpicklable=False)',
+            'import jsonpickle as print','from jsonpickle import decode','from jsonpickle import *',
+            'from jsonpickle import encode as __annotations__',
+            'e=2','jp=2',
+            'flag=False\ne([],unpicklable=flag)',
+        ):
+            check('jsonpickle: reject '+statement[:110],rejection,jp_header+statement+'\n',line=4 if '\n' in statement else 3,marker='MUST_NOT_EXIST')
+        check('jsonpickle: native dynamic length cap', runtime_reject,
+              jp_header+'a='+repr([0]*4097)+'\nprint(e(a,unpicklable=False))\n',4,b'jsonpickle list exceeds 4096 elements')
+        def jsonpickle_inert():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(jp_header+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_jsonpickle' not in b.stdout
+        check('jsonpickle: unused imports do not embed codec',jsonpickle_inert)
         check("json: null/bools/integers including both i128 endpoints", positive,
               dump+'print(d(None), d(True), d(False), d(0), d(-7))\n'
               +'print(d(-170141183460469231731687303715884105728), '
