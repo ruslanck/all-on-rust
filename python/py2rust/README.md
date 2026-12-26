@@ -4097,6 +4097,61 @@ Python-Markdown/CommonMark: нет raw HTML, ссылок, сущностей, �
 Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
 без установки; Windows не проверен. Никаких Python-зависимостей у результата.
 
+## markdown-it-py: CommonMark, ограниченные заголовки и списки (4.4.0)
+
+~~~python
+from markdown_it import MarkdownIt
+print(MarkdownIt('commonmark').render('# Заголовок\n- Первый\n- Второй'), end='')
+print(MarkdownIt('commonmark').render('2. Два\n\n3. Три'), end='')
+~~~
+
+Только непосредственный `MarkdownIt('commonmark').render(литеральный str)`,
+один позиционный аргумент конструктора и один позиционный аргумент render,
+без опций, env, плагинов и сохранённого парсера. 1..65536 UTF-8 байт,
+CRLF и CR преобразуются в LF, до 512 строк (последний LF не создаёт
+дополнительной строки); как минимум один заголовок или пункт списка.
+
+Поддерживаются только плоские ATX-заголовки (1..6 знаков # и один пробел,
+без закрывающих #) и простые списки без отступов:
+`- `, `+ ` или `* `, либо каноническое десятичное число 0..999999999
+(без ведущих нулей, кроме 0) и разделитель `. ` или `) `.
+После маркера ровно один ASCII-пробел и непустой текст длиной ≤4096 UTF-8 байт.
+Пустые строки содержат только ASCII-пробелы или ничего.
+Пункты одного стиля/разделителя объединяются; пропуск пустой строки между
+ними делает список loose (каждый пункт в p внутри li).
+Смена стиля списка требует пустой строки или заголовка.
+Первое число определяет start у ol, последующие числа не влияют;
+start опускается при 1. Закрывающие теги и конечный LF соответствуют
+проверенному CommonMark, а не Python-Markdown.
+
+Тело начинается ASCII-буквой/цифрой или допустимым непробельным
+Unicode scalar ≥ U+00A0 (диапазоны XML 1.0); ASCII-буквы, цифры,
+пробелы и пунктуация `, . ! ? : ; ' " - + = ( ) >` внутри,
+`&` только если непосредственно окружён ASCII-пробелами.
+Нет непечатных C0/C1/DEL, табуляций, иных пробельных Unicode-символов,
+пробела в конце текста. В теле пункта не допускается начальный
+вложенный числовой маркер (1..9 цифр, затем точка или закрывающая
+скобка и пробел или конец тела). &/greater-than/double-quote в
+тексте экранируются, апостроф сохраняется. Нет остальных inline
+правил, ссылок, URL-синтаксиса (например www., /, @), raw HTML, сущностей,
+экранирования, кода, вложений, обычных абзацев, Setext, blockquotes,
+импорта ресурсов, выполнения ввода, произвольных расширений или API.
+
+Rust проверяет весь документ и заново формирует ограниченный HTML,
+не вызывает Python. Неверный или неподдерживаемый синтаксис
+завершается собственной диагностикой; общего CommonMark AST,
+полной эквивалентности markdown-it-py или диагностики traceback нет.
+
+Эталон: официальный [markdown-it-py 4.4.0](https://pypi.org/project/markdown-it-py/4.4.0/)
+и [mdurl 0.1.2](https://pypi.org/project/mdurl/0.1.2/).
+Колёса соответственно `markdown_it_py-4.4.0-py3-none-any.whl`, SHA-256
+`54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad`;
+`mdurl-0.1.2-py3-none-any.whl`, SHA-256
+`84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8`.
+Эталонная сверка через изолированный PYTHONPATH на CPython 3.12.16
+Linux x86_64; нативная программа не требует Python или сторонних crate.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5466,6 +5521,7 @@ python3 tests/html5lib_conformance.py --reference /path/to/html5lib-1.1-py2.py3-
 python3 tests/cssselect_conformance.py --reference /path/to/cssselect-1.6.0-py3-none-any.whl
 python3 tests/cssselect2_conformance.py --reference /path/to/cssselect2-0.10.1-py3-none-any.whl --tinycss2 /path/to/tinycss2-1.5.1-py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/markdown_conformance.py --reference /path/to/markdown-3.11.4-py3-none-any.whl
+python3 tests/markdown_it_conformance.py --reference /path/to/markdown_it_py-4.4.0-py3-none-any.whl --mdurl /path/to/mdurl-0.1.2-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

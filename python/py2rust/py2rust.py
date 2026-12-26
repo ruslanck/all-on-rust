@@ -548,6 +548,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jmespath": ModuleAdapter({}, {"search": 2}),
     "html5lib": ModuleAdapter({}, {"parseFragment": 1}),
     "cssselect2": ModuleAdapter({}, {"compile_selector_list": 1}),
+    "markdown_it": ModuleAdapter({}, {"MarkdownIt": 1}),
     "markdown": ModuleAdapter({}, {"markdown": 1}),
     "cssselect": ModuleAdapter({}, {"GenericTranslator": 0}),
     "xmltodict": ModuleAdapter({}, {"parse": 1}),
@@ -699,6 +700,7 @@ def capabilities() -> dict:
                    if name == "html" else {}),
                 **({"required_use": 'immediate parseFragment(one positional literal HTML str, optional literal bool namespaceHTMLElements=True)[literal nonbool int index -4096..4096].tag/.text or unshadowed len(parseFragment(...)); <=65536 UTF-8 bytes and <=4096 direct flat explicitly paired div/span/p/b/i/em/strong/u elements (ASCII case-insensitive, optional SP/TAB/LF/CR before >), raw XML-compatible scalar text, CRLF/CR normalized LF, direct-child order, default XHTML namespace or bare lowercase tag, absent text None, outside text ignored; no attributes, references, special markup, self-closing, nesting, malformed HTML recovery, bytes/dynamic input, custom container/treebuilder/options, stored fragment/element, I/O or APIs'} if name == "html5lib" else {}),
                 **({"required_use": 'immediate compile_selector_list(one positional literal ASCII selector list of 1..4096 bytes)[literal nonbool int -64..64].specificity or unshadowed len(...); 1..64 comma-separated simple compounds, optional type identifier or *, then up to 64 #id/.class suffixes (if no type or * require >=1 suffix); identifiers [A-Za-z_][A-Za-z0-9_-]{0,127}, CSS whitespace only outside compounds, exact id/class/type count tuple incl repeated suffixes; read-only tuple print/str/len/truth/literal signed i128 integer index, no matching, escapes, comments, namespaces, other selectors, dynamic data/options, stored compiled selectors, tuple comparison/unpacking/mutation or other APIs'} if name == "cssselect2" else {}),
+                **({"required_use": "immediate MarkdownIt('commonmark').render(one positional literal Unicode str); 1..65536 UTF-8 bytes/512 lines, CRLF/CR normalized LF, one or more flat ATX headings 1..6 # or unordered -/+/* or canonical ordered 0..999999999 . or ) list items; exactly one space then plain body <=4096 bytes, ASCII initial alnum or non-whitespace XML-compatible Unicode >=U+00A0, restricted punctuation and literal spaced ampersand, no trailing space; blank lines empty/ASCII spaces, same list style across blanks loose, distinct list styles require blank separator or heading, first ordered number determines start, no nested numeric-list body; fixed escaped HTML LF output, no inline markup, entities, raw HTML, URLs, links, nesting, options/hooks/plugins, dynamic input, stored parser or other API"} if name == "markdown_it" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "markdown(one positional literal Unicode-scalar str <=4096 UTF-8 bytes); CRLF/CR normalize LF, <=64 normalized lines, blank line 0..3 ASCII spaces; ATX headings col0 1..6 hashes + ASCII space(s) + nonempty plain text, trim body ASCII spaces, optional 1..6 closing hashes after space(s) at line end; plain paragraph lines no indent, <=1 trailing space, group by blank line/heading, preserve soft LF; reject leading -+>= or decimal digits+'. ' in paragraph, inline markup chars #*_backtick[]backslash~, URL-like substrings :// www. mailto: file: http: https: ftp: (case-insensitive), '<' only before ASCII space, '&' only before ASCII space or end (after heading trim); reject controls except LF/CR incl DEL, non-ASCII whitespace, entities, raw HTML, links, extensions/kwargs/dynamic input/other syntax; emit escaped HTML text, no rendering or I/O"} if name == "markdown" else {}),
                 **({"required_use": "immediate GenericTranslator().css_to_xpath(one positional typed str expression); default descendant-or-self:: prefix only; ASCII selector 1..1024 bytes, one compound optional tag identifier or '*', 0..16 class/id qualifiers (at least tag or qualifier), identifiers [A-Za-z_][A-Za-z0-9_-]{0,63}; exact left-associative case-preserving XPath string, literal invalid grammar rejected at translation, dynamic invalid selector native diagnostic; no whitespace/combinators/groups/namespaces/escapes/attributes/pseudo, XPath evaluation, stored translator, kwargs/options or other API"} if name == "cssselect" else {}),
@@ -1050,6 +1052,7 @@ class Compiler:
         self.needs_codecs = False
         self.needs_re = False
         self.needs_html = False
+        self.needs_markdown_it = False
         self.needs_cssselect2 = False
         self.needs_markdown = False
         self.needs_html5lib = False
@@ -1481,6 +1484,8 @@ class Compiler:
                 self.error(alias, "cssselect imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "markdown" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "markdown imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "markdown_it" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "markdown_it imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "cssselect2" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "cssselect2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "html5lib" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -5257,6 +5262,31 @@ class Compiler:
             self.error(node.value.slice,"tinycss2 requires an in-range literal signed declaration index")
         return Value(field_types[node.attr],f"{code}.{node.attr}({sign*key.value}_i128)")
 
+    def markdown_it_render(self, node: ast.Call) -> Value:
+        constructor = node.func.value
+        if (node.func.attr != "render" or len(constructor.args) != 1
+                or constructor.keywords or not isinstance(constructor.args[0], ast.Constant)
+                or type(constructor.args[0].value) is not str
+                or constructor.args[0].value != "commonmark"):
+            self.error(node, "markdown_it requires immediate MarkdownIt('commonmark').render(literal str) without options")
+        if (len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Constant)
+                or type(node.args[0].value) is not str):
+            self.error(node, "markdown_it render requires one positional literal str")
+        arg = node.args[0]
+        source = arg.value
+        if (not 1 <= len(source) <= 65536 or any(not (
+                ord(c) in (10, 13) or 0x20 <= ord(c) <= 0x7e
+                or ((0xa0 <= ord(c) <= 0xd7ff or 0xe000 <= ord(c) <= 0xfffd
+                     or 0x10000 <= ord(c) <= 0x10ffff) and not c.isspace())
+                ) for c in source)):
+            self.error(arg, "markdown_it literal exceeds character or size limits")
+        if len(source.encode("utf-8")) > 65536:
+            self.error(arg, "markdown_it literal exceeds 65536 UTF-8 bytes")
+        if any(c in source for c in ("<", "/", "@", "\\", "[", "]", "`", "_")) or "www." in source.lower():
+            self.error(arg, "markdown_it raw HTML, links, URLs, escapes and other inline markup are unsupported")
+        self.needs_markdown_it = True
+        return Value(Type.STR, f"py_markdown_it::render({rust_string(source)}, {self.location(node)})")
+
     def cssselect2_call(self, node: ast.AST) -> bool:
         return isinstance(node, ast.Call) and self.module_member(node.func) == ("cssselect2", "compile_selector_list")
 
@@ -6007,6 +6037,9 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+                and self.module_member(node.func.value.func) == ("markdown_it", "MarkdownIt")):
+            return self.markdown_it_render(node)
         if (isinstance(node.func, ast.Name) and node.func.id in {"len","bool"}
                 and len(node.args)==1 and not node.keywords and self.tinycss2_call(node.args[0])):
             name=node.func.id
@@ -7062,6 +7095,8 @@ class Compiler:
             self.error(node, "defusedxml requires immediate .tag, .text or .get(literal key); no stored elements")
         if binding == ("soupsieve", "select"):
             self.error(node, "soupsieve.select requires immediate len(...) or [known literal index].get_text()")
+        if binding == ("markdown_it", "MarkdownIt"):
+            self.error(node, "MarkdownIt requires immediate .render(literal str); no stored parser")
         if binding == ("cssselect2", "compile_selector_list"):
             self.error(node, "cssselect2 requires immediate indexed .specificity or len; no stored compiled selectors")
         if binding == ("html5lib", "parseFragment"):
@@ -7719,6 +7754,8 @@ class Compiler:
                 self.error(node, "module annotations with cssselect require an unshadowed __annotations__")
             if any(mod == "markdown" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with markdown require an unshadowed __annotations__")
+            if any(mod == "markdown_it" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with markdown_it require an unshadowed __annotations__")
             if any(mod == "cssselect2" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with cssselect2 require an unshadowed __annotations__")
             if any(mod == "html5lib" for mod, _ in self.imports.values()):
@@ -8717,6 +8754,7 @@ class Compiler:
                                          (self.needs_orjson, "py_orjson", "orjson.rs"),
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
+                                         (self.needs_markdown_it, "py_markdown_it", "markdown_it.rs"),
                                          (self.needs_cssselect2, "py_cssselect2", "cssselect2.rs"),
                                          (self.needs_markdown, "py_markdown", "markdown.rs"),
                                          (self.needs_html5lib, "py_html5lib", "html5lib.rs"),
