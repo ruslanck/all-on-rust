@@ -572,6 +572,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
     "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
+    "fpdf": ModuleAdapter({}, {"FPDF": 1}),
     "reportlab": ModuleAdapter({}, {"Canvas": 1}),
     "pypdf": ModuleAdapter({}, {"PdfReader": 1}),
     "pdfplumber": ModuleAdapter({}, {"open": 1}),
@@ -749,6 +750,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
                 **({"required_use": "immediate PIL.Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y)); all positional literal ordinary ints, width/height 1..256, RGB 0..255, 0<=x<width, 0<=y<height. Native uniform RGB representation, pixel tuple print/str/len/bool/signed literal indexing; no stored images, dynamic arguments, options, other modes, mutation, comparison, decoding/encoding/save or I/O"} if name == "PIL" else {}),
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
+                **({"required_use": "whole top-level 1..16 complete five-statement sequences only: p=FPDF(unit='pt',format='Letter'); p.add_page(); p.set_font('Helvetica',size=12); p.cell(w=0,h=12,text=literal str); print(base64.b64encode(p.output()).decode('ascii')). Public ASCII nonbuiltin nonimport names; rebind across complete groups; exact literal kwargs, text1..256 scalars U+0020..007E or U+00A0..00FF including literal parentheses/backslash. Native one-page PDF1.4 Helvetica12 WinAnsi canonical xref/stream, MediaBox612x792 text at31.18,754.05; Base64 emitted semantic page/text/font/coords, not byte/metadata identity. No arbitrary FPDF state, stored results, byte introspection, other geometry/fonts/options/markup/actions/formats/resources/files/network"} if name == "fpdf" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: buf=io.BytesIO(); c=Canvas(buf,pagesize=(612,792),invariant=1,pageCompression=0); c.setFont('Helvetica',12); c.drawString(72,720,literal str); c.save(); print(base64.b64encode(buf.getvalue()).decode('ascii')). Ordinary distinct names within group, rebind allowed across complete groups; exact literal ordinary ints/options, text1..256 ASCII32..126 excluding parentheses/backslash. Native one-page PDF1.4 Helvetica12 WinAnsi canonical xref/stream, MediaBox612x792 text at72,720; Base64 emitted semantic page/text/font/coords, not byte/metadata identity. No arbitrary buffers/Canvas state observation, stored results, byte introspection, other geometry/fonts/options/markup/actions/formats/resources/files/network"} if name == "reportlab" else {}),
                 **({"required_use": 'immediate PdfReader(inline io.BytesIO(one positional literal PDF bytes)).pages[0/-1 signed literal].extract_text() or unshadowed len(... .pages); max1024 wire bytes, exact synthetic PDF1.4 LF five objects Catalog/Pages/Page/Type1 Helvetica WinAnsiEncoding/single uncompressed text stream, fixed MediaBox and F1/font/BT Td Tj ET; text1..256 ASCII32..126 excluding parentheses/backslash, preserve spaces no LF. Exact object order/length/xref offsets/free entry/trailer/startxref/EOF validated before translation and native revalidated. No dynamic source, stored reader/pages/page, encryption/actions/links/JavaScript/attachments/metadata/general PDF/fonts/filters/options/resources/files/network'} if name == "pypdf" else {}),
                 **({"required_use": "Drawing(literal width,height), named Drawing bindings/aliases, append(inline Rectangle(literal x,y,width,height,fill=literal '#RRGGBB')), as_svg() after exactly one append; dimensions1..256, x/y0..255, all nonbool integer constants, rect inside drawing, six ASCII hex digits preserve case. Native shared state, append returns None, repeated as_svg snapshots exact SVG text. Static syntax/ranges and native containment/empty/repeated append checks; no stored Rectangle, other geometry/options/markup/resources/files/network/mutation apart from one append or drawing introspection/comparison/truth/formatting"} if name == "drawsvg" else {}),
@@ -1126,6 +1128,7 @@ class Compiler:
         self.needs_html = False
         self.needs_pdfplumber = False
         self.needs_pdfminer = False
+        self.needs_fpdf = False
         self.needs_reportlab = False
         self.needs_pypdf = False
         self.needs_drawsvg = False
@@ -1702,6 +1705,8 @@ class Compiler:
                 self.error(alias, "pdfplumber imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pdfminer" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "pdfminer imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "fpdf" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"fpdf imports need a public ASCII name not shadowing builtins")
             if binding[0] == "reportlab" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"reportlab imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pypdf" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8330,6 +8335,8 @@ class Compiler:
             self.error(node,"Pillow requires immediate getpixel; no stored image")
         if binding == ("pdfplumber","open"):
             self.error(node,"pdfplumber requires immediate chars len or glyph text/vertical coordinate projection")
+        if binding == ("fpdf","FPDF"):
+            self.error(node,"fpdf FPDF requires complete top-level PDF output sequence")
         if binding == ("reportlab","Canvas"):
             self.error(node,"reportlab Canvas requires complete top-level PDF output sequence")
         if binding == ("pypdf","PdfReader"):
@@ -10026,6 +10033,72 @@ class Compiler:
         self.used_byte_codecs.add("base64")
         return out
 
+    def fpdf_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func)==("fpdf","FPDF")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod not in ("fpdf","base64") for mod,_ in self.imports.values())):
+            self.error(calls[0],"fpdf requires only top-level FPDF output sequences and their two imports")
+        if not 5<=len(main_nodes)<=80 or len(main_nodes)%5:
+            self.error(calls[0],"fpdf requires 1..16 complete five-statement FPDF output sequences")
+        if self.declared("print") or self.shadowed_builtin("print",scope) or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores:
+            self.error(calls[0],"fpdf requires unshadowed print")
+        def literal(node,expected):
+            return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        def kwargs(node,keys):
+            if len(node.keywords)!=len(keys) or {k.arg for k in node.keywords}!=set(keys):
+                self.error(node,"fpdf requires exact literal keyword arguments")
+            return {k.arg:k.value for k in node.keywords}
+        def call(node):
+            if not isinstance(node,ast.Expr) or not isinstance(node.value,ast.Call):
+                self.error(node,"fpdf requires the exact standalone call sequence")
+            return node.value
+        def method(node,name,member,n,keys):
+            v=call(node)
+            if (not isinstance(v.func,ast.Attribute) or v.func.attr!=member
+                    or not isinstance(v.func.value,ast.Name) or v.func.value.id!=name or len(v.args)!=n):
+                self.error(node,f"fpdf requires {name}.{member} with exact arguments")
+            return v.args,kwargs(v,keys)
+        out=[]
+        for start in range(0,len(main_nodes),5):
+            initial,page,font,cell,printnode=main_nodes[start:start+5]
+            if (not isinstance(initial,ast.Assign) or len(initial.targets)!=1
+                    or not isinstance(target:=initial.targets[0],ast.Name)
+                    or not self.public_record_name(target.id) or target.id in vars(builtins)
+                    or self.declared(target.id) or not isinstance(ctor:=initial.value,ast.Call)
+                    or self.module_member(ctor.func)!=("fpdf","FPDF") or ctor.args):
+                self.error(initial,"fpdf requires simple public nonbuiltin assignment to FPDF")
+            name=target.id
+            opts=kwargs(ctor,("unit","format"))
+            if not literal(opts["unit"],"pt") or not literal(opts["format"],"Letter"):
+                self.error(initial,"fpdf requires FPDF(unit='pt',format='Letter')")
+            method(page,name,"add_page",0,())
+            args,opts=method(font,name,"set_font",1,("size",))
+            if not literal(args[0],"Helvetica") or not literal(opts["size"],12):
+                self.error(font,"fpdf requires set_font('Helvetica',size=12)")
+            _,opts=method(cell,name,"cell",0,("w","h","text"))
+            text=opts["text"]
+            if (not literal(opts["w"],0) or not literal(opts["h"],12) or not isinstance(text,ast.Constant)
+                    or type(text.value) is not str or not 1<=len(text.value)<=256
+                    or any(not (32<=ord(ch)<=126 or 160<=ord(ch)<=255) for ch in text.value)):
+                self.error(cell,"fpdf cell requires w=0,h=12,text=literal bounded Latin-1")
+            pr=call(printnode)
+            if not isinstance(pr.func,ast.Name) or pr.func.id!="print" or len(pr.args)!=1 or pr.keywords:
+                self.error(printnode,"fpdf requires direct Base64 PDF print output")
+            outer=pr.args[0]
+            if (not isinstance(outer,ast.Call) or not isinstance(outer.func,ast.Attribute) or outer.func.attr!="decode"
+                    or len(outer.args)!=1 or outer.keywords or not literal(outer.args[0],"ascii")
+                    or not isinstance(enc:=outer.func.value,ast.Call) or self.module_member(enc.func)!=("base64","b64encode")
+                    or len(enc.args)!=1 or enc.keywords or not isinstance(get:=enc.args[0],ast.Call)
+                    or not isinstance(get.func,ast.Attribute) or get.func.attr!="output"
+                    or not isinstance(get.func.value,ast.Name) or get.func.value.id!=name or get.args or get.keywords):
+                self.error(printnode,"fpdf requires print(base64.b64encode(pdf.output()).decode('ascii'))")
+            out.append(f'{{ let t=py_fpdf::render({rust_string(text.value)}, {self.location(cell)}); py_rt::print(&[t]," ","\n"); }}')
+        self.needs_fpdf=self.needs_bytes=True
+        self.used_byte_codecs.add("base64")
+        return out
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
         main_nodes: list[ast.stmt] = []
         entries = self.strip_docstring(tree.body)
@@ -10090,7 +10163,8 @@ class Compiler:
         funcs = [self.compile_function(fn) for fn in (*self.functions.values(), *self.async_functions.values())]
         scope = Scope(self)
         reportlab_body = self.reportlab_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None else reportlab_body
+        fpdf_body = self.fpdf_main(tree,main_nodes,scope)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None else (reportlab_body if reportlab_body is not None else fpdf_body)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -10173,6 +10247,7 @@ class Compiler:
                                          (self.needs_drawsvg, "py_drawsvg", "drawsvg.rs"),
                                          (self.needs_pypdf, "py_pypdf", "pypdf.rs"),
                                          (self.needs_reportlab, "py_reportlab", "reportlab.rs"),
+                                         (self.needs_fpdf, "py_fpdf", "fpdf.rs"),
                                          (self.needs_pdfminer, "py_pdfminer", "pdfminer.rs"),
                                          (self.needs_pdfplumber, "py_pdfplumber", "pdfplumber.rs"),
                                          (self.needs_pillow, "py_pillow", "pillow.rs"),

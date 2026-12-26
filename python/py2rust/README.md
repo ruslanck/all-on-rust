@@ -5138,6 +5138,70 @@ xref-смещения/длина потока/trailer. Без вложений/�
 debug/optimized. Готовая программа не требует Python, ReportLab,
 pypdf, Cairo или сторонних Rust-библиотек. Windows не проверен.
 
+## fpdf2: один печатный Latin-1 cell в PDF (2.9.0)
+
+~~~python
+import base64
+from fpdf import FPDF
+p = FPDF(unit="pt", format="Letter")
+p.add_page()
+p.set_font("Helvetica", size=12)
+p.cell(w=0, h=12, text="Bonjour (PDF) ! Café")
+print(base64.b64encode(p.output()).decode("ascii"))
+~~~
+
+Только 1..16 **полных последовательных групп из пяти операторов верхнего
+уровня** как в примере. Допускаются импорты fpdf/base64 и начальная
+строка документации; других исполняемых операторов нет. Имя
+p — публичное ASCII имя, не затеняющее импорт или встроенное имя;
+можно повторно использовать его после завершения предыдущей группы.
+`from fpdf import FPDF [as F]`, `import fpdf [as f]` и base64 с
+алиасами/эквивалентным from-import. Порядок keyword аргументов
+произвольный, но только FPDF(unit='pt',format='Letter'), add_page()
+без аргументов, set_font('Helvetica',size=12), cell(w=0,h=12,text=...).
+Числа — точные обычные int-литералы без bool/унарных знаков. Текст
+только литерал str из 1..256 символов U+0020..007E либо U+00A0..00FF;
+скобки, обратная косая черта, пробелы, NBSP, soft hyphen сохраняются.
+Нет C0, DEL, C1, прочего Unicode либо переноса строк.
+
+Вывод — только строка Base64 через точный
+print(base64.b64encode(p.output()).decode('ascii')). Нативный Rust
+создаёт реальные PDF-байты в памяти и выводит текст, не предоставляет
+хранимый объект FPDF, внутренний буфер или bytearray.
+Произвольные параметры, другие методы, чтение состояния/сохранение
+результата или произвольная обработка байтов не поддерживаются.
+Нет файлов, сети, шрифтовых ресурсов, изображений, ссылок, действий,
+разметки, вложений, JavaScript или исполняемого содержимого.
+Прежние адаптеры и их семантика не меняются.
+
+Один лист PDF1.4 MediaBox[0 0 612 792] (Letter в pt), Type1 Helvetica
+WinAnsiEncoding без встраивания файла шрифта, размер 12, координаты
+текстового baseline 31.18,754.05, identity CM, чёрный непрозрачный
+текст. Один синтетический несжатый поток BT/F1 Tf/Td/Tj/ET, точные
+xref-смещения, длина потока и trailer. Скобки и обратная косая
+экранируются, старшие Latin-1 байты кодируются трёхзначным
+восьмеричным PDF-экранированием. PDF не превышает 2048 байт.
+
+**Семантическое совпадение, не идентичность байтов:** метаданные,
+сжатие, номер объектов, структура и Base64 строка могут отличаться
+от fpdf2. Сравниваются число/размер страницы, точный извлечённый
+текст, сырые Latin-1 байты оператора Tj, матрица текста/преобразования,
+имя/кодировка и размер шрифта. Это не общая реализация fpdf2.
+
+Эталон: официальный [fpdf2 2.9.0](https://pypi.org/project/fpdf2/2.9.0/)
+и закреплённые колёса зависимостей/проверочного pypdf:
+- `fpdf2-2.9.0-py3-none-any.whl`, SHA-256 `e57f9eb183a61bbfc1a16ccb3eb68654f9ef3de0d9a78e37015a0df2eb29ab89`
+- `fonttools-4.69.1-py3-none-any.whl`, SHA-256 `20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835`
+- `pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`, SHA-256 `42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca`
+- `pypdf-7.4.2-py3-none-any.whl`, SHA-256 `50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7`
+
+Эталон выполняет только синтетический проверенный пятиоператорный
+сценарий. Нативный результат до передачи проверочному pypdf
+побайтно сверяется с независимо построенной канонической структурой.
+CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
+Готовая программа не требует Python, fpdf2, pypdf или сторонних
+Rust-библиотек. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -6522,6 +6586,7 @@ python3 tests/imageio_ffmpeg_conformance.py --reference /path/to/imageio_ffmpeg-
 python3 tests/cairosvg_conformance.py --reference /path/to/pinned-cairosvg-wheels-directory
 python3 tests/fonttools_conformance.py --reference /path/to/fonttools-4.69.1-py3-none-any.whl
 python3 tests/svgwrite_conformance.py --reference /path/to/svgwrite-1.4.3-py3-none-any.whl
+python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
 python3 tests/pypdf_conformance.py --reference /path/to/pypdf-7.4.2-py3-none-any.whl
 python3 tests/drawsvg_conformance.py --reference /path/to/drawsvg-2.5.1-py3-none-any.whl
