@@ -4412,6 +4412,37 @@ Source до 4096 UTF-8 байт; CRLF/CR нормализуются в LF, ро�
 для чтения встроенного шаблона, CPython 3.12.16 Linux x86_64.
 Windows не проверен.
 
+## Pillow: ограниченный RGB-пиксель (13.0.0)
+
+~~~python
+from PIL import Image
+pixel = Image.new("RGB", (4, 3), (15, 128, 255)).getpixel((3, 2))
+print(pixel)  # (15, 128, 255)
+~~~
+
+Только непосредственная цепочка `Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y))`.
+Поддерживаются `from PIL import Image [as I]` и `import PIL.Image [as I]`.
+Все параметры — позиционные константы, кортежи точной длины, обычные
+целые литералы (без bool/унарных операций). Ширина/высота 1..256, каналы
+0..255, координаты неотрицательные внутри изображения. Все неподдержанные
+формы отвергаются до генерации Rust. Нативное Rust-представление
+одноцветного изображения хранит размеры и цвет, не выделяет массив,
+поскольку все пиксели одинаковы. Проверка границ повторяется во время
+исполнения. Возвращаемый кортеж поддерживает присваивание, алиасы,
+print/str/len/bool и знаковый литеральный индекс (включая отрицательный).
+Сравнения целого кортежа и прочие операции с ним не поддерживаются.
+
+Нет сохранения PNG, декодирования, файлового ввода/вывода, других режимов,
+динамических аргументов, хранимого объекта Image, мутации, ImageDraw или
+произвольного API Pillow. Это не полная реализация Pillow.
+
+Эталон: официальный [Pillow 13.0.0](https://pypi.org/project/Pillow/13.0.0/),
+`pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`, SHA-256 `42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca`.
+Сверка с CPython 3.12.16 и Rust 1.96 Linux x86_64 на синтетических
+изображениях, точные пиксели в debug и optimized сборках. Готовый Rust
+не импортирует Pillow, не требует Python и сторонних библиотек.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5787,6 +5818,7 @@ python3 tests/markdown_it_conformance.py --reference /path/to/markdown_it_py-4.4
 python3 tests/markupsafe_conformance.py --reference /path/to/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/jinja2_conformance.py --reference /path/to/jinja2-3.1.6-py3-none-any.whl --markupsafe /path/to/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/pygments_conformance.py --reference /path/to/pygments-2.21.0-py3-none-any.whl
+python3 tests/pillow_conformance.py --reference /path/to/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/docutils_conformance.py --reference /path/to/docutils-0.23.2-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl

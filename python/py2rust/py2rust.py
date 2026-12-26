@@ -65,6 +65,7 @@ STRING_CONSTANTS = {
 class Type(Enum):
     INT = ("int", "i128")
     FLOAT = ("float", "f64")
+    PIL_PIXEL = ("Pillow RGB pixel tuple[int, int, int]", "py_pillow::Pixel")
     CSS_SPECIFICITY = ("cssselect2 specificity tuple[int, int, int]", "py_cssselect2::Specificity")
     HSV = ("colorsys tuple[float, float, float]", "py_colorsys::Hsv")
     COMPLEX = ("complex", "py_rt::Complex")
@@ -296,6 +297,8 @@ MAKO_IMPORT = "mako.template"
 MAKO_PACKAGE = ("mako", "<package>")
 DEFUSEDXML_IMPORT = "defusedxml.ElementTree"
 DEFUSEDXML_PACKAGE = ("defusedxml", "<package>")
+PIL_IMAGE_IMPORT = "PIL.Image"
+PIL_PACKAGE = ("PIL", "<package>")
 DOCUTILS_IMPORT = "docutils.core"
 DOCUTILS_PACKAGE = ("docutils", "<package>")
 LXML_IMPORT = "lxml.etree"
@@ -555,6 +558,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cssselect2": ModuleAdapter({}, {"compile_selector_list": 1}),
     "markdown_it": ModuleAdapter({}, {"MarkdownIt": 1}),
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
+    "PIL": ModuleAdapter({}, {"new": 1}),
     "docutils": ModuleAdapter({}, {"publish_parts": 1}),
     "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
@@ -715,6 +719,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate MarkdownIt('commonmark').render(one positional literal Unicode str); 1..65536 UTF-8 bytes/512 lines, CRLF/CR normalized LF, one or more flat ATX headings 1..6 # or unordered -/+/* or canonical ordered 0..999999999 . or ) list items; exactly one space then plain body <=4096 bytes, ASCII initial alnum or non-whitespace XML-compatible Unicode >=U+00A0, restricted punctuation and literal spaced ampersand, no trailing space; blank lines empty/ASCII spaces, same list style across blanks loose, distinct list styles require blank separator or heading, first ordered number determines start, no nested numeric-list body; fixed escaped HTML LF output, no inline markup, entities, raw HTML, URLs, links, nesting, options/hooks/plugins, dynamic input, stored parser or other API"} if name == "markdown_it" else {}),
                 **({"required_use": 'immediate mako.template.Template(one positional literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, <=256 exact ${name} placeholders, literal text excludes angle brackets, hash, percent, backslash, dollar/braces outside placeholder and C0/C1/DEL except TAB/CR/LF; preserve source EOL/BOM and raw name verbatim, result <=1048576 UTF-8 bytes, evaluate name once even without placeholders; no autoescaping, template controls/evaluation/imports/filters/loader/resources, dynamic template, stored template, other kwargs/API'} if name == "mako" else {}),
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
+                **({"required_use": "immediate PIL.Image.new('RGB', (width,height), (r,g,b)).getpixel((x,y)); all positional literal ordinary ints, width/height 1..256, RGB 0..255, 0<=x<width, 0<=y<height. Native uniform RGB representation, pixel tuple print/str/len/bool/signed literal indexing; no stored images, dynamic arguments, options, other modes, mutation, comparison, decoding/encoding/save or I/O"} if name == "PIL" else {}),
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "len(list(lex(literal, PythonLexer()))) or list(lex(...))[signed literal known in-range index][1] text or str(list(lex(...))[signed literal known in-range index][0]) token type name; exact PythonLexer() no options from pygments.lexers; source ASCII 1..4096 UTF-8 bytes, 1..16 nonblank assignment lines, CRLF/CR normalize LF, optional one terminal LF; lines SP/TAB* lowercase ASCII name [a-z][a-z0-9_]{0,63} excluding hard keywords and fixed special-name roster, SP/TAB* '=' SP/TAB* optional adjacent +/- then canonical decimal 0 or 1..64 digits starting 1..9, SP/TAB*; preserve grouped horizontal whitespace, Name/Operator/Literal.Number.Integer/Text/Text.Whitespace, one LF token each line. Only immediate projections with unshadowed list/len/str; no lexer/generator/list/tuple/token storage, dynamic source, general Python lexer, execution, I/O, options/hooks or other API"} if name == "pygments" else {}),
@@ -953,6 +958,8 @@ class Scope:
             self.compiler.error(name, "cannot use a UTC timedelta as a special module mapping")
         if self.signature is None and name.id == "__annotations__" and kind == Type.CONFIG:
             self.compiler.error(name, "cannot replace the module annotation mapping with a ConfigParser")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.PIL_PIXEL:
+            self.compiler.error(name, "cannot use Pillow pixel tuple as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.CSS_SPECIFICITY:
             self.compiler.error(name, "cannot use cssselect2 specificity as special module state")
         if self.signature is None and name.id == "__annotations__" and kind in (Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.HSV):
@@ -1070,6 +1077,7 @@ class Compiler:
         self.needs_re = False
         self.needs_html = False
         self.needs_docutils = False
+        self.needs_pillow = False
         self.needs_jinja2 = False
         self.needs_pygments = False
         self.needs_mako = False
@@ -1327,6 +1335,11 @@ class Compiler:
                     continue
                 if alias.name == "defusedxml":
                     self.error(alias, f"import the supported {DEFUSEDXML_IMPORT} module explicitly")
+                if alias.name == PIL_IMAGE_IMPORT:
+                    bindings.append((alias, ("PIL", None) if alias.asname else PIL_PACKAGE))
+                    continue
+                if alias.name == "PIL":
+                    self.error(alias, "import the supported PIL.Image module explicitly")
                 if alias.name == DOCUTILS_IMPORT:
                     bindings.append((alias, ("docutils", None) if alias.asname else DOCUTILS_PACKAGE))
                     continue
@@ -1436,6 +1449,13 @@ class Compiler:
                     if alias.name != "ElementTree":
                         self.error(alias, "defusedxml exposes only the ElementTree module in this subset")
                     bindings.append((alias, ("defusedxml", None)))
+            elif module == "PIL":
+                for alias in node.names:
+                    if alias.name != "Image":
+                        self.error(alias,"PIL exposes only Image in this subset")
+                    bindings.append((alias,("PIL",None)))
+            elif module == "PIL.Image":
+                self.error(node,"import PIL.Image as a module, not individual members")
             elif module == "docutils":
                 for alias in node.names:
                     if alias.name != "core":
@@ -1485,7 +1505,7 @@ class Compiler:
         if after_code:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
-            name = binding[0] if binding in (MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            name = binding[0] if binding in (PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding == MSGSPEC_PACKAGE and alias.name == "msgspec.json":
                 name = "msgspec"
             if binding == RUAMEL_PACKAGE:
@@ -1540,6 +1560,8 @@ class Compiler:
                 self.error(alias, "mako imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "pygments" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "pygments imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "PIL" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "PIL imports need a public ASCII name not shadowing builtins")
             if binding[0] == "docutils" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "docutils imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jinja2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -1802,7 +1824,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -1818,6 +1840,10 @@ class Compiler:
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == DEFUSEDXML_PACKAGE):
                 return "defusedxml", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "Image"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == PIL_PACKAGE):
+                return "PIL", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "core"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == DOCUTILS_PACKAGE):
@@ -2313,6 +2339,10 @@ class Compiler:
                 method = ("table" if isinstance(field, TomlTableType) else
                           {Type.INT: "int", Type.BOOL: "boolean", Type.STR: "string"}[field])
                 return Value(field, f"({obj.text}).{method}({rust_string(key.value)})")
+            if obj.kind == Type.PIL_PIXEL:
+                index=self.cssselect2_index(key,INT_MIN,INT_MAX,"Pillow pixel tuple")
+                rendered="i128::MIN" if index==INT_MIN else f"{index}_i128"
+                return Value(Type.INT,f"({obj.text}).at({rendered}, {self.location(node)})")
             if obj.kind == Type.CSS_SPECIFICITY:
                 index = self.cssselect2_index(key, INT_MIN, INT_MAX, "specificity tuple")
                 rendered = "i128::MIN" if index == INT_MIN else f"{index}_i128"
@@ -2439,7 +2469,7 @@ class Compiler:
         s = value.text
         if value.kind == Type.MARKUP:
             return f"({s}).truth()"
-        if value.kind == Type.CSS_SPECIFICITY:
+        if value.kind in (Type.CSS_SPECIFICITY,Type.PIL_PIXEL):
             return f"{{ let _ = {s}; true }}"
         if value.kind in (Type.ANNOTATED_GT, Type.ANNOTATED_MINLEN, Type.TYPE_DESCRIPTOR, Type.TYPE_ARGS, Type.PACKAGING_VERSION):
             return f"{{ let _ = {s}; true }}"
@@ -2481,7 +2511,7 @@ class Compiler:
     def stringify(self, value: Value, node: ast.AST) -> str:
         if value.kind == Type.MARKUP:
             return f"({value.text}).text()"
-        if value.kind == Type.CSS_SPECIFICITY:
+        if value.kind in (Type.CSS_SPECIFICITY,Type.PIL_PIXEL):
             return f"({value.text}).to_string()"
         if value.kind in (Type.YARL_URL, Type.YARL_QUERY):
             self.error(node, "whole yarl URL/query formatting is unsupported")
@@ -2638,6 +2668,8 @@ class Compiler:
     ) -> Value:
         if Type.MARKUP in (left.kind, right.kind):
             self.error(node, "Markup comparisons and identity are unsupported; use str(Markup) for ordinary string comparisons")
+        if Type.PIL_PIXEL in (left.kind,right.kind):
+            self.error(node,"whole Pillow pixel tuple comparisons unsupported")
         if Type.CSS_SPECIFICITY in (left.kind, right.kind):
             self.error(node, "whole specificity tuple comparisons are unsupported; compare integer fields")
         if Type.CONCURRENT_FUTURE in (left.kind, right.kind):
@@ -3185,7 +3217,7 @@ class Compiler:
         if name == "len":
             if arg.kind == Type.MARKUP:
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind == Type.CSS_SPECIFICITY:
+            if arg.kind in (Type.CSS_SPECIFICITY,Type.PIL_PIXEL):
                 return Value(Type.INT, f"({arg.text}).len()")
             if arg.kind == Type.FROZEN_LIST:
                 return Value(Type.INT, f"({arg.text}).len()")
@@ -6292,7 +6324,35 @@ class Compiler:
                 return self.imports.get(f.value.value.id) == ("tzdata", "<importlib>")
         return False
 
+    def pillow_pixel(self,node:ast.Call)->Value:
+        inner=node.func.value
+        if node.func.attr!="getpixel" or len(inner.args)!=3 or inner.keywords or len(node.args)!=1 or node.keywords:
+            self.error(node,"Pillow requires immediate Image.new('RGB', literal size, literal color).getpixel(literal coords)")
+        mode=inner.args[0]
+        if not isinstance(mode,ast.Constant) or type(mode.value) is not str or mode.value!="RGB":
+            self.error(mode,"Pillow requires literal RGB mode")
+        def ints(arg,n,lo,hi):
+            if not isinstance(arg,ast.Tuple) or len(arg.elts)!=n:
+                self.error(arg,"Pillow requires a fixed integer tuple literal")
+            out=[]
+            for e in arg.elts:
+                if not isinstance(e,ast.Constant) or type(e.value) is not int or not lo<=e.value<=hi:
+                    self.error(e,"Pillow integer literal outside restricted bounds")
+                out.append(e.value)
+            return out
+        w,h=ints(inner.args[1],2,1,256)
+        red,green,blue=ints(inner.args[2],3,0,255)
+        x,y=ints(node.args[0],2,0,255)
+        if x>=w or y>=h:
+            self.error(node.args[0],"Pillow coordinate outside image")
+        self.needs_pillow=True
+        vals=", ".join(f"{n}_i128" for n in (w,h,red,green,blue,x,y))
+        return Value(Type.PIL_PIXEL,f"py_pillow::getpixel({vals}, {self.location(node)})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Attribute) and isinstance(node.func.value,ast.Call)
+                and self.module_member(node.func.value.func)==("PIL","new")):
+            return self.pillow_pixel(node)
         if (isinstance(node.func, ast.Name) and node.func.id=="len" and len(node.args)==1
                 and not node.keywords and self.pygments_list(node.args[0])):
             self.pygments_builtin(node,scope,("list","len"))
@@ -7378,6 +7438,8 @@ class Compiler:
             self.error(node, "mako Template requires immediate render(name=ordinary str)")
         if binding in (("pygments","lex"),("pygments","<PythonLexer>")):
             self.error(node,"pygments lex requires immediate list length or indexed type/text projection; no stored lexer")
+        if binding == ("PIL","new"):
+            self.error(node,"Pillow requires immediate getpixel; no stored image")
         if binding == ("docutils", "publish_parts"):
             self.error(node, "docutils.publish_parts requires immediate literal title or html_title projection; no stored parts")
         if binding == ("jinja2", "Environment"):
@@ -8063,6 +8125,8 @@ class Compiler:
                 self.error(node, "module annotations with mako require an unshadowed __annotations__")
             if any(mod == "pygments" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with pygments require an unshadowed __annotations__")
+            if any(mod == "PIL" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with PIL require an unshadowed __annotations__")
             if any(mod == "docutils" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with docutils require an unshadowed __annotations__")
             if any(mod == "jinja2" for mod, _ in self.imports.values()):
@@ -9068,6 +9132,7 @@ class Compiler:
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_docutils, "py_docutils", "docutils.rs"),
+                                         (self.needs_pillow, "py_pillow", "pillow.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
                                          (self.needs_pygments, "py_pygments", "pygments.rs"),
                                          (self.needs_mako, "py_mako", "mako.rs"),
