@@ -4326,6 +4326,49 @@ SHA-256 `8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581`.
 Готовая программа не требует Python или сторонних Rust-библиотек.
 Windows не проверен.
 
+## Pygments: ограниченная лексика простых присваиваний (2.21.0)
+
+~~~python
+from pygments import lex
+from pygments.lexers import PythonLexer
+print(len(list(lex("x = -42", PythonLexer()))))
+print(str(list(lex("x = -42", PythonLexer()))[0][0]))
+print(list(lex("x = -42", PythonLexer()))[-2][1])
+~~~
+
+Один позиционный ASCII-литерал 1..4096 байт, 1..16 непустых
+строк-присваиваний. CRLF и CR переводятся в LF, необязательный один
+конечный LF. Каждая строка имеет вид: ASCII SP/TAB*, имя
+[a-z][a-z0-9_]{0,63}, SP/TAB*, '=', SP/TAB*, необязательный знак +/-
+без следующего пробела, каноничное десятичное целое (0 или 1..64 цифры
+с первой цифрой 1..9), SP/TAB*. Не разбирает значение числа,
+а сохраняет его как текст токена. Имена исключают следующие специальные
+слова и ключевые слова:
+abs, aiter, all, and, any, as, assert, async, await, bin, bool, break, breakpoint, bytearray, bytes, callable, chr, class, classmethod, cls, compile, complex, continue, def, del, delattr, dict, dir, divmod, elif, else, enumerate, eval, except, filter, finally, float, for, format, from, frozendict, frozenset, getattr, global, globals, hasattr, hash, hex, id, if, import, in, input, int, is, isinstance, issubclass, iter, lambda, len, list, locals, map, max, memoryview, min, next, nonlocal, not, object, oct, open, or, ord, pass, pow, print, property, raise, range, repr, return, reversed, round, self, sentinel, set, setattr, slice, sorted, staticmethod, str, sum, super, try, tuple, type, vars, while, with, yield, zip.
+Известные match и case допустимы только в таком присваивании.
+Нативно выдаются Token.Name, Token.Operator, Token.Literal.Number.Integer,
+Token.Text (группа горизонтальных пробелов/табуляций) и Token.Text.Whitespace
+(один LF в конце каждой строки), в точном порядке эталона.
+
+Поддерживаются только непосредственные проекции: len(list(lex(...))),
+list(lex(...))[известный целочисленный литерал индекса][1] (текст),
+str(list(lex(...))[известный целочисленный литерал индекса][0])
+(строковое имя типа токена). Отрицательный индекс списка допустим,
+если он в пределах, bool и динамические индексы отклоняются.
+Требуются незатенённые встроенные list/len/str и непосредственный
+PythonLexer() без аргументов, импортированный именно из pygments.lexers.
+Импорт lex из pygments или обычный import pygments (и их псевдонимы).
+Нет хранимых генераторов/лексеров/списков/кортежей/TokenType,
+другого синтаксиса Python, динамического исходника, опций, расширений,
+подсветки/форматирования, выполнения кода, файлов, I/O и иных API.
+Транслятор проверяет грамматику и индекс, Rust независимо лексирует.
+
+Эталон: официальный [Pygments 2.21.0](https://pypi.org/project/Pygments/2.21.0/),
+wheel `pygments-2.21.0-py3-none-any.whl`, SHA-256
+`2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9`.
+Только для эталонной сверки на CPython 3.12.16 и Rust 1.96 Linux x86_64,
+без установки; Windows не проверен. Никаких Python-зависимостей у результата.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -5700,6 +5743,7 @@ python3 tests/markdown_conformance.py --reference /path/to/markdown-3.11.4-py3-n
 python3 tests/markdown_it_conformance.py --reference /path/to/markdown_it_py-4.4.0-py3-none-any.whl --mdurl /path/to/mdurl-0.1.2-py3-none-any.whl
 python3 tests/markupsafe_conformance.py --reference /path/to/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/jinja2_conformance.py --reference /path/to/jinja2-3.1.6-py3-none-any.whl --markupsafe /path/to/markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+python3 tests/pygments_conformance.py --reference /path/to/pygments-2.21.0-py3-none-any.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl
 python3 tests/iso8601_conformance.py --reference /path/to/iso8601-2.1.0-py3-none-any.whl
 python3 tests/pytz_conformance.py --reference /path/to/pytz-2026.6-py2.py3-none-any.whl

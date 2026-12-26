@@ -553,6 +553,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cssselect2": ModuleAdapter({}, {"compile_selector_list": 1}),
     "markdown_it": ModuleAdapter({}, {"MarkdownIt": 1}),
     "jinja2": ModuleAdapter({}, {"Environment": 1}),
+    "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
     "markdown": ModuleAdapter({}, {"markdown": 1}),
@@ -712,6 +713,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate mako.template.Template(one positional literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, <=256 exact ${name} placeholders, literal text excludes angle brackets, hash, percent, backslash, dollar/braces outside placeholder and C0/C1/DEL except TAB/CR/LF; preserve source EOL/BOM and raw name verbatim, result <=1048576 UTF-8 bytes, evaluate name once even without placeholders; no autoescaping, template controls/evaluation/imports/filters/loader/resources, dynamic template, stored template, other kwargs/API'} if name == "mako" else {}),
                 **({"required_use": 'immediate Environment(autoescape=True).from_string(one literal Unicode str).render(name=one typed ordinary str); source/name <=65536 UTF-8 bytes each, up to 256 exact {{ name }} placeholders, plain literal text excluding raw angle brackets, braces outside placeholders and C0/C1/DEL except TAB/CR/LF, normalize source CRLF/CR to LF and remove one final LF, exact MarkupSafe escaping of name (& < > apostrophe double quote), result <=1048576 UTF-8 bytes. No other kwargs, parser/template storage, Markup values, dynamic template, attributes/calls/filters/blocks/comments/loaders/reflection/arbitrary execution or other API'} if name == "jinja2" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
+                **({"required_use": "len(list(lex(literal, PythonLexer()))) or list(lex(...))[signed literal known in-range index][1] text or str(list(lex(...))[signed literal known in-range index][0]) token type name; exact PythonLexer() no options from pygments.lexers; source ASCII 1..4096 UTF-8 bytes, 1..16 nonblank assignment lines, CRLF/CR normalize LF, optional one terminal LF; lines SP/TAB* lowercase ASCII name [a-z][a-z0-9_]{0,63} excluding hard keywords and fixed special-name roster, SP/TAB* '=' SP/TAB* optional adjacent +/- then canonical decimal 0 or 1..64 digits starting 1..9, SP/TAB*; preserve grouped horizontal whitespace, Name/Operator/Literal.Number.Integer/Text/Text.Whitespace, one LF token each line. Only immediate projections with unshadowed list/len/str; no lexer/generator/list/tuple/token storage, dynamic source, general Python lexer, execution, I/O, options/hooks or other API"} if name == "pygments" else {}),
                 **({"required_use": 'escape(one positional typed ordinary Unicode-scalar str <=4096 UTF-8 bytes) returns bounded immutable distinct Markup; exact & < > apostrophe double-quote escapes, other scalars unchanged; escape(Markup) preserves escaped content without re-escaping (identity unsupported); inferred same-type aliases/rebind, plain str/print/interpolation, len scalar count and truth; str(Markup) loses marker and re-escape obeys ordinary-string cap; reject unsupported constructors, raw safe assertions, objects/__html__/hooks/options, comparisons/identity, concatenation/methods, indexing/iteration, markup templates, rendering, I/O; no general HTML security claim'} if name == "markupsafe" else {}),
                 **({"required_use": "markdown(one positional literal Unicode-scalar str <=4096 UTF-8 bytes); CRLF/CR normalize LF, <=64 normalized lines, blank line 0..3 ASCII spaces; ATX headings col0 1..6 hashes + ASCII space(s) + nonempty plain text, trim body ASCII spaces, optional 1..6 closing hashes after space(s) at line end; plain paragraph lines no indent, <=1 trailing space, group by blank line/heading, preserve soft LF; reject leading -+>= or decimal digits+'. ' in paragraph, inline markup chars #*_backtick[]backslash~, URL-like substrings :// www. mailto: file: http: https: ftp: (case-insensitive), '<' only before ASCII space, '&' only before ASCII space or end (after heading trim); reject controls except LF/CR incl DEL, non-ASCII whitespace, entities, raw HTML, links, extensions/kwargs/dynamic input/other syntax; emit escaped HTML text, no rendering or I/O"} if name == "markdown" else {}),
                 **({"required_use": "immediate GenericTranslator().css_to_xpath(one positional typed str expression); default descendant-or-self:: prefix only; ASCII selector 1..1024 bytes, one compound optional tag identifier or '*', 0..16 class/id qualifiers (at least tag or qualifier), identifiers [A-Za-z_][A-Za-z0-9_-]{0,63}; exact left-associative case-preserving XPath string, literal invalid grammar rejected at translation, dynamic invalid selector native diagnostic; no whitespace/combinators/groups/namespaces/escapes/attributes/pseudo, XPath evaluation, stored translator, kwargs/options or other API"} if name == "cssselect" else {}),
@@ -1064,6 +1066,7 @@ class Compiler:
         self.needs_re = False
         self.needs_html = False
         self.needs_jinja2 = False
+        self.needs_pygments = False
         self.needs_mako = False
         self.needs_markdown_it = False
         self.needs_mistune = False
@@ -1348,6 +1351,11 @@ class Compiler:
                     if alias.name != "resources":
                         self.error(alias, "importlib supports only resources for the tzdata UTC subset")
                     bindings.append((alias, ("tzdata", "<resources>")))
+            elif module == "pygments.lexers":
+                for alias in node.names:
+                    if alias.name != "PythonLexer":
+                        self.error(alias,"pygments.lexers exposes only PythonLexer")
+                    bindings.append((alias,("pygments","<PythonLexer>")))
             elif module == "importlib.resources":
                 for alias in node.names:
                     if alias.name != "files":
@@ -1515,6 +1523,8 @@ class Compiler:
                 self.error(alias, "mistune imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "mako" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "mako imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "pygments" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "pygments imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "jinja2" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "jinja2 imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "markdown_it" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2164,6 +2174,10 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if isinstance(node.value,ast.Subscript) and self.pygments_list(node.value.value):
+                if not (isinstance(key,ast.Constant) and type(key.value) is int and key.value==1):
+                    self.error(node,"pygments text requires immediate [known index][1]; token type requires str(...[0])")
+                return self.pygments_project(node.value,scope,"token_text")
             if self.xmltodict_call(node.value):
                 return self.xmltodict_project(node.value, key, None)
             if isinstance(node.value, ast.Subscript) and self.xmltodict_call(node.value.value):
@@ -5365,6 +5379,58 @@ class Compiler:
         self.needs_mako=True
         return Value(Type.STR,f"py_mako::render({rust_string(source)}, &({name}), {self.location(node)})")
 
+    @staticmethod
+    def pygments_builtin_names():
+        return ('abs', 'aiter', 'all', 'and', 'any', 'as', 'assert', 'async', 'await', 'bin', 'bool', 'break', 'breakpoint', 'bytearray', 'bytes', 'callable', 'chr', 'class', 'classmethod', 'cls', 'compile', 'complex', 'continue', 'def', 'del', 'delattr', 'dict', 'dir', 'divmod', 'elif', 'else', 'enumerate', 'eval', 'except', 'filter', 'finally', 'float', 'for', 'format', 'from', 'frozendict', 'frozenset', 'getattr', 'global', 'globals', 'hasattr', 'hash', 'hex', 'id', 'if', 'import', 'in', 'input', 'int', 'is', 'isinstance', 'issubclass', 'iter', 'lambda', 'len', 'list', 'locals', 'map', 'max', 'memoryview', 'min', 'next', 'nonlocal', 'not', 'object', 'oct', 'open', 'or', 'ord', 'pass', 'pow', 'print', 'property', 'raise', 'range', 'repr', 'return', 'reversed', 'round', 'self', 'sentinel', 'set', 'setattr', 'slice', 'sorted', 'staticmethod', 'str', 'sum', 'super', 'try', 'tuple', 'type', 'vars', 'while', 'with', 'yield', 'zip')
+
+    def pygments_builtin(self,node:ast.AST,scope:Scope,names:tuple[str,...])->None:
+        if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores
+                or any(self.shadowed_builtin(name,scope) or self.declared(name) for name in names)):
+            self.error(node,"pygments immediate projections require unshadowed builtins list/len/str")
+
+    def pygments_list(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=="list"
+                and len(node.args)==1 and not node.keywords and isinstance(arg:=node.args[0],ast.Call)
+                and self.module_member(arg.func)==("pygments","lex"))
+
+    def pygments_source(self,node:ast.Call,scope:Scope)->tuple[str,int]:
+        self.pygments_builtin(node,scope,("list",))
+        call=node.args[0]
+        if (len(call.args)!=2 or call.keywords or not isinstance(call.args[0],ast.Constant)
+                or type(call.args[0].value) is not str):
+            self.error(call,"pygments lex requires literal ASCII str and immediate PythonLexer() positional arguments")
+        ctor=call.args[1]
+        if (not isinstance(ctor,ast.Call) or not isinstance(ctor.func,ast.Name)
+                or self.module_member(ctor.func)!=("pygments","<PythonLexer>") or ctor.args or ctor.keywords):
+            self.error(ctor,"pygments requires immediate PythonLexer() imported from pygments.lexers with no options")
+        arg=call.args[0];source=arg.value
+        if not source.isascii() or not 1<=len(source)<=4096:
+            self.error(arg,"pygments literal must be ASCII 1..4096 bytes")
+        lines=source.replace("\r\n","\n").replace("\r","\n").removesuffix("\n").split("\n")
+        if len(lines)>16:
+            self.error(arg,"pygments literal exceeds 16 assignment lines")
+        count=0
+        for line in lines:
+            m=re.fullmatch(r"([ \t]*)([a-z][a-z0-9_]{0,63})([ \t]*)=([ \t]*)([+-]?)(0|[1-9][0-9]{0,63})([ \t]*)",line)
+            if not m or m[2] in self.pygments_builtin_names():
+                self.error(arg,"pygments literal outside bounded assignment grammar")
+            count+=4+sum(bool(m[i]) for i in (1,3,4,5,7))
+        self.needs_pygments=True
+        return rust_string(source),count
+
+    def pygments_project(self,node:ast.Subscript,scope:Scope,method:str)->Value:
+        source,count=self.pygments_source(node.value,scope)
+        literal=node.slice;sign=1
+        if isinstance(literal,ast.UnaryOp) and isinstance(literal.op,(ast.USub,ast.UAdd)):
+            sign=-1 if isinstance(literal.op,ast.USub) else 1
+            literal=literal.operand
+        if (not isinstance(literal,ast.Constant) or type(literal.value) is not int
+                or not -count<=sign*literal.value<count):
+            self.error(node.slice,"pygments requires known in-range signed integer literal index")
+        index=sign*literal.value
+        return Value(Type.STR,f"py_pygments::{method}({source}, {index}_i128, {self.location(node)})")
+
     def jinja2_render(self, node: ast.Call, scope: Scope) -> Value:
         template_call = node.func.value
         constructor = template_call.func.value
@@ -6165,6 +6231,17 @@ class Compiler:
         return False
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Name) and node.func.id=="len" and len(node.args)==1
+                and not node.keywords and self.pygments_list(node.args[0])):
+            self.pygments_builtin(node,scope,("list","len"))
+            source,_=self.pygments_source(node.args[0],scope)
+            return Value(Type.INT,f"py_pygments::len({source}, {self.location(node)})")
+        if (isinstance(node.func,ast.Name) and node.func.id=="str" and len(node.args)==1
+                and not node.keywords and isinstance(arg:=node.args[0],ast.Subscript)
+                and isinstance(arg.value,ast.Subscript) and self.pygments_list(arg.value.value)
+                and isinstance(arg.slice,ast.Constant) and type(arg.slice.value) is int and arg.slice.value==0):
+            self.pygments_builtin(node,scope,("list","str"))
+            return self.pygments_project(arg.value,scope,"token_type")
         if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
                 and self.module_member(node.func.value.func)==("mako","Template")):
             return self.mako_render(node,scope)
@@ -7237,6 +7314,8 @@ class Compiler:
             self.error(node, "mistune.create_markdown requires immediate call with literal paragraph text")
         if binding == ("mako", "Template"):
             self.error(node, "mako Template requires immediate render(name=ordinary str)")
+        if binding in (("pygments","lex"),("pygments","<PythonLexer>")):
+            self.error(node,"pygments lex requires immediate list length or indexed type/text projection; no stored lexer")
         if binding == ("jinja2", "Environment"):
             self.error(node, "jinja2 Environment requires immediate from_string(literal str).render(name=str)")
         if binding == ("markdown_it", "MarkdownIt"):
@@ -7918,6 +7997,8 @@ class Compiler:
                 self.error(node, "module annotations with mistune require an unshadowed __annotations__")
             if any(mod == "mako" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with mako require an unshadowed __annotations__")
+            if any(mod == "pygments" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with pygments require an unshadowed __annotations__")
             if any(mod == "jinja2" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with jinja2 require an unshadowed __annotations__")
             if any(mod == "markdown_it" for mod, _ in self.imports.values()):
@@ -8921,6 +9002,7 @@ class Compiler:
                                          (self.needs_msgspec, "py_msgspec", "msgspec.rs"),
                                          (self.needs_html, "py_html", "html.rs"),
                                          (self.needs_jinja2, "py_jinja2", "jinja2.rs"),
+                                         (self.needs_pygments, "py_pygments", "pygments.rs"),
                                          (self.needs_mako, "py_mako", "mako.rs"),
                                          (self.needs_markdown_it, "py_markdown_it", "markdown_it.rs"),
                                          (self.needs_mistune, "py_mistune", "mistune.rs"),
