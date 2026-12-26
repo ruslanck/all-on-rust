@@ -324,6 +324,7 @@ def main():
                 "itertools": ([], ["repeat", "islice"]),
                 "csv": ([], ["reader"]),
                 "json": ([], ["dumps"]),
+                "msgpack": ([], ["packb", "unpackb"]),
                 "ujson": ([], ["dumps", "loads"]),
                 "orjson": ([], ["dumps", "loads"]),
                 "simplejson": ([], ["dumps", "loads"]),
@@ -676,6 +677,8 @@ def main():
                     expected["required_use"] = 'dumps(one positional None/bool/int/str/list[int], optional literal ensure_ascii=True/False); loads(one positional valid JSON str literal <=4096 UTF-8 bytes: null/bool/i128/Unicode scalar str/flat int array); no other arguments, invalid documents, dynamic decoding or I/O'
                 if name == "orjson":
                     expected["required_use"] = 'dumps(one positional str/int/bool/None or inline flat dict 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and scalar values), returns bytes; str <=4096 UTF-8 bytes, int [-2^63,2^64-1], left-to-right once, default compact UTF-8; loads(one literal str/UTF-8 bytes <=4096 bytes, valid JSON scalar only str/int/bool/null in same range); no floats, arrays, nested values, duplicate keys, dynamic loads, surrogate code points, kwargs or other API'
+                if name == "msgpack":
+                    expected["required_use"] = 'packb(one positional typed str/bytes/int, optional literal bool use_bin_type, default True; payload <=4096 bytes, int [-2^63,2^64-1]); unpackb(one literal bytes <=4101 bytes, optional literal bool raw, default False; exactly one valid str/raw/bin/int scalar, payload <=4096 bytes, UTF-8 scalar str when raw=False); no collections, float/bool/null, trailing bytes, dynamic unpack, other options or APIs'
                 if name == "ujson":
                     expected["required_use"] = 'dumps(one inline literal dict; optional literal bool ensure_ascii/escape_forward_slashes), 0..64 unique Unicode-scalar literal str keys, literal str/signed i128/bool/None values, <=4096 total UTF-8 bytes of keys/string values; loads(one literal valid flat JSON object str <=4096 UTF-8 bytes), <=64 unique decoded keys, scalar values only; immediate known key subscript or direct len/bool; no stored mapping, duplicates, nested objects, arrays, floats, malformed JSON or other API'
                 if name == "json":
@@ -7523,6 +7526,60 @@ print(d(emit()))
             path.write_text(sj+'print(1)\n');b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_simplejson' not in b.stdout and b'mod py_json' not in b.stdout
         check('simplejson: unused imports do not embed runtime',simplejson_lazy)
+        mp = "import msgpack as m\nfrom msgpack import packb as p, unpackb as u\n"
+        def msgpack_native():
+            folder,path=case(mp+"""
+def echo(s: str) -> str:
+    print("once")
+    return s
+print(p(echo("Я")) == b'\\xa2\\xd0\\xaf')
+print(p(b'abc') == b'\\xc4\\x03abc', p(b'abc',use_bin_type=False) == b'\\xa3abc')
+print(p(-33) == b'\\xd0\\xdf',p(128)==b'\\xcc\\x80',p(65536)==b'\\xce\\x00\\x01\\x00\\x00')
+print(p(-9223372036854775808)==b'\\xd3\\x80\\x00\\x00\\x00\\x00\\x00\\x00\\x00')
+print(p(18446744073709551615)==b'\\xcf\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff')
+print(u(b'\\xcc\\x80'), u(b'\\xd3\\x80\\x00\\x00\\x00\\x00\\x00\\x00\\x00'))
+print(u(b'\\xcf\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff'), u(b'\\xd0\\xff'))
+print(u(b'\\xa3abc'), u(b'\\xa3abc',raw=True),u(b'\\xc4\\x03abc'))
+print(u(b'\\xdb\\x00\\x00\\x00\\x03abc'),u(b'\\xc6\\x00\\x00\\x00\\x02\\xff\\x00',raw=True))
+print(u(b'\\xa1\\xff',raw=True),p('')==b'\\xa0',p(b'')==b'\\xc4\\x00')
+s="01234567890123456789012345678901"
+print(p(s)[0],p(s,use_bin_type=False)[0])
+""")
+            rust=folder/'test.rs'; binary=folder/('test.exe' if os.name=='nt' else 'test')
+            tr=run([sys.executable,converter,path,'-o',rust],folder);assert tr.returncode==0,desc(tr)
+            code=rust.read_bytes();assert b'mod py_msgpack' in code and b'mod py_bytes' in code
+            built=run([rustc,'--edition=2021',rust,'-o',binary],folder);assert built.returncode==0,desc(built)
+            elapsed['native']+=1
+            path.unlink()
+            got=run([binary],folder,run_env=native_env)
+            expected=b"once\nTrue\nTrue True\nTrue True True\nTrue\nTrue\n128 -9223372036854775808\n18446744073709551615 -1\nabc b'abc' b'abc'\nabc b'\\xff\\x00'\nb'\\xff' True True\n217 218\n"
+            assert got.returncode==0 and not got.stderr and got.stdout==expected,desc(got)
+        check('msgpack: native scalar widths, raw/bin, UTF8, exact bytes and once',msgpack_native)
+        for doc in (
+            b'',b'\xc0',b'\xc1',b'\xc2',b'\xc3',b'\xca\0\0\0\0',b'\xcb'+bytes(8),
+            b'\x90',b'\x80',b'\xd4\0\0',b'\xc7\0\0',b'\xa1',b'\xa0x',
+            b'\xa1\xff',b'\xa3\xed\xa0\x80',b'\xa4\xf4\x90\x80\x80',b'\xc4',b'\xc4\x02x',
+            b'\xc5\x10\x01'+b'x'*4097,b'\xdb\xff\xff\xff\xff',b'\xcc',b'\xcf'+bytes(7),b'\xd3'+bytes(9),b'\x01\x02',
+        ):
+            check('msgpack: reject unsupported or malformed scalar '+repr(doc)[:90],rejection,mp+f"u({doc!r})\n",line=3)
+        for statement in (
+            "u()","u(b'1',False)","u(p(1))","u('x')","u(b'1',raw=0)","u(b'1',raw=not True)",
+            "u(b'1',use_list=True)","u(b'1',object_hook=print)","u(*[b'1'])","x=b'1'\nu(x)",
+            "p()","p(1,False)","p(True)","p(None)","p(1.0)","p([])","p({'x':1})","p(1,use_bin_type=0)",
+            "p(1,raw=True)","p(1,use_bin_type=not False)","p('"+'x'*4097+"')",
+            "m.Unpacker()","m.pack(1,'MUST_NOT_EXIST')","from msgpack import *","from msgpack import load",
+            "import msgpack as str","from msgpack import packb as __builtins__","m=1","p=2","u(open('MUST_NOT_EXIST','w'))",
+        ):
+            check('msgpack: atomic reject '+statement[:90],rejection,mp+statement+'\n',line=4 if statement.startswith("x=b'1'") else 3,marker='MUST_NOT_EXIST')
+        check("msgpack: reject integer above u64 at runtime",runtime_reject,
+              mp+"n=18446744073709551616\nprint(p(n))",4,token=b'msgpack integer outside')
+        check("msgpack: reject integer below i64 at runtime",runtime_reject,
+              mp+"n=-9223372036854775809\nprint(p(n))",4,token=b'msgpack integer outside')
+        def msgpack_lazy():
+            folder,path=case('print(1)\n');a=run([sys.executable,converter,path],folder)
+            path.write_text(mp+'print(1)\n');b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b'mod py_msgpack' not in b.stdout
+        check('msgpack: unused imports do not embed runtime',msgpack_lazy)
         # Table A.1 is fixed to Unicode 3.2, not Python's default modern UCD.
         a1 = "from stringprep import in_table_a1 as q\n"
         check("stringprep A.1: assigned, newly assigned, unassigned, noncharacters, private use and null", positive,

@@ -3002,6 +3002,51 @@ SHA-256 `bc8678ee265df15562b382d6a446bc0e5712f41b08e5ff59fd4ae9e28c7ed4e0`.
 трансляции/запуска. Windows не проверен. Скомпилированный код не
 содержит Python или сторонних библиотек Rust.
 
+## msgpack: подмножество msgpack 1.2.4
+
+~~~python
+from msgpack import packb, unpackb
+
+print(packb("Я"), packb(b"abc"), unpackb(b"\xcc\x80"))
+print(unpackb(b"\xa3abc", raw=True), unpackb(b"\xc4\x03abc"))
+~~~
+
+`packb` принимает один позиционный типизированный `str`, `bytes` или
+`int` (не bool), и необязательный буквальный `use_bin_type=True/False`
+(по умолчанию True). Строка из Unicode-скаляров кодируется UTF-8;
+строковое/байтовое содержимое ограничено 4096 байт, целые — диапазоном
+[-2^63, 2^64-1]. Выражение вычисляется один раз. Возвращаются bytes:
+минимальный заголовок целого по знаку/размеру, fixstr/str8/str16 для
+строк и bin8/bin16 для bytes; при use_bin_type=False обе категории
+используют старый raw-формат (fixstr/raw16, без str8). Превышение
+ограничений явно отклоняется, в том числе при выполнении для
+динамических значений.
+
+`unpackb` принимает один буквальный bytes длиной 1..4101 байт,
+содержащий ровно один корректный скаляр str/raw/bin/int, в том числе
+неминимальную ширину целого или str32/bin32 при длине содержимого
+<=4096 байт. Допустим лишь буквальный `raw=True/False` (по умолчанию
+False): str/raw становится Unicode-строкой при False (строгий UTF-8),
+bytes при True; bin возвращает bytes в обоих режимах. Целое остаётся
+int. Транслятор проверяет границы и тип, а сгенерированный Rust
+декодирует исходные байты заново.
+
+Остальная грамматика (включая nil/bool/float, ext/timestamp, массивы,
+словари), динамическая распаковка, последовательности из нескольких
+скаляров, недостающие/лишние байты, недопустимый UTF-8 при raw=False,
+другие параметры/API, хуки и файлы не поддерживаются. Для
+недопустимых данных не заявляется точное совпадение исключений.
+Не помещайте приватные данные в литералы: они сохраняются в
+сгенерированном Rust.
+
+Проверено на CPython 3.12.16 Linux x86_64 с официальным
+[msgpack 1.2.4](https://pypi.org/project/msgpack/1.2.4/),
+колесо `msgpack-1.2.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl`,
+SHA-256 `c4d5bbdbea8f5669b3a734d6c226772804fb120848f99cbe63a0ddee63b049c9`.
+Развёртывание эталонного колеса используется только в тестах:
+скомпилированный Rust не требует Python или сторонних crate.
+Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -4346,6 +4391,7 @@ python3 tests/tomli_w_conformance.py --reference /path/to/tomli_w-1.2.0-py3-none
 python3 tests/toml_conformance.py --reference /path/to/toml-0.10.2-py2.py3-none-any.whl
 python3 tests/tomli_conformance.py --reference /path/to/tomli-2.5.0-py3-none-any.whl
 python3 tests/simplejson_conformance.py --reference /path/to/simplejson-4.3.0-py3-none-any.whl
+python3 tests/msgpack_conformance.py --reference /path/to/msgpack-1.2.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
 python3 tests/tomlkit_conformance.py --reference /path/to/tomlkit-0.15.3-py3-none-any.whl
 python3 tests/ujson_conformance.py --reference /path/to/ujson-6.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 python3 tests/parsedatetime_conformance.py --reference /path/to/parsedatetime-2.6-py3-none-any.whl

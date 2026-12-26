@@ -528,6 +528,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "xml": ModuleAdapter({}, {"fromstring": 1}),
     "itertools": ModuleAdapter({}, {"repeat": 2, "islice": 2}),
     "json": ModuleAdapter({}, {"dumps": 1}),
+    "msgpack": ModuleAdapter({}, {"packb": 1, "unpackb": 1}),
     "ujson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "orjson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
     "simplejson": ModuleAdapter({}, {"dumps": 1, "loads": 1}),
@@ -775,6 +776,7 @@ def capabilities() -> dict:
                 **({"required_use": 'dumps(one positional inline dict display of 0..64 distinct literal Unicode str keys <=256 UTF-8 bytes and typed str/i128/bool values); each value evaluated once in order, str <=4096 UTF-8 bytes; default key quoting and escaping, no kwargs, duplicates, floats, unpacking, nested values, files or other API'} if name == "tomli_w" else {}),
                 **({"required_use": 'immediate dumps(parse(one positional ASCII TOML literal <=4096 bytes)); printable ASCII, LF/CRLF, comments, unique bare keys and one-level tables, canonical signed decimal i128/bool/restricted quoted str without escapes; unchanged source only, no stored documents or other grammar/API'} if name == "tomlkit" else {}),
                 **({"required_use": 'dumps(one inline literal dict; optional literal bool ensure_ascii/escape_forward_slashes), 0..64 unique Unicode-scalar literal str keys, literal str/signed i128/bool/None values, <=4096 total UTF-8 bytes of keys/string values; loads(one literal valid flat JSON object str <=4096 UTF-8 bytes), <=64 unique decoded keys, scalar values only; immediate known key subscript or direct len/bool; no stored mapping, duplicates, nested objects, arrays, floats, malformed JSON or other API'} if name == "ujson" else {}),
+                **({"required_use": 'packb(one positional typed str/bytes/int, optional literal bool use_bin_type, default True; payload <=4096 bytes, int [-2^63,2^64-1]); unpackb(one literal bytes <=4101 bytes, optional literal bool raw, default False; exactly one valid str/raw/bin/int scalar, payload <=4096 bytes, UTF-8 scalar str when raw=False); no collections, float/bool/null, trailing bytes, dynamic unpack, other options or APIs'} if name == "msgpack" else {}),
                 **({"required_use": "loads(one positional TOML literal <=65536 UTF-8 bytes); bare names, one-level tables, bool/str/decimal i128; known literal subscripts, len/truth; no files"}
                    if name == "tomllib" else {}),
                 **({"required_use": "ConfigParser(interpolation=None); read_string(literal INI <=65536 UTF-8 bytes), get(literal ASCII section, literal ASCII option); no files or interpolation"}
@@ -1063,6 +1065,7 @@ class Compiler:
         self.needs_toml = False
         self.needs_tomlkit = False
         self.needs_ujson = False
+        self.needs_msgpack = False
         self.needs_tomli_w = False
         self.needs_config = False
         self.needs_shlex = False
@@ -1336,6 +1339,8 @@ class Compiler:
                 self.error(alias, "orjson imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "ujson" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "ujson imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "msgpack" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias, "msgpack imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "typing" and (
@@ -2950,6 +2955,64 @@ class Compiler:
         # The static type decides the answer, not whether the input runs: keep
         # all native side effects and runtime errors, including those for False.
         return Value(Type.BOOL, f"{{ let _ = {value.text}; {result} }}")
+
+    def msgpack_call(self, method: str, node: ast.Call, scope: Scope) -> Value:
+        packing = method == "packb"
+        kw = "use_bin_type" if packing else "raw"
+        flag = packing
+        if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
+            self.error(node, f"msgpack.{method} requires one positional argument")
+        if node.keywords:
+            if len(node.keywords) != 1 or node.keywords[0].arg != kw:
+                self.error(node, f"msgpack.{method} accepts only optional keyword {kw}")
+            literal = node.keywords[0].value
+            if not isinstance(literal, ast.Constant) or type(literal.value) is not bool:
+                self.error(literal, f"msgpack {kw} requires a literal bool")
+            flag = literal.value
+        arg = node.args[0]
+        self.needs_msgpack = self.needs_bytes = True
+        if packing:
+            v = self.expr(arg, scope)
+            suffix = {Type.STR: "str", Type.BYTES: "bytes", Type.INT: "int"}.get(v.kind)
+            if suffix is None:
+                self.error(arg, "msgpack.packb supports only typed str, bytes or int")
+            if isinstance(arg, ast.Constant) and type(arg.value) in (str, bytes):
+                payload = arg.value.encode("utf-8") if type(arg.value) is str else arg.value
+                if len(payload) > 4096:
+                    self.error(arg, "msgpack payload exceeds 4096 bytes")
+            return Value(Type.BYTES, f"py_msgpack::pack_{suffix}({v.text}, {str(flag).lower()}, {self.location(node)})")
+        # Validate a complete bounded literal and infer its static type.
+        # The target program independently decodes the original data.
+        if (not isinstance(arg, ast.Constant) or type(arg.value) is not bytes
+                or not 1 <= len(arg.value) <= 4101):
+            self.error(arg, "msgpack.unpackb requires a bytes literal of 1..4101 bytes")
+        data = arg.value
+        tag = data[0]
+        integer_sizes = {0xcc: 2, 0xcd: 3, 0xce: 5, 0xcf: 9, 0xd0: 2, 0xd1: 3, 0xd2: 5, 0xd3: 9}
+        if tag <= 127 or tag >= 0xe0 or tag in integer_sizes:
+            if len(data) != integer_sizes.get(tag, 1):
+                self.error(arg, "msgpack.unpackb needs exactly one complete integer")
+            kind, suffix = Type.INT, "int"
+        else:
+            width = {0xc4: 1, 0xc5: 2, 0xc6: 4, 0xd9: 1, 0xda: 2, 0xdb: 4}.get(tag)
+            if 0xa0 <= tag <= 0xbf:
+                header, size = 1, tag & 31
+            elif width is not None and len(data) >= 1 + width:
+                header, size = 1 + width, int.from_bytes(data[1:1+width], "big")
+            else:
+                self.error(arg, "msgpack.unpackb supports only complete str/raw/bin/int scalar bytes")
+            if size > 4096 or len(data) != header + size:
+                self.error(arg, "msgpack.unpackb needs exactly one complete payload of at most 4096 bytes")
+            if flag or tag in (0xc4, 0xc5, 0xc6):
+                kind, suffix = Type.BYTES, "bytes"
+            else:
+                try:
+                    data[header:].decode("utf-8", "strict")
+                except UnicodeError:
+                    self.error(arg, "msgpack.unpackb raw=False needs Unicode scalar UTF-8 string data")
+                kind, suffix = Type.STR, "str"
+        value = self.require(self.expr(arg, scope), Type.BYTES, arg)
+        return Value(kind, f"py_msgpack::unpack_{suffix}({value}, {self.location(node)})")
 
     def orjson_call(self, method: str, node: ast.Call, scope: Scope) -> Value:
         if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
@@ -5332,6 +5395,8 @@ class Compiler:
             self.error(node, "glob.iglob is supported only in a direct for loop header")
         if binding == ("csv", "reader"):
             self.error(node, "csv.reader is supported only in a direct for loop header")
+        if binding in (("msgpack", "packb"), ("msgpack", "unpackb")):
+            return self.msgpack_call(binding[1], node, scope)
         if binding == ("simplejson", "loads"):
             return self.simplejson_loads(node)
         if binding == ("simplejson", "dumps"):
@@ -5649,6 +5714,8 @@ class Compiler:
                 self.error(node, "module annotations with orjson require an unshadowed __annotations__")
             if any(mod == "ujson" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with ujson require an unshadowed __annotations__")
+            if any(mod == "msgpack" for mod, _ in self.imports.values()):
+                self.error(node, "module annotations with msgpack require an unshadowed __annotations__")
             if any(mod == "tomllib" for mod, _ in self.imports.values()):
                 self.error(node, "module annotations with tomllib require an unshadowed __annotations__")
             if any(mod == "html" for mod, _ in self.imports.values()):
@@ -6603,6 +6670,7 @@ class Compiler:
                                          (self.needs_toml, "py_toml", "tomllib.rs"),
                                          (self.needs_tomlkit, "py_tomlkit", "tomlkit.rs"),
                                          (self.needs_ujson, "py_ujson", "ujson.rs"),
+                                         (self.needs_msgpack, "py_msgpack", "msgpack.rs"),
                                          (self.needs_simplejson_loads, "py_simplejson", "simplejson.rs"),
                                          (self.needs_tomli_w, "py_tomli_w", "tomli_w.rs"),
                                          (self.needs_orjson, "py_orjson", "orjson.rs"),
