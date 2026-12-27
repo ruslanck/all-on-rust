@@ -5955,6 +5955,21 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## rustworkx: ограниченный мультиграф со стабильными индексами (0.18.1)
+
+~~~python
+import rustworkx as rx
+g = rx.PyGraph()
+a = g.add_node("A")
+b = g.add_node(None)
+edge = g.add_edge(a, b, None)
+print(edge, g.num_edges())
+~~~
+
+Только PyGraph() без опций, до 16 простых прямых верхнеуровневых присваиваний публичным не-builtin именам; псевдонимы разделяют один граф. До 512 отдельных прямых верхнеуровневых вызовов мутаций (самостоятельно или простое присваивание): add_node с одним позиционным литералом None или ASCII строкой [A-Za-z][A-Za-z0-9_]{0,31}; add_edge с двумя знаковыми i128 литералами (необязательный один унарный +/−) или обычными именованными int значениями и третьим позиционным литералом None. Возвращаемые индексы обычные int; максимум 64 узла и 256 рёбер на граф. Неориентированный мультиграф по умолчанию: добавление сохраняет стабильные индексы, повторные/обратные рёбра и петли считаются отдельно. Отрицательные, слишком большие и отсутствующие индексы дают проверенные исключения x64; проверяются ограничения размера. Только num_edges() без аргументов у именованного графа. Без чтения значений узлов, других методов/опций/конструкторов, сравнений/правды/печати графов, произвольных выражений/callbacks, внешнего runtime, файлов/сети.
+
+Эталон: официальный [rustworkx 0.18.1](https://pypi.org/project/rustworkx/0.18.1/) CPython 3.12.16 Linux x86_64 и зависимость NumPy 2.5.5: rustworkx-0.18.1-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl SHA-256 1ebd2441a51c68a784df8c62dc2e6f1a9f58c0eb1c2e21fd59776e08f55c0c0b, numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## igraph: ограниченные степени вершин кольца (1.0.0)
 
 ~~~python
@@ -7675,6 +7690,7 @@ python3 tests/skimage_conformance.py --wheel-dir /path/to/verified/wheels --skim
 python3 tests/cv2_conformance.py --wheel-dir /path/to/verified/wheels --opencv-reference-dir /path/to/verified/opencv --numpy-reference-dir /path/to/verified/numpy
 python3 tests/networkx_conformance.py --wheel-dir /path/to/verified/wheels --networkx-reference-dir /path/to/verified/networkx
 python3 tests/igraph_conformance.py --wheel-dir /path/to/verified/wheels --igraph-reference-dir /path/to/verified/igraph --texttable-reference-dir /path/to/verified/texttable
+python3 tests/rustworkx_conformance.py --wheel-dir /path/to/verified/wheels --rustworkx-reference-dir /path/to/verified/rustworkx --numpy-reference-dir /path/to/verified/numpy
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

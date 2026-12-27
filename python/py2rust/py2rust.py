@@ -152,6 +152,7 @@ class Type(Enum):
     SKIMAGE_GRAY = ("skimage grayscale image", "py_skimage::Gray")
     CV2_RGB = ("cv2 RGB image", "py_cv2::Rgb")
     NETWORKX_GRAPH = ("networkx Graph", "py_networkx::Graph")
+    RUSTWORKX_GRAPH = ("rustworkx PyGraph", "py_rustworkx::Graph")
     NETWORKX_NEIGHBORS = ("networkx neighbor snapshot", "py_networkx::Neighbors")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
@@ -660,6 +661,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "cv2": ModuleAdapter({}, {"cvtColor": 2, "COLOR_BGR2RGB": 0}),
     "networkx": ModuleAdapter({}, {"Graph": 0}),
     "igraph": ModuleAdapter({}, {"Graph": 0}),
+    "rustworkx": ModuleAdapter({}, {"PyGraph": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -872,6 +874,7 @@ def capabilities() -> dict:
                 **({"required_use": 'cvtColor(one direct numpy.array(literal rectangular H×W×3 uint8 BGR list,dtype=direct numpy module uint8), direct imported cv2.COLOR_BGR2RGB), H/W1..16 and exactly 3 channels; ordinary integer literal 0..255 only, no signs/bool/float, stored input, raw code 4, alternate color codes, options or dynamic values. Native exact byte channel permutation. Read-only result/aliases, len, shape[signed literal axis 0/1/2/-1/-2/-3] and int(result[signed literal row,col,channel each -16..15]) only, unshadowed len/int. No general ndarray, other conversion, mutation, whole-matrix formatting, files/network/camera or external runtime'} if name == "cv2" else {}),
                 **({"required_use": 'Graph() zero args, 1..16 direct simple public nonbuiltin module-level assignments; shared named aliases. At most 256 direct module-level standalone add_edge(two positional literal ASCII node names [A-Za-z][A-Za-z0-9_]{0,31}) calls across program; 64 distinct nodes per graph, undirected insertion-ordered adjacency, duplicate/reversed edges preserve order, self-loop appears once. Immediate unshadowed list(graph.neighbors(one literal node name)) on named stored Graph, module-scope, eager read-only snapshot, missing node raises NetworkXError. len(Graph) node count, snapshot print/str/len and signed literal index -64..63 only. No raw iterator, dynamic nodes, graph formatting/truth/comparison, other methods/degree/edge attributes/options, mutation of snapshot, directed/multi-edge graphs, external runtime/I/O/network'} if name == "networkx" else {}),
                 **({"required_use": 'immediate Graph.Ring(one ordinary positional integer literal 3..256).degree(), zero degree args and no kwargs anywhere, imported igraph module or directly imported Graph and aliases. Default undirected circular cycle only; native degree list by iterating cycle edges and counting both endpoints, fresh ordinary native list[int] with existing supported list operations (print/str/len/bool/index, aliases). No stored graph, dynamic n/bool/float/unary signs, other graph constructors/methods/options, directed/noncircular/mutual rings, external runtime/I/O/network'} if name == "igraph" else {}),
+                **({"required_use": 'PyGraph() zero args, up to 16 direct simple public nonbuiltin module-level assignments; shared named aliases. Up to 512 total direct module-level standalone or simple assigned mutation calls: add_node(one positional literal None or ASCII str [A-Za-z][A-Za-z0-9_]{0,31}), add_edge(two signed i128 integer literals with optional single unary +/- or ordinary named int variables, third positional literal None), no kwargs. Native bounded storage up to 64 nodes/256 edges per graph; stable append indices, default undirected multigraph, duplicate/reversed edges and self-loops retained separately; node and edge indices ordinary int. Endpoint conversion negative/overflow and nonexistent indices pinned x64 errors, graph capacity checked. Named graph num_edges() module-scope no args, ordinary int. No payload inspection, other graph methods/options/constructor, graph truth/format/comparison, arbitrary dynamic expressions/callbacks, runtime Python/rustworkx/NumPy, I/O/network'} if name == "rustworkx" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1093,6 +1096,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.RUSTWORKX_GRAPH:
+            self.compiler.error(name,"cannot use rustworkx values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.NETWORKX_GRAPH,Type.NETWORKX_NEIGHBORS):
             self.compiler.error(name,"cannot use networkx values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.CV2_RGB:
@@ -1329,6 +1334,10 @@ class Compiler:
         self.needs_cv2 = False
         self.needs_networkx = False
         self.needs_igraph = False
+        self.needs_rustworkx = False
+        self.rustworkx_constructors=set()
+        self.rustworkx_mutators=set()
+        self.rustworkx_mutation_count=0
         self.networkx_constructors=set()
         self.networkx_edges=set()
         self.networkx_edge_count=0
@@ -1979,6 +1988,8 @@ class Compiler:
                 name="llvmlite"
             if binding==("skimage","<root>") and alias.name=="skimage.color" and not alias.asname:
                 name="skimage"
+            if binding[0] == "rustworkx" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"rustworkx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "igraph" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"igraph imports need a public ASCII name not shadowing builtins")
             if binding[0] == "networkx" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3242,6 +3253,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind==Type.RUSTWORKX_GRAPH:self.error(node,"rustworkx graph truth is outside bounded subset")
         if value.kind in (Type.NETWORKX_GRAPH,Type.NETWORKX_NEIGHBORS):self.error(node,"networkx object truth is outside bounded subset")
         if value.kind==Type.CV2_RGB:self.error(node,"cv2 RGB truth is outside bounded subset")
         if value.kind==Type.SKIMAGE_GRAY:self.error(node,"skimage grayscale truth is outside bounded subset")
@@ -3332,6 +3344,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind==Type.RUSTWORKX_GRAPH:self.error(node,"rustworkx graph formatting is unsupported")
         if value.kind==Type.NETWORKX_GRAPH:self.error(node,"networkx Graph formatting is unsupported")
         if value.kind==Type.NETWORKX_NEIGHBORS:return f"({value.text}).text()"
         if value.kind==Type.CV2_RGB:self.error(node,"cv2 RGB formatting is unsupported")
@@ -3549,6 +3562,7 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if Type.RUSTWORKX_GRAPH in (left.kind,right.kind):self.error(node,"rustworkx graph comparison and identity are unsupported")
         if any(v.kind in (Type.NETWORKX_GRAPH,Type.NETWORKX_NEIGHBORS) for v in (left,right)):self.error(node,"networkx object comparison and identity are unsupported")
         if Type.CV2_RGB in (left.kind,right.kind):self.error(node,"cv2 RGB comparison and identity are unsupported")
         if Type.SKIMAGE_GRAY in (left.kind,right.kind):self.error(node,"skimage grayscale comparison and identity are unsupported")
@@ -8044,6 +8058,19 @@ class Compiler:
         self.needs_icalendar=True
         return Value(Type.STR,f"py_icalendar::summary({rust_string(wire)}, {self.location(node)})")
 
+    def rustworkx_graph(self,node:ast.AST,scope:Scope)->bool:
+        return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.RUSTWORKX_GRAPH
+    def rustworkx_payload(self,node:ast.AST)->str:
+        if isinstance(node,ast.Constant) and node.value is None:return "None"
+        if not isinstance(node,ast.Constant) or type(node.value) is not str or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}",node.value) is None:
+            self.error(node,"rustworkx requires literal None or bounded ASCII node payload")
+        return f"Some({rust_string(node.value)})"
+    def rustworkx_index(self,node:ast.AST,scope:Scope)->str:
+        if isinstance(node,ast.Name):
+            return self.require(self.expr(node,scope),Type.INT,node)
+        n=self.cssselect2_index(node,INT_MIN,INT_MAX,"rustworkx endpoint")
+        return "i128::MIN" if n==INT_MIN else f"{n}_i128"
+
     def networkx_name(self,node:ast.AST)->str:
         if not isinstance(node,ast.Constant) or type(node.value) is not str or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}",node.value) is None:
             self.error(node,"networkx requires an ASCII literal node name [A-Za-z][A-Za-z0-9_]{0,31}")
@@ -8293,6 +8320,23 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if isinstance(node.func,ast.Attribute) and self.rustworkx_graph(node.func.value,scope):
+            method=node.func.attr
+            if scope.signature is not None or node.keywords:
+                self.error(node,"rustworkx named graph calls require module scope and no keywords")
+            obj=self.require(self.expr(node.func.value,scope),Type.RUSTWORKX_GRAPH,node.func.value)
+            if method=="num_edges" and not node.args:
+                return Value(Type.INT,f"({obj}).num_edges()")
+            if method not in ("add_node","add_edge") or node not in self.rustworkx_mutators:
+                self.error(node,"rustworkx requires direct top-level mutation or num_edges()")
+            self.rustworkx_mutation_count+=1
+            if self.rustworkx_mutation_count>512:self.error(node,"rustworkx allows at most 512 top-level mutation calls")
+            if method=="add_node" and len(node.args)==1:
+                return Value(Type.INT,f"({obj}).add_node({self.rustworkx_payload(node.args[0])}, {self.location(node)})")
+            if (method=="add_edge" and len(node.args)==3 and isinstance(node.args[2],ast.Constant) and node.args[2].value is None):
+                a,b=(self.rustworkx_index(arg,scope) for arg in node.args[:2])
+                return Value(Type.INT,f"({obj}).add_edge({a}, {b}, {self.location(node)})")
+            self.error(node,"rustworkx requires add_node(literal payload) or add_edge(two indices, None)")
         if (isinstance(node.func,ast.Attribute) and node.func.attr=="degree"
                 and isinstance(ring:=node.func.value,ast.Call) and isinstance(ring.func,ast.Attribute)
                 and ring.func.attr=="Ring" and self.module_member(ring.func.value)==("igraph","Graph")):
@@ -9835,6 +9879,11 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("rustworkx","PyGraph"):
+            if node not in self.rustworkx_constructors or scope.signature is not None or node.args or node.keywords:
+                self.error(node,"rustworkx PyGraph() requires direct top-level assignment and no arguments")
+            self.needs_rustworkx=True
+            return Value(Type.RUSTWORKX_GRAPH,"py_rustworkx::Graph::new()")
         if binding==("igraph","Graph"):
             self.error(node,"igraph requires immediate Graph.Ring(literal int).degree()")
         if binding==("networkx","Graph"):
@@ -10880,6 +10929,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "rustworkx" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with rustworkx require unshadowed __annotations__")
             if any(mod == "igraph" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with igraph require an unshadowed __annotations__")
             if any(mod == "networkx" for mod, _ in self.imports.values()):
@@ -12515,6 +12566,18 @@ class Compiler:
                         if alias.name == "StringIO":
                             self.error(alias, "unsupported io member 'StringIO'")
         self.main_builtin_stores = self.builtin_stores(main_nodes)
+        if any(mod=="rustworkx" for mod,_ in self.imports.values()):
+            constructors=[];mutators=[]
+            for n in main_nodes:
+                assigned=(isinstance(n,ast.Assign) and len(n.targets)==1 and isinstance(n.targets[0],ast.Name)
+                          and self.public_record_name(n.targets[0].id) and n.targets[0].id not in vars(builtins))
+                if not (assigned or isinstance(n,ast.Expr)) or not isinstance(c:=n.value,ast.Call):continue
+                if assigned and self.module_member(c.func)==("rustworkx","PyGraph"):constructors.append(c)
+                if isinstance(c.func,ast.Attribute) and c.func.attr in ("add_node","add_edge"):mutators.append(c)
+            if constructors and (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores):
+                self.error(constructors[0],"rustworkx requires unshadowed module builtins")
+            if len(constructors)>16:self.error(constructors[16],"rustworkx allows at most 16 graph constructors")
+            self.rustworkx_constructors=set(constructors);self.rustworkx_mutators=set(mutators)
         if any(mod=="igraph" for mod,_ in self.imports.values()):
             rings=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)
                    and n.func.attr=="Ring" and self.module_member(n.func.value)==("igraph","Graph")]
@@ -12705,6 +12768,7 @@ class Compiler:
                                          (self.needs_cv2, "py_cv2", "cv2.rs"),
                                          (self.needs_networkx, "py_networkx", "networkx.rs"),
                                          (self.needs_igraph, "py_igraph", "igraph.rs"),
+                                         (self.needs_rustworkx, "py_rustworkx", "rustworkx.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

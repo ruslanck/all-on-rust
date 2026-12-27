@@ -5225,5 +5225,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 245,
+    "module": "rustworkx",
+    "filename": "245_rustworkx.py",
+    "expected_stdout": "0 1\n",
+    "notes": "создание мультиграфа и подсчёт рёбер",
+    "fixture_requirements": [],
+    "first_api": "Strict native bounded PyGraph/add_node/add_edge/num_edges",
+    "distribution": "rustworkx",
+    "reference_version": "0.18.1",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 245,
+      "module": "rustworkx",
+      "source_sha256": "1754e4c2c147431a0ee41d71cdf127cec4b62464242f739d81691f04478069c8",
+      "compiler_sha256": "78f8fd45a73e573526562091206d1b08780fbfe8ab8d174fa447ce7e05186769",
+      "rust_sha256": "eee5f3bcfc87fb2aa84f3a84c3330225c5dbbec8e6be7981e53a5c6515e1564c",
+      "stdout_sha256": "a79122992d53d358e6bbbbb98883d64fa0c15df3bcb08ff7b65a0580870af424",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
