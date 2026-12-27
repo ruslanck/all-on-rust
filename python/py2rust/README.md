@@ -5955,6 +5955,19 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## einops: ограниченное транспонирование матрицы (0.8.2)
+
+~~~python
+import numpy as np
+from einops import rearrange
+t = rearrange(np.array([[1,2,3],[4,5,6]], dtype=np.int64), "h w -> w h")
+print(t.shape[0], t.shape[1], int(t[0,1]))
+~~~
+
+Только rearrange с двумя позиционными аргументами: прямой numpy.array из прямоугольного литерального списка H×W с обязательным dtype=импортированный модуль numpy.int64 и точный литеральный шаблон "h w -> w h". Высота/ширина 1..16, обычные знаковые целочисленные литералы signed64 с одним необязательным унарным +/−, без bool/float, динамических или сохранённых исходных ndarray, других шаблонов/параметров. Нативное точное транспонирование перестановкой строк и столбцов. Read-only результат и псевдонимы, len, shape[0/1/-1/-2] и int(t[row,col]), два знаковых целочисленных литеральных индекса -16..15; отрицательная индексация и диагностика выхода за границы. Без общего NumPy, других преобразований/методов/приведений/печати матрицы, мутаций, внешнего runtime, файлов/сети.
+
+Эталон: официальный [einops 0.8.2](https://pypi.org/project/einops/0.8.2/) wheel и проверенная зависимость NumPy 2.5.5, CPython 3.12.16 Linux x86_64: einops-0.8.2-py3-none-any.whl SHA-256 54058201ac7087911181bfec4af6091bb59380360f069276601256a76af08193, numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## xarray: ограниченное среднее по именованной оси (2026.12.0)
 
 ~~~python
@@ -7735,6 +7748,7 @@ python3 tests/rustworkx_conformance.py --wheel-dir /path/to/verified/wheels --ru
 python3 tests/anytree_conformance.py --wheel-dir /path/to/verified/wheels --anytree-reference-dir /path/to/verified/anytree
 python3 tests/treelib_conformance.py --wheel-dir /path/to/verified/wheels --treelib-reference-dir /path/to/verified/treelib --six-reference-dir /path/to/verified/six
 python3 tests/xarray_conformance.py --wheel-dir /path/to/verified/wheels --xarray-reference-dir /path/to/verified/xarray --numpy-reference-dir /path/to/verified/numpy --pandas-reference-dir /path/to/verified/pandas --packaging-reference-dir /path/to/verified/packaging --dateutil-reference-dir /path/to/verified/dateutil --six-reference-dir /path/to/verified/six
+python3 tests/einops_conformance.py --wheel-dir /path/to/verified/wheels --einops-reference-dir /path/to/verified/einops --numpy-reference-dir /path/to/verified/numpy
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

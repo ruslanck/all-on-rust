@@ -158,6 +158,7 @@ class Type(Enum):
     TREELIB_TREE = ("treelib Tree", "py_treelib::Tree")
     TREELIB_NODE = ("treelib Node", "py_treelib::Node")
     TREELIB_CHILDREN = ("treelib child snapshot", "py_treelib::Children")
+    EINOPS_MATRIX = ("einops transposed matrix", "py_einops::Matrix")
     NETWORKX_NEIGHBORS = ("networkx neighbor snapshot", "py_networkx::Neighbors")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
@@ -670,6 +671,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "anytree": ModuleAdapter({}, {"Node": 1}),
     "treelib": ModuleAdapter({}, {"Tree": 0}),
     "xarray": ModuleAdapter({}, {"DataArray": 1}),
+    "einops": ModuleAdapter({}, {"rearrange": 2}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -886,6 +888,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Node(one positional literal ASCII name [A-Za-z][A-Za-z0-9_]{0,31}, optional exact parent=literal None or already existing named Node), up to 64 direct simple public nonbuiltin module-level assignments. Immutable native shared Node identities with strong parent links, aliases and rebinding preserve older ancestry, distinct nodes with same name remain distinct, no parent/name changes. Node.name ordinary str, Node.path read-only root-to-node tuple snapshot (stored aliases or immediate), len(path), path[signed literal integer -64..63] returns Node, node is/is not/eq/ne another Node only. No raw tuple/node formatting, truth, path comparisons, iteration/slicing, mutation, other tree attributes/methods/options/custom attributes/callbacks, external runtime/I/O/network'} if name == "anytree" else {}),
                 **({"required_use": 'Tree() zero args, up to 16 direct simple public nonbuiltin module-level assignments, shared named aliases. Up to 256 direct module-level standalone or simple assigned create_node(two positional literal ASCII tag/id [A-Za-z][A-Za-z0-9_]{0,31}, optional exact parent=literal existing identifier or None); max64 nodes per tree, one root, duplicate ID/second root/missing parent errors in reference order. Native insertion-ordered child adjacency and stable shared Node identity. Named tree.children(one literal ID), no kwargs, fresh read-only snapshot of immediate children in insertion order, missing node error; len(tree) node count, len(children), children[signed literal integer -64..63] returns Node, Node.tag/identifier ordinary str and Node is/isnot/eq/ne another Node only. No raw object formatting/truth, children comparison/iteration/slicing/mutation, other tree/Node methods/attrs/options/data/callbacks/reparent, external runtime/I/O/network'} if name == "treelib" else {}),
                 **({"required_use": 'immediate DataArray(one positional literal flat list[1..256 finite integer-valued float64 cells -1000000..1000000], exactly one required dims=[one literal ASCII dimension name [A-Za-z][A-Za-z0-9_]{0,31}]).mean(dim=exact same literal name).item(), ordinary float literals with optional single unary +/-, signed zero accepted; no int/bool, other keywords/positional arguments, missing/multiple dims, empty/NaN/Inf, fractional/dynamic cells. Imported xarray module/direct DataArray aliases. Native exact bounded integer sum and binary64 division, positive zero for zero sum including signed zero, bit-exact reference numerical result (ordinary float, decimal text identity not claimed beyond stable golden). No stored DataArray or scalar xarray object, coordinates, dtype/skipna/other options/methods, external runtime/I/O/network'} if name == "xarray" else {}),
+                **({"required_use": 'rearrange(one direct numpy.array(literal rectangular H×W signed64 integer list,dtype=direct numpy module int64), exact positional literal pattern "h w -> w h"), H/W1..16, ordinary signed64 integer literals with optional single unary +/-, no bool/float/dynamic/source arrays, no options. Native exact transpose by row-column permutation. Read-only result/aliases, len, shape[signed literal axis 0/1/-1/-2] and int(result[signed literal row,col each -16..15]) only, unshadowed len/int. No general ndarray, other patterns/axis lengths/options/methods, raw NumPy scalar, whole-matrix formatting, mutation, external runtime/I/O/network'} if name == "einops" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1107,6 +1110,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.EINOPS_MATRIX:
+            self.compiler.error(name,"cannot use einops values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):
             self.compiler.error(name,"cannot use treelib values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):
@@ -1353,6 +1358,7 @@ class Compiler:
         self.needs_anytree = False
         self.needs_treelib = False
         self.needs_xarray = False
+        self.needs_einops = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
         self.treelib_mutation_count=0
@@ -2010,6 +2016,8 @@ class Compiler:
                 name="llvmlite"
             if binding==("skimage","<root>") and alias.name=="skimage.color" and not alias.asname:
                 name="skimage"
+            if binding[0] == "einops" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"einops imports need a public ASCII name not shadowing builtins")
             if binding[0] == "xarray" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"xarray imports need a public ASCII name not shadowing builtins")
             if binding[0] == "treelib" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2960,6 +2968,11 @@ class Compiler:
                 obj=self.require(self.expr(node.value.value,scope),Type.SKLEARN_MATRIX,node.value.value)
                 return Value(Type.INT,f"({obj}).shape({idx}_i128, {self.location(node)})")
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
+                    and self.einops_result(node.value.value,scope)):
+                idx=self.einops_index(key,True)
+                obj=self.require(self.expr(node.value.value,scope),Type.EINOPS_MATRIX,node.value.value)
+                return Value(Type.INT,f"({obj}).shape({idx}_i128, {self.location(node)})")
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
                     and self.cv2_result(node.value.value,scope)):
                 idx=self.cv2_index(key,True)
                 obj=self.require(self.expr(node.value.value,scope),Type.CV2_RGB,node.value.value)
@@ -3297,6 +3310,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind==Type.EINOPS_MATRIX:self.error(node,"einops matrix truth is outside bounded subset")
         if value.kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):self.error(node,"treelib object truth is outside bounded subset")
         if value.kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):self.error(node,"anytree object truth is outside bounded subset")
         if value.kind==Type.RUSTWORKX_GRAPH:self.error(node,"rustworkx graph truth is outside bounded subset")
@@ -3390,6 +3404,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind==Type.EINOPS_MATRIX:self.error(node,"einops matrix formatting is unsupported")
         if value.kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):self.error(node,"treelib object formatting is unsupported")
         if value.kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):self.error(node,"anytree object formatting is unsupported")
         if value.kind==Type.RUSTWORKX_GRAPH:self.error(node,"rustworkx graph formatting is unsupported")
@@ -3610,6 +3625,7 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if Type.EINOPS_MATRIX in (left.kind,right.kind):self.error(node,"einops matrix comparison and identity are unsupported")
         if any(v.kind in (Type.TREELIB_TREE,Type.TREELIB_CHILDREN) for v in (left,right)):
             self.error(node,"treelib Tree/children comparison and identity are unsupported")
         if Type.TREELIB_NODE in (left.kind,right.kind):
@@ -8149,6 +8165,36 @@ class Compiler:
     def networkx_graph(self,node:ast.AST,scope:Scope)->bool:
         return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.NETWORKX_GRAPH
 
+    def einops_result(self,node:ast.AST,scope:Scope)->bool:
+        return (isinstance(node,ast.Call) and self.module_member(node.func)==("einops","rearrange")) or (
+                isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.EINOPS_MATRIX)
+    def einops_index(self,node:ast.AST,shape:bool=False)->int:
+        n=self.cssselect2_index(node,-16,15,"einops matrix")
+        if shape and n not in (0,1,-1,-2):self.error(node,"einops shape index must be 0/1/-1/-2")
+        return n
+    def einops_input(self,ctor:ast.AST)->tuple[list[str],int,int]:
+        invalid="einops requires np.array(literal rectangular H×W signed64 integer list,dtype=np.int64)"
+        if (not isinstance(ctor,ast.Call) or self.module_member(ctor.func)!=("numpy","array")
+                or len(ctor.args)!=1 or len(ctor.keywords)!=1 or ctor.keywords[0].arg!="dtype"
+                or not isinstance(ctor.keywords[0].value,ast.Attribute)
+                or self.module_member(ctor.keywords[0].value)!=("numpy","int64")
+                or not isinstance(src:=ctor.args[0],ast.List) or not 1<=len(src.elts)<=16):
+            self.error(ctor,invalid)
+        cols=None;values=[]
+        for row in src.elts:
+            if not isinstance(row,ast.List) or not 1<=len(row.elts)<=16:self.error(row,invalid)
+            if cols is None:cols=len(row.elts)
+            if len(row.elts)!=cols:self.error(row,invalid)
+            for cell in row.elts:
+                literal=cell;sign=1
+                if isinstance(cell,ast.UnaryOp) and isinstance(cell.op,(ast.UAdd,ast.USub)):
+                    sign=-1 if isinstance(cell.op,ast.USub) else 1;literal=cell.operand
+                if not isinstance(literal,ast.Constant) or type(literal.value) is not int:self.error(cell,invalid)
+                n=sign*literal.value
+                if not -(1<<63)<=n<(1<<63):self.error(cell,invalid)
+                values.append("i64::MIN" if n==-(1<<63) else f"{n}_i64")
+        return values,len(src.elts),cols
+
     def cv2_result(self,node:ast.AST,scope:Scope)->bool:
         return (isinstance(node,ast.Call) and self.module_member(node.func)==("cv2","cvtColor")) or (
                 isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.CV2_RGB)
@@ -8390,6 +8436,23 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id in ("int","len") and len(node.args)==1 and not node.keywords
+                and (self.einops_result(node.args[0],scope) or
+                     (isinstance(arg:=node.args[0],ast.Subscript) and self.einops_result(arg.value,scope)))):
+            name=node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name,scope) or self.declared(name)):
+                self.error(node,"einops projections require unshadowed len/int builtins")
+            arg=node.args[0]
+            if name=="len" and self.einops_result(arg,scope):
+                obj=self.require(self.expr(arg,scope),Type.EINOPS_MATRIX,arg)
+                return Value(Type.INT,f"({obj}).len()")
+            if (name=="int" and isinstance(arg,ast.Subscript) and self.einops_result(arg.value,scope)
+                    and isinstance(arg.slice,ast.Tuple) and len(arg.slice.elts)==2):
+                row,col=(self.einops_index(n) for n in arg.slice.elts)
+                obj=self.require(self.expr(arg.value,scope),Type.EINOPS_MATRIX,arg.value)
+                return Value(Type.INT,f"({obj}).at({row}_i128, {col}_i128, {self.location(arg)})")
+            self.error(node,"einops supports len(matrix), shape[axis], and int(matrix[row,col]) only")
         if (isinstance(node.func,ast.Attribute) and node.func.attr=="item"
                 and isinstance(mean:=node.func.value,ast.Call) and isinstance(mean.func,ast.Attribute)
                 and mean.func.attr=="mean" and isinstance(ctor:=mean.func.value,ast.Call)
@@ -9993,6 +10056,13 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("einops","rearrange"):
+            if (len(node.args)!=2 or node.keywords or not isinstance(pattern:=node.args[1],ast.Constant)
+                    or type(pattern.value) is not str or pattern.value!="h w -> w h"):
+                self.error(node,"einops rearrange requires literal int64 matrix and exact 'h w -> w h' pattern")
+            values,h,w=self.einops_input(node.args[0])
+            self.needs_einops=True
+            return Value(Type.EINOPS_MATRIX,f"py_einops::transpose(&[{', '.join(values)}], {h}_usize, {w}_usize, {self.location(node)})")
         if binding==("xarray","DataArray"):
             self.error(node,"xarray requires immediate DataArray(...).mean(dim=...).item()")
         if binding==("treelib","Tree"):
@@ -11068,6 +11138,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "einops" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with einops require an unshadowed __annotations__")
             if any(mod == "xarray" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with xarray require unshadowed __annotations__")
             if any(mod == "treelib" for mod, _ in self.imports.values()):
@@ -12942,6 +13014,7 @@ class Compiler:
                                          (self.needs_anytree, "py_anytree", "anytree.rs"),
                                          (self.needs_treelib, "py_treelib", "treelib.rs"),
                                          (self.needs_xarray, "py_xarray", "xarray.rs"),
+                                         (self.needs_einops, "py_einops", "einops.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

@@ -5313,5 +5313,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 249,
+    "module": "einops",
+    "filename": "249_einops.py",
+    "expected_stdout": "3 2 4\n",
+    "notes": "транспонирование прямоугольной матрицы",
+    "fixture_requirements": [],
+    "first_api": "Strict native literal rectangular int64 rearrange 'h w -> w h'",
+    "distribution": "einops",
+    "reference_version": "0.8.2",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 249,
+      "module": "einops",
+      "source_sha256": "6b2f27754e3c32c0801465bc45592d2f722bf0635ab35b93355c30cc654e5d6b",
+      "compiler_sha256": "ca14209e83ad092da7de94df73bb0b1e48c772cb5f5550a96573544106858fe7",
+      "rust_sha256": "ef3307f9014415bdc9290d19a6bfec528b5c0c3b753381c681b5f639bec074ec",
+      "stdout_sha256": "0bca71c068130b5544593813063c7eb86d1cedb460810310f1990f28b4c8adc4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
