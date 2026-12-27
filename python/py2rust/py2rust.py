@@ -610,6 +610,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
     "bsdiff4": ModuleAdapter({}, {"diff": 2, "patch": 2}),
     "lark": ModuleAdapter({}, {"Lark": 1}),
+    "parsimonious": ModuleAdapter({}, {"Grammar": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -798,6 +799,7 @@ def capabilities() -> dict:
                 **({"required_use": 'html2text(one positional literal Unicode str), exact lowercase <p>label</p> or <p><a href="#id">label</a></p> with ASCII [a-z][a-z0-9_-]{0,31} local id, default skips link and emits label. No attrs besides exact local href, no other nesting/exterior. Input<=4096 UTF8 bytes, label0..64 scalars default78 width (no wrapping), or0..256 scalars with exact keyword bodywidth=0. Raw ASCII32..126 excluding angle brackets, ampersand, slash/backslash, colon/@, square brackets/backtick/pipe; U+00A0..00FF and U+0400..04FF only. No entities/TAB/LF. Collapse ASCII SP/NBSP runs, leading trim, escape initial + before SP, - before SP or -, ASCII digits plus dot before SP. Default trailing trim except unescaped leading - or * not ** (skipwrap), append LF LF; bodywidth=0 preserve one trailing SP when nonempty, append LF. Empty/all spaces only suffix. Exact static/native parser, no arbitrary HTML/URI/external links/resources/dynamic input/other kwargs/files/network'} if name == "html2text" else {}),
                 **({"required_use": 'immediate feedparser.parse(one positional literal strict UTF8 RSS bytes).feed.title, unshadowed len(... .entries), or ... .entries[0].title with ordinary literal index 0 and nonempty entries. Canonical exact <rss version="2.0"><channel><title>T</title> followed by 0..16 <item><title>T</title></item> then </channel></rss>, no other whitespace/elements/attributes/prolog; document<=16384 bytes. Titles decoded0..256 Unicode scalars, HT/LF/CR/U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding raw <>&; five exact predefined entities &amp; &lt; &gt; &apos; &quot; one-pass only. XML CRLF/CR normalize LF, then Python str.strip whitespace; preserve interior/Unicode. Full strict static/native parser, not general XML/RSS validity. No DTD/arbitrary entities/numeric refs/PI/comments/CDATA/namespaces/XInclude/links/other fields/dynamic input/URL/file/network/resources or stored feed/entry objects'} if name == "feedparser" else {}),
                 **({"required_use": "immediate Word(nums).parse_string(one positional literal ASCII str, optional exact keyword parse_all=True/False; default False), Word direct imported constructor with exactly direct imported nums constant, no other options. Source1..1024 bytes ASCII printable32..126 and SP/TAB/LF/CR only. Skip leading default whitespace SP/TAB/LF/CR; first contiguous 1..64 ASCII digits, exact lexeme and leading zeros retained; parse_all=False ignores admitted suffix, True requires all remaining bytes default whitespace. Immediate known signed integer literal index0/-1 or unshadowed len(ParseResults); exact one token. Standalone nums constant '0123456789' exposed; constructor still requires direct binding. Full static/native validation, no stored parser/results, arbitrary grammar/callbacks/parse actions/other combinators/options/dynamic/files/network/execution"} if name == "pyparsing" else {}),
+                **({"required_use": 'immediate Grammar(one positional literal str).parse(one positional literal str).text/.start/.end; exact single PEG rule start = "A" / "B" with fixed ASCII spaces and quotes, no newline/other syntax; A,B each 1..64 Unicode scalars, input1..256 scalars, ordinary U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding doublequote/backslash. Native PEG first successful literal prefix (A before B), parse requires full input consumed; reject no match or incomplete first-prefix even if second would fully match. Exact text, start0, end Unicode scalar count. Static/native validation, no stored grammar/node, kwargs, arbitrary rules/regex/quantifiers/callbacks/dynamic input/files/network/execution'} if name == "parsimonious" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1205,6 +1207,7 @@ class Compiler:
         self.needs_cssselect2 = False
         self.needs_html2text = False
         self.needs_bsdiff4 = False
+        self.needs_parsimonious = False
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1536,6 +1539,10 @@ class Compiler:
                 for alias in node.names:
                     if alias.name!=expected:self.error(alias,"odf requires explicit OpenDocumentText or P submodule import")
                     bindings.append((alias,("odf",alias.name)))
+            elif module == "parsimonious.grammar":
+                for alias in node.names:
+                    if alias.name!="Grammar":self.error(alias,"parsimonious.grammar exposes only Grammar")
+                    bindings.append((alias,("parsimonious","Grammar")))
             elif module == "qrcode.util":
                 for alias in node.names:
                     if alias.name not in ("QRData","MODE_8BIT_BYTE"):
@@ -1781,6 +1788,8 @@ class Compiler:
                 self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bsdiff4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "parsimonious" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"parsimonious imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pyparsing" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"pyparsing imports need a public ASCII name not shadowing builtins")
             if binding[0] == "lark" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2411,6 +2420,10 @@ class Compiler:
                 self.error(node, "IntEnum members expose only .name and .value in this subset")
             if isinstance(member, ast.Name) and member.id in self.enums:
                 self.error(node, "IntEnum member needs an immediate .name or .value")
+        if (isinstance(node,ast.Attribute) and isinstance(parsed:=node.value,ast.Call)
+                and isinstance(parsed.func,ast.Attribute) and isinstance(construct:=parsed.func.value,ast.Call)
+                and self.module_member(construct.func)==("parsimonious","Grammar")):
+            return self.parsimonious_projection(node,parsed,construct)
         if isinstance(node,ast.Attribute) and isinstance(node.value,ast.Attribute) and node.value.attr=="feed" and self.feedparser_call(node.value.value):
             if node.attr!="title":self.error(node,"feedparser supports only immediate feed.title")
             wire,_=self.feedparser_literal(node.value.value)
@@ -5956,6 +5969,32 @@ class Compiler:
         wire='b"'+''.join(f"\\x{n:02x}" for n in arg.value)+'"'
         return wire,count
 
+    def parsimonious_projection(self,node:ast.Attribute,parsed:ast.Call,construct:ast.Call)->Value:
+        if node.attr not in ("text","start","end") or parsed.func.attr!="parse":
+            self.error(node,"parsimonious requires immediate Grammar(...).parse(...).text/start/end")
+        def value(call):
+            if (len(call.args)!=1 or call.keywords or not isinstance(arg:=call.args[0],ast.Constant) or type(arg.value) is not str):
+                self.error(call,"parsimonious requires one positional literal str without options")
+            return arg
+        grammar=value(construct);source=value(parsed);g=grammar.value;x=source.value
+        invalid="parsimonious outside bounded literal ordered-choice grammar"
+        def plain(c):
+            n=ord(c)
+            return c not in '"\\' and (32<=n<=126 or 0xa0<=n<=0xd7ff or 0xe000<=n<=0xfffd or 0x10000<=n<=0x10ffff)
+        if not g.startswith('start = "') or not g.endswith('"'):
+            self.error(grammar,invalid)
+        a,sep,b=g[9:-1].partition('" / "')
+        if not sep or any(not 1<=len(s)<=64 or not all(plain(c) for c in s) for s in (a,b)):
+            self.error(grammar,invalid)
+        if not 1<=len(x)<=256 or not all(plain(c) for c in x):self.error(source,invalid)
+        # Ordered prefix choice, no retry when the first success consumes
+        # only a prefix and the complete parse later rejects the suffix.
+        chosen=a if x.startswith(a) else b if x.startswith(b) else None
+        if chosen!=x:self.error(source,"parsimonious no complete ordered-choice match")
+        self.needs_parsimonious=True
+        ty=Type.STR if node.attr=="text" else Type.INT
+        return Value(ty,f"py_parsimonious::{node.attr}({rust_string(g)}, {rust_string(x)}, {self.location(node)})")
+
     def pyparsing_result(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr=="parse_string"
                 and isinstance(construct:=node.func.value,ast.Call) and self.module_member(construct.func)==("pyparsing","Word"))
@@ -8915,6 +8954,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding == ("parsimonious","Grammar"):
+            self.error(node,"parsimonious requires immediate Grammar(...).parse(...).text/start/end")
         if binding == ("pyparsing","Word"):
             self.error(node,"pyparsing requires immediate Word(nums).parse_string(...)[index] or len projection")
         if binding == ("lark","Lark"):
@@ -9635,6 +9676,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "parsimonious" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with parsimonious require an unshadowed __annotations__")
             if any(mod == "pyparsing" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with pyparsing require an unshadowed __annotations__")
             if any(mod == "frontmatter" for mod, _ in self.imports.values()):
@@ -11312,6 +11355,7 @@ class Compiler:
                                          (self.needs_markdownify, "py_markdownify", "markdownify.rs"),
                                          (self.needs_lark, "py_lark", "lark.rs"),
                                          (self.needs_pyparsing, "py_pyparsing", "pyparsing.rs"),
+                                         (self.needs_parsimonious, "py_parsimonious", "parsimonious.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

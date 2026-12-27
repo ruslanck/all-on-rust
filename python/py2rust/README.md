@@ -5938,6 +5938,23 @@ print(len(Word(nums).parse_string('42')))
 
 Эталон: официальный [pyparsing 3.3.4](https://pypi.org/project/pyparsing/3.3.4/), `pyparsing-3.3.4-py3-none-any.whl`, SHA-256 `908d480b884e4c8418067f47abf4c4a90ac920b2b4e9436d6ca18080337b2dac`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; нативная программа не требует Python, reference packages или сторонних crate. Windows не проверен.
 
+## parsimonious: одна литеральная ordered-choice PEG альтернатива (0.11.0)
+
+~~~python
+from parsimonious.grammar import Grammar
+print(Grammar('start = "ab" / "a"').parse("ab").text)
+print(Grammar('start = "Привет" / "😀"').parse("😀").end)
+print(Grammar('start = "ab" / "a"').parse("a").start)
+~~~
+
+Только непосредственная проекция `Grammar(literal str).parse(literal str).text`, `.start` или `.end` (обычные str/int результаты). Один позиционный литерал для каждого вызова, без kwargs/опций. Импорты: `from parsimonious.grammar import Grammar [as G]`, `from parsimonious import Grammar [as G]`, `import parsimonious [as P]` с P.Grammar. Не поддерживается сохранённый grammar/node или произвольный DSL.
+
+Точный формат одного правила `start = "A" / "B"` с фиксированными ASCII пробелами и двойными кавычками, без иной грамматики/переносов. A и B — 1..64 Unicode scalars, вход — 1..256 Unicode scalars, все обычные U+0020–007E/U+00A0–D7FF/U+E000–FFFD/U+10000–10FFFF кроме двойной кавычки/обратной косой черты; C0/DEL/C1/суррогаты исключены. Грамматика ≤527 UTF-8 bytes, вход ≤1024 UTF-8 bytes.
+
+Настоящий упорядоченный PEG выбор проверяет первый успешный префикс A прежде B. `parse()` затем требует полного потребления входа: например, правило `start = "a" / "ab"` на входе `"ab"` отвергается как incomplete, даже если B целиком подошла бы. Никакого выбора длиннейшего совпадения или повторной попытки после успешного префикса. `.text` — точный вход, `.start`=0, `.end` — число Unicode scalars, не UTF-8 bytes. No-match и incomplete в этом ограниченном статическом интерфейсе отвергаются до генерации Rust, а нативная функция повторно проверяет всю грамматику, выбор и границы.
+
+Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -7339,6 +7356,7 @@ python3 tests/icalendar_conformance.py --reference /path/to/pinned-icalendar-whe
 python3 tests/frontmatter_conformance.py --reference /path/to/pinned-frontmatter-wheels-directory
 python3 tests/feedparser_conformance.py --reference /path/to/pinned-feedparser-wheels-directory
 python3 tests/html2text_conformance.py --reference /path/to/html2text-2025.4.15-py3-none-any.whl
+python3 tests/parsimonious_conformance.py --reference /path/to/pinned-parsimonious-wheels-directory
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
