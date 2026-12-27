@@ -5955,6 +5955,20 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## anytree: ограниченная неизменяемая цепочка предков (wheel 2.13.0)
+
+~~~python
+from anytree import Node
+root = Node("Root")
+child = Node("Child", parent=root)
+p = child.path
+print(len(p), p[0].name, p[-1] is child)
+~~~
+
+Только Node с одним позиционным литеральным ASCII именем [A-Za-z][A-Za-z0-9_]{0,31} и необязательным точным parent= (литерал None или существующий именованный Node); до 64 простых прямых верхнеуровневых присваиваний публичным не-builtin именам. Неизменяемые нативные узлы с сильными ссылками на предков, псевдонимы и переприсваивание не меняют старое родство, одинаковые имена не означают одинаковый объект. Node.name обычный str, Node.path снимок кортежа от корня до узла (сохранённый или непосредственно), len(path) и знаковый целочисленный литеральный индекс -64..63 возвращает Node; is/is not/eq/ne только между Node с идентичностью объектов. Без вывода/правды узлов и кортежей, сравнений/итерации/срезов пути, изменений имени/родителя, других атрибутов/методов/опций/callbacks, внешнего runtime, файлов/сети.
+
+Эталон: официальный [anytree 2.13.0](https://pypi.org/project/anytree/2.13.0/) wheel и metadata distribution 2.13.0; в самом проверенном модуле значение anytree.__version__ равно 2.12.1. CPython 3.12.16 Linux x86_64: anytree-2.13.0-py3-none-any.whl SHA-256 4cbcf10df36b1f1cba131b7e487ff3edafc9d6e932a3c70071b5b768bab901ff. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## rustworkx: ограниченный мультиграф со стабильными индексами (0.18.1)
 
 ~~~python
@@ -7691,6 +7705,7 @@ python3 tests/cv2_conformance.py --wheel-dir /path/to/verified/wheels --opencv-r
 python3 tests/networkx_conformance.py --wheel-dir /path/to/verified/wheels --networkx-reference-dir /path/to/verified/networkx
 python3 tests/igraph_conformance.py --wheel-dir /path/to/verified/wheels --igraph-reference-dir /path/to/verified/igraph --texttable-reference-dir /path/to/verified/texttable
 python3 tests/rustworkx_conformance.py --wheel-dir /path/to/verified/wheels --rustworkx-reference-dir /path/to/verified/rustworkx --numpy-reference-dir /path/to/verified/numpy
+python3 tests/anytree_conformance.py --wheel-dir /path/to/verified/wheels --anytree-reference-dir /path/to/verified/anytree
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

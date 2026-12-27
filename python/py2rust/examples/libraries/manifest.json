@@ -5247,5 +5247,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 246,
+    "module": "anytree",
+    "filename": "246_anytree.py",
+    "expected_stdout": "2 Root True\n",
+    "notes": "путь от корня к потомку",
+    "fixture_requirements": [],
+    "first_api": "Strict native literal Node/name/path/identity",
+    "distribution": "anytree",
+    "reference_version": "2.13.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 246,
+      "module": "anytree",
+      "source_sha256": "a85ed6328fc8f90a599d4b5474c6670a049904b513fc2f2fab0916b416fec37c",
+      "compiler_sha256": "110d8c34b4c1b8ac5f77ffe6c74986930d0016629639bda7d66971e3b614c4ea",
+      "rust_sha256": "c226f46ecea9a6361d28a97ed3a55b9eecb47705315ed86fa5718c05a91b7143",
+      "stdout_sha256": "ad6aa556ff64508c22644865c39e3934640550462f0ba3d78a12b87f0375d525",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

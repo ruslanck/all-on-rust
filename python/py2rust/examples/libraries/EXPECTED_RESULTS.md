@@ -2564,3 +2564,13 @@ i32 i32 32
 ```text
 0 1
 ```
+
+## 246. anytree
+
+[246_anytree.py](246_anytree.py)
+
+путь от корня к потомку
+
+```text
+2 Root True
+```

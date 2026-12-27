@@ -153,6 +153,8 @@ class Type(Enum):
     CV2_RGB = ("cv2 RGB image", "py_cv2::Rgb")
     NETWORKX_GRAPH = ("networkx Graph", "py_networkx::Graph")
     RUSTWORKX_GRAPH = ("rustworkx PyGraph", "py_rustworkx::Graph")
+    ANYTREE_NODE = ("anytree Node", "py_anytree::Node")
+    ANYTREE_PATH = ("anytree path tuple", "py_anytree::Path")
     NETWORKX_NEIGHBORS = ("networkx neighbor snapshot", "py_networkx::Neighbors")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
@@ -662,6 +664,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "networkx": ModuleAdapter({}, {"Graph": 0}),
     "igraph": ModuleAdapter({}, {"Graph": 0}),
     "rustworkx": ModuleAdapter({}, {"PyGraph": 0}),
+    "anytree": ModuleAdapter({}, {"Node": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -875,6 +878,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Graph() zero args, 1..16 direct simple public nonbuiltin module-level assignments; shared named aliases. At most 256 direct module-level standalone add_edge(two positional literal ASCII node names [A-Za-z][A-Za-z0-9_]{0,31}) calls across program; 64 distinct nodes per graph, undirected insertion-ordered adjacency, duplicate/reversed edges preserve order, self-loop appears once. Immediate unshadowed list(graph.neighbors(one literal node name)) on named stored Graph, module-scope, eager read-only snapshot, missing node raises NetworkXError. len(Graph) node count, snapshot print/str/len and signed literal index -64..63 only. No raw iterator, dynamic nodes, graph formatting/truth/comparison, other methods/degree/edge attributes/options, mutation of snapshot, directed/multi-edge graphs, external runtime/I/O/network'} if name == "networkx" else {}),
                 **({"required_use": 'immediate Graph.Ring(one ordinary positional integer literal 3..256).degree(), zero degree args and no kwargs anywhere, imported igraph module or directly imported Graph and aliases. Default undirected circular cycle only; native degree list by iterating cycle edges and counting both endpoints, fresh ordinary native list[int] with existing supported list operations (print/str/len/bool/index, aliases). No stored graph, dynamic n/bool/float/unary signs, other graph constructors/methods/options, directed/noncircular/mutual rings, external runtime/I/O/network'} if name == "igraph" else {}),
                 **({"required_use": 'PyGraph() zero args, up to 16 direct simple public nonbuiltin module-level assignments; shared named aliases. Up to 512 total direct module-level standalone or simple assigned mutation calls: add_node(one positional literal None or ASCII str [A-Za-z][A-Za-z0-9_]{0,31}), add_edge(two signed i128 integer literals with optional single unary +/- or ordinary named int variables, third positional literal None), no kwargs. Native bounded storage up to 64 nodes/256 edges per graph; stable append indices, default undirected multigraph, duplicate/reversed edges and self-loops retained separately; node and edge indices ordinary int. Endpoint conversion negative/overflow and nonexistent indices pinned x64 errors, graph capacity checked. Named graph num_edges() module-scope no args, ordinary int. No payload inspection, other graph methods/options/constructor, graph truth/format/comparison, arbitrary dynamic expressions/callbacks, runtime Python/rustworkx/NumPy, I/O/network'} if name == "rustworkx" else {}),
+                **({"required_use": 'Node(one positional literal ASCII name [A-Za-z][A-Za-z0-9_]{0,31}, optional exact parent=literal None or already existing named Node), up to 64 direct simple public nonbuiltin module-level assignments. Immutable native shared Node identities with strong parent links, aliases and rebinding preserve older ancestry, distinct nodes with same name remain distinct, no parent/name changes. Node.name ordinary str, Node.path read-only root-to-node tuple snapshot (stored aliases or immediate), len(path), path[signed literal integer -64..63] returns Node, node is/is not/eq/ne another Node only. No raw tuple/node formatting, truth, path comparisons, iteration/slicing, mutation, other tree attributes/methods/options/custom attributes/callbacks, external runtime/I/O/network'} if name == "anytree" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1096,6 +1100,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):
+            self.compiler.error(name,"cannot use anytree values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.RUSTWORKX_GRAPH:
             self.compiler.error(name,"cannot use rustworkx values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.NETWORKX_GRAPH,Type.NETWORKX_NEIGHBORS):
@@ -1335,6 +1341,8 @@ class Compiler:
         self.needs_networkx = False
         self.needs_igraph = False
         self.needs_rustworkx = False
+        self.needs_anytree = False
+        self.anytree_constructors=set()
         self.rustworkx_constructors=set()
         self.rustworkx_mutators=set()
         self.rustworkx_mutation_count=0
@@ -1988,6 +1996,8 @@ class Compiler:
                 name="llvmlite"
             if binding==("skimage","<root>") and alias.name=="skimage.color" and not alias.asname:
                 name="skimage"
+            if binding[0] == "anytree" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"anytree imports need a public ASCII name not shadowing builtins")
             if binding[0] == "rustworkx" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"rustworkx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "igraph" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2831,6 +2841,11 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if obj.kind==Type.ANYTREE_NODE:
+                if node.attr=="name":return Value(Type.STR,f"({obj.text}).name()")
+                if node.attr=="path":return Value(Type.ANYTREE_PATH,f"({obj.text}).path()")
+                self.error(node,"anytree Node exposes only name and path")
+            if obj.kind==Type.ANYTREE_PATH:self.error(node,"anytree path attributes are outside bounded subset")
             if obj.kind == Type.YARL_URL:
                 if node.attr not in ("path", "query"):
                     self.error(node, "only yarl URL.path and URL.query are supported")
@@ -3126,6 +3141,9 @@ class Compiler:
             if obj.kind in (Type.IMMUTABLE_MAP, Type.RPDS_MAP):
                 idx = self.require(self.expr(key, scope), Type.STR, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind==Type.ANYTREE_PATH:
+                idx=self.cssselect2_index(key,-64,63,"anytree path")
+                return Value(Type.ANYTREE_NODE,f"({obj.text}).at({idx}_i128, {self.location(node)})")
             if obj.kind==Type.NETWORKX_NEIGHBORS:
                 idx=self.cssselect2_index(key,-64,63,"networkx neighbor snapshot")
                 return Value(Type.STR,f"({obj.text}).at({idx}_i128, {self.location(node)})")
@@ -3253,6 +3271,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):self.error(node,"anytree object truth is outside bounded subset")
         if value.kind==Type.RUSTWORKX_GRAPH:self.error(node,"rustworkx graph truth is outside bounded subset")
         if value.kind in (Type.NETWORKX_GRAPH,Type.NETWORKX_NEIGHBORS):self.error(node,"networkx object truth is outside bounded subset")
         if value.kind==Type.CV2_RGB:self.error(node,"cv2 RGB truth is outside bounded subset")
@@ -3344,6 +3363,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):self.error(node,"anytree object formatting is unsupported")
         if value.kind==Type.RUSTWORKX_GRAPH:self.error(node,"rustworkx graph formatting is unsupported")
         if value.kind==Type.NETWORKX_GRAPH:self.error(node,"networkx Graph formatting is unsupported")
         if value.kind==Type.NETWORKX_NEIGHBORS:return f"({value.text}).text()"
@@ -3562,6 +3582,12 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if Type.ANYTREE_PATH in (left.kind,right.kind):self.error(node,"anytree path comparison and identity are unsupported")
+        if Type.ANYTREE_NODE in (left.kind,right.kind):
+            if (left.kind!=right.kind or not isinstance(op,(ast.Is,ast.IsNot,ast.Eq,ast.NotEq))):
+                self.error(node,"anytree supports Node identity/equality with another Node only")
+            test=f"({left.text}).same(&({right.text}))"
+            return Value(Type.BOOL,f"!({test})" if isinstance(op,(ast.IsNot,ast.NotEq)) else test)
         if Type.RUSTWORKX_GRAPH in (left.kind,right.kind):self.error(node,"rustworkx graph comparison and identity are unsupported")
         if any(v.kind in (Type.NETWORKX_GRAPH,Type.NETWORKX_NEIGHBORS) for v in (left,right)):self.error(node,"networkx object comparison and identity are unsupported")
         if Type.CV2_RGB in (left.kind,right.kind):self.error(node,"cv2 RGB comparison and identity are unsupported")
@@ -4138,6 +4164,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if arg.kind==Type.ANYTREE_PATH:return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.NETWORKX_GRAPH,Type.NETWORKX_NEIGHBORS):return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.PYARROW_ARRAY,Type.PYARROW_LIST):return Value(Type.INT,f"({arg.text}).len()")
@@ -9879,6 +9906,24 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("anytree","Node"):
+            invalid="anytree requires direct top-level Node(literal name[, parent=existing named Node or None])"
+            if node not in self.anytree_constructors or scope.signature is not None or len(node.args)!=1 or len(node.keywords)>1:
+                self.error(node,invalid)
+            name=node.args[0]
+            if not isinstance(name,ast.Constant) or type(name.value) is not str or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}",name.value) is None:
+                self.error(name,invalid)
+            parent="None"
+            if node.keywords:
+                kw=node.keywords[0]
+                if kw.arg!="parent":self.error(kw,invalid)
+                p=kw.value
+                if not (isinstance(p,ast.Constant) and p.value is None):
+                    if not isinstance(p,ast.Name) or p.id not in scope.variables or scope.variables[p.id].kind!=Type.ANYTREE_NODE:
+                        self.error(p,invalid)
+                    parent=f"Some({self.require(self.expr(p,scope),Type.ANYTREE_NODE,p)})"
+            self.needs_anytree=True
+            return Value(Type.ANYTREE_NODE,f"py_anytree::Node::new({rust_string(name.value)}, {parent}, {self.location(node)})")
         if binding==("rustworkx","PyGraph"):
             if node not in self.rustworkx_constructors or scope.signature is not None or node.args or node.keywords:
                 self.error(node,"rustworkx PyGraph() requires direct top-level assignment and no arguments")
@@ -10929,6 +10974,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "anytree" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with anytree require unshadowed __annotations__")
             if any(mod == "rustworkx" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with rustworkx require unshadowed __annotations__")
             if any(mod == "igraph" for mod, _ in self.imports.values()):
@@ -12566,6 +12613,15 @@ class Compiler:
                         if alias.name == "StringIO":
                             self.error(alias, "unsupported io member 'StringIO'")
         self.main_builtin_stores = self.builtin_stores(main_nodes)
+        if any(mod=="anytree" for mod,_ in self.imports.values()):
+            constructors=[n.value for n in main_nodes if isinstance(n,ast.Assign) and len(n.targets)==1
+                          and isinstance(n.targets[0],ast.Name) and self.public_record_name(n.targets[0].id)
+                          and n.targets[0].id not in vars(builtins) and isinstance(n.value,ast.Call)
+                          and self.module_member(n.value.func)==("anytree","Node")]
+            if constructors and (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores):
+                self.error(constructors[0],"anytree requires unshadowed module builtins")
+            if len(constructors)>64:self.error(constructors[64],"anytree allows at most 64 Node constructors")
+            self.anytree_constructors=set(constructors)
         if any(mod=="rustworkx" for mod,_ in self.imports.values()):
             constructors=[];mutators=[]
             for n in main_nodes:
@@ -12769,6 +12825,7 @@ class Compiler:
                                          (self.needs_networkx, "py_networkx", "networkx.rs"),
                                          (self.needs_igraph, "py_igraph", "igraph.rs"),
                                          (self.needs_rustworkx, "py_rustworkx", "rustworkx.rs"),
+                                         (self.needs_anytree, "py_anytree", "anytree.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
