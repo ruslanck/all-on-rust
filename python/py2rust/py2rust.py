@@ -608,6 +608,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pygments": ModuleAdapter({}, {"lex": 2}),
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
+    "bsdiff4": ModuleAdapter({}, {"diff": 2, "patch": 2}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
     "markdown": ModuleAdapter({}, {"markdown": 1}),
@@ -802,6 +803,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate imageio.v3.imread(one explicit literal PNG bytes, extension='.png', plugin='pillow' both required) .shape[signed literal axis -3..2] -> int, str(... .dtype) -> 'uint8', int(...[known signed literal row,column,channel]) -> ordinary int; no stored ndarray/dtype/NumPy scalar. Strict PNG wire <=1048576 bytes, 1..256 width/height, RGB8 noninterlaced color2, compression/filter method0, exactly signature + IHDR13 + 1..1022 consecutive IDAT (combined nonempty) + empty final IEND, max1024 chunks, CRC all chunks, no ancillary/trailing, default32KiB dictionary-free zlib with strict DEFLATE/Adler32 and exact decoded scanlines, filters0..4, row-major RGB. Literal framing/CRC/IHDR/index checked before emission; bounded native full decode validates compression/filter and scanlines. No paths/files/network, dynamic input, arbitrary plugins/options, full ndarray API or general image decoder"} if name == "imageio" else {}),
                 **({"required_use": "len(list(lex(literal, PythonLexer()))) or list(lex(...))[signed literal known in-range index][1] text or str(list(lex(...))[signed literal known in-range index][0]) token type name; exact PythonLexer() no options from pygments.lexers; source ASCII 1..4096 UTF-8 bytes, 1..16 nonblank assignment lines, CRLF/CR normalize LF, optional one terminal LF; lines SP/TAB* lowercase ASCII name [a-z][a-z0-9_]{0,63} excluding hard keywords and fixed special-name roster, SP/TAB* '=' SP/TAB* optional adjacent +/- then canonical decimal 0 or 1..64 digits starting 1..9, SP/TAB*; preserve grouped horizontal whitespace, Name/Operator/Literal.Number.Integer/Text/Text.Whitespace, one LF token each line. Only immediate projections with unshadowed list/len/str; no lexer/generator/list/tuple/token storage, dynamic source, general Python lexer, execution, I/O, options/hooks or other API"} if name == "pygments" else {}),
                 **({"required_use": 'escape(one positional typed ordinary Unicode-scalar str <=4096 UTF-8 bytes) returns bounded immutable distinct Markup; exact & < > apostrophe double-quote escapes, other scalars unchanged; escape(Markup) preserves escaped content without re-escaping (identity unsupported); inferred same-type aliases/rebind, plain str/print/interpolation, len scalar count and truth; str(Markup) loses marker and re-escape obeys ordinary-string cap; reject unsupported constructors, raw safe assertions, objects/__html__/hooks/options, comparisons/identity, concatenation/methods, indexing/iteration, markup templates, rendering, I/O; no general HTML security claim'} if name == "markupsafe" else {}),
+                **({"required_use": 'patch(old_literal,diff(same_old_literal,new_literal)) immediate nested call only; exactly positional ordinary bytes literals 0..256 bytes each and matching old values. Native real BSDIFF40 one positional overlap delta modulo256, extra tail, seek0, standard BZip2 streams with deterministic bounded encoder and strict canonical apply via existing bounded decoder. Restored bytes exact; diff wire need not match upstream optimizer. No standalone diff, arbitrary patch, dynamic data/options/files/network'} if name == "bsdiff4" else {}),
                 **({"required_use": 'markdownify(one positional literal Unicode str), exact whole one lowercase strong/b/em/i tag pair, no attrs/nesting/exterior text. Input<=4096 UTF8 bytes, decoded text0..256 scalars, raw ASCII32..126 excluding angle brackets, ampersand, slash/backslash, colon/@, square brackets/backtick; U+00A1..00FF and U+0400..04FF only. Exact nonrecursive entities &amp; &quot; &#39; (no other/raw ampersand). Collapse ASCII space runs, empty/all spaces -> empty, retain one leading/trailing ASCII space for nonempty; wrap core ** for strong/b or * for em/i, escape each * and _ with backslash. Exact static/native parser, no arbitrary HTML, markup/options/nesting, URI/links/resources/dynamic input/kwargs/files/network'} if name == "markdownify" else {}),
                 **({"required_use": "markdown(one positional literal Unicode-scalar str <=4096 UTF-8 bytes); CRLF/CR normalize LF, <=64 normalized lines, blank line 0..3 ASCII spaces; ATX headings col0 1..6 hashes + ASCII space(s) + nonempty plain text, trim body ASCII spaces, optional 1..6 closing hashes after space(s) at line end; plain paragraph lines no indent, <=1 trailing space, group by blank line/heading, preserve soft LF; reject leading -+>= or decimal digits+'. ' in paragraph, inline markup chars #*_backtick[]backslash~, URL-like substrings :// www. mailto: file: http: https: ftp: (case-insensitive), '<' only before ASCII space, '&' only before ASCII space or end (after heading trim); reject controls except LF/CR incl DEL, non-ASCII whitespace, entities, raw HTML, links, extensions/kwargs/dynamic input/other syntax; emit escaped HTML text, no rendering or I/O"} if name == "markdown" else {}),
                 **({"required_use": "immediate GenericTranslator().css_to_xpath(one positional typed str expression); default descendant-or-self:: prefix only; ASCII selector 1..1024 bytes, one compound optional tag identifier or '*', 0..16 class/id qualifiers (at least tag or qualifier), identifiers [A-Za-z_][A-Za-z0-9_-]{0,63}; exact left-associative case-preserving XPath string, literal invalid grammar rejected at translation, dynamic invalid selector native diagnostic; no whitespace/combinators/groups/namespaces/escapes/attributes/pseudo, XPath evaluation, stored translator, kwargs/options or other API"} if name == "cssselect" else {}),
@@ -1198,6 +1200,7 @@ class Compiler:
         self.needs_mistune = False
         self.needs_cssselect2 = False
         self.needs_html2text = False
+        self.needs_bsdiff4 = False
         self.needs_markdownify = False
         self.needs_markdown = False
         self.needs_markupsafe = False
@@ -1770,6 +1773,8 @@ class Compiler:
                 self.error(alias,"imageio imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "html2text" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "bsdiff4" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
             if binding[0] == "markdownify" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"markdownify imports need a public ASCII name not shadowing builtins")
             if binding[0] == "vobject" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8789,6 +8794,25 @@ class Compiler:
                 self.error(src,invalid)
             self.needs_html2text=True
             return Value(Type.STR,f"py_html2text::paragraph({rust_string(source)}, {width}i128, {self.location(node)})")
+        if binding == ("bsdiff4","diff"):
+            self.error(node,"bsdiff4.diff is supported only inside immediate patch(old,diff(old,new))")
+        if binding == ("bsdiff4","patch"):
+            invalid="bsdiff4 requires immediate patch(old_literal,diff(same_old_literal,new_literal)) with bytes 0..256"
+            if len(node.args)!=2 or node.keywords:
+                self.error(node,invalid)
+            old,inner=node.args
+            if (not isinstance(inner,ast.Call) or self.module_member(inner.func)!=("bsdiff4","diff")
+                    or len(inner.args)!=2 or inner.keywords):
+                self.error(node,invalid)
+            a,b=inner.args
+            if any(not isinstance(v,ast.Constant) or type(v.value) is not bytes or len(v.value)>256 for v in (old,a,b)):
+                self.error(node,invalid)
+            if old.value!=a.value:
+                self.error(node,invalid)
+            x=self.expr(old,scope);y=self.expr(b,scope)
+            self.needs_bsdiff4=True
+            self.used_byte_codecs.add("bz2")
+            return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
         if binding == ("markdownify","markdownify"):
             invalid="markdownify outside bounded single emphasis tag grammar"
             if (len(node.args)!=1 or node.keywords or not isinstance(src:=node.args[0],ast.Constant) or type(src.value) is not str):
@@ -11178,6 +11202,7 @@ class Compiler:
                                          (self.needs_cssselect2, "py_cssselect2", "cssselect2.rs"),
                                          (self.needs_markdown, "py_markdown", "markdown.rs"),
                                          (self.needs_markdownify, "py_markdownify", "markdownify.rs"),
+                                         (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
                                          (self.needs_html5lib, "py_html5lib", "html5lib.rs"),
