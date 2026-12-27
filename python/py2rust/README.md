@@ -5955,6 +5955,20 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## NumPy: одномерный буфер int64, shape и sum (2.5.5)
+
+~~~python
+import numpy as np
+a = np.array([1, 2, -3], dtype=np.int64)
+print(a.shape)
+print(a.sum(dtype=np.int64))
+print(int(np.sum(a, dtype=np.int64)))
+~~~
+
+Только array(один позиционный литерал списка из 0..256 целых чисел signed64, dtype=прямой импортированный numpy.int64). Целые константы с одним необязательным унарным +/-, без bool, динамических значений, кортежей, вложенных списков или иных опций. Read-only одномерный буфер, разрешены хранение и псевдонимы, len, .shape (кортеж из одного числа; печать/str, len, bool, целочисленная индексация), .sum(dtype=np.int64) или np.sum(array,dtype=np.int64). Суммирование строго signed64 с циклическим переполнением по модулю 2^64, пустой массив даёт ноль. Скаляр int64 поддерживает печать/str/int/bool без других операций. Нет форматирования массива, истинности/индексации/мутации массивов, сравнений, арифметики скаляров, других dtype, размерностей, broadcasting или внешнего NumPy во время выполнения. No BLAS/C ABI dependencies. Импорты numpy и array/int64, sum с псевдонимом, не затеняющим builtin.
+
+Эталон: официальный [NumPy 2.5.5](https://pypi.org/project/numpy/2.5.5/), CPython3.12.16 Linux x86_64 manylinux wheel SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## python-dotenv: синтетические строки переменных (1.2.5)
 
 ~~~python
@@ -7418,6 +7432,7 @@ python3 tests/pycparser_conformance.py --reference /path/to/pycparser-3.12-py3-n
 python3 tests/sqlparse_conformance.py --reference /path/to/sqlparse-0.6.1-py3-none-any.whl
 python3 tests/sqlglot_conformance.py --reference /path/to/sqlglot-30.41.0-py3-none-any.whl
 python3 tests/dotenv_conformance.py --reference /path/to/python_dotenv-1.2.5-py3-none-any.whl
+python3 tests/numpy_conformance.py --reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

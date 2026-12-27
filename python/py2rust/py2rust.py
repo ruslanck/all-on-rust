@@ -129,6 +129,9 @@ class Type(Enum):
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     DOTENV_MAP = ("dotenv OrderedDict[str, str]", "py_dotenv::Map")
+    NUMPY_ARRAY = ("numpy int64 array", "py_numpy::Array")
+    NUMPY_SHAPE = ("numpy 1D shape tuple", "py_numpy::Shape")
+    NUMPY_SCALAR = ("numpy int64 scalar", "py_numpy::Scalar")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -618,6 +621,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "sqlparse": ModuleAdapter({}, {"split": 1}),
     "sqlglot": ModuleAdapter({}, {"parse_one": 1}),
     "dotenv": ModuleAdapter({}, {"dotenv_values": 0}),
+    "numpy": ModuleAdapter({}, {"array": 1, "int64": 1, "sum": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -812,6 +816,7 @@ def capabilities() -> dict:
                 **({"required_use": 'sqlparse.split(one positional literal ASCII str), input 1..4096 bytes; 1..16 case-insensitive SELECT statements, SP/TAB/LF/CR whitespace only outside quotes; SELECT requires WS followed by exactly one unsigned 1..16 digit literal or single-quoted payload of 0..128 logical units (printable ASCII except single quote/backslash, doubled single quote counts one); optional whitespace before semicolon; semicolon required between statements, final optional; preserves exact statement spelling and interior spaces/semicolon, trims surrounding whitespace. Native read-only list[str] print/len/integer indexing/iteration/equality of same type. No comments outside quotes, other SQL syntax, dynamic input, kwargs/options, mutation, I/O/database/network/SQL execution'} if name == "sqlparse" else {}),
                 **({"required_use": 'immediate sqlglot.parse_one(one positional literal ASCII str).sql() with default dialect and no options, input 1..512 bytes. Exactly SELECT column FROM table with case-insensitive keywords, WS SP/TAB/LF/CR only, require WS between tokens, optional one trailing semicolon and surrounding WS. Column one ASCII letter or col_ followed by 1..28 ASCII letters/digits/underscores or id/name/age/price; table one ASCII letter or tbl_ followed by 1..28 ASCII letters/digits/underscores or users/customers/orders/items; identifier rules ASCII case-insensitive, exact identifier case preserved. Canonical string SELECT <column> FROM <table>, no semicolon. No stored AST, other dialects/options, additional grammar, dynamic input, files/network/database/SQL execution'} if name == "sqlglot" else {}),
                 **({"required_use": 'dotenv_values(stream=io.StringIO(one positional literal ASCII str), interpolate=False) exactly these two keywords, either order, zero positional arguments; imported io module or module alias only for immediate StringIO, no stored stream. Input 0..4096 bytes, 0..32 assignment lines, LF/CRLF, optional final EOL, no blank lines except empty entire input; key [A-Z][A-Z0-9_]{0,31}, value [A-Za-z0-9_.:/@+\\-]{0,64}; exact key/value strings, duplicates last value wins retaining first insertion position. Native read-only OrderedDict print matching CPython 3.12.16 pin, len/truth, literal key lookup (same grammar), iteration in insertion order. No mutation/equality/get, blank lines/comments/quotes/interpolation, environment reads or changes, files/network/database/external execution/dynamic source'} if name == "dotenv" else {}),
+                **({"required_use": 'array(one positional literal flat list[0..256 signed64 int], dtype=direct imported numpy.int64) exactly one required dtype keyword; ordinary int constants with optional one unary +/- only, no bool, dynamic list, tuple, nested arrays or other options. Native read-only stored or immediate 1D buffer; len(array), .shape one-field tuple (print/str/len/truth/int index), .sum(dtype=numpy.int64) or sum(array,dtype=numpy.int64) only, same imported dtype marker, full modular two-complement signed64 addition, zero for empty array. Native int64 scalar print/str/int/bool only. No array formatting/truth/index/mutation, scalar arithmetic, comparisons, other dtypes/shapes/options, dtype marker use outside dtype keyword, broadcasting, external NumPy/runtime/files/network'} if name == "numpy" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1033,6 +1038,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.NUMPY_ARRAY,Type.NUMPY_SHAPE,Type.NUMPY_SCALAR):
+            self.compiler.error(name,"cannot use numpy values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.BIDICT:
             self.compiler.error(name, "cannot use bidict as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.PVECTOR:
@@ -1225,6 +1232,7 @@ class Compiler:
         self.needs_sqlparse = False
         self.needs_sqlglot = False
         self.needs_dotenv = False
+        self.needs_numpy = False
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1812,6 +1820,8 @@ class Compiler:
                 self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bsdiff4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "numpy" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"numpy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "dotenv" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"dotenv imports need a public ASCII name not shadowing builtins")
             if binding[0] == "sqlglot" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2555,6 +2565,9 @@ class Compiler:
                     self.error(node, "only yarl URL.path and URL.query are supported")
                 kind = Type.STR if node.attr == "path" else Type.YARL_QUERY
                 return Value(kind, f"({obj.text}).{node.attr}()")
+            if obj.kind==Type.NUMPY_ARRAY:
+                if node.attr!="shape":self.error(node,"numpy array exposes only shape and sum(dtype=int64)")
+                return Value(Type.NUMPY_SHAPE,f"({obj.text}).shape()")
             if obj.kind == Type.BIDICT:
                 if node.attr != "inverse":
                     self.error(node, "only bidict.inverse is supported")
@@ -2810,6 +2823,11 @@ class Compiler:
             if obj.kind in (Type.IMMUTABLE_MAP, Type.RPDS_MAP):
                 idx = self.require(self.expr(key, scope), Type.STR, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind==Type.NUMPY_SHAPE:
+                if isinstance(key,ast.Slice):self.error(node,"numpy shape slices are unsupported")
+                idx=self.require(self.expr(key,scope),Type.INT,key)
+                return Value(Type.INT,f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind==Type.NUMPY_ARRAY:self.error(node,"numpy array element indexing is unsupported")
             if obj.kind == Type.DOTENV_MAP:
                 if not isinstance(key,ast.Constant) or type(key.value) is not str or re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}",key.value) is None:
                     self.error(node,"dotenv lookup requires one literal bounded uppercase key")
@@ -2913,6 +2931,9 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind==Type.NUMPY_ARRAY:self.error(node,"numpy array truth is outside bounded subset")
+        if value.kind==Type.NUMPY_SHAPE:return f"{{ let _ = {s}; true }}"
+        if value.kind==Type.NUMPY_SCALAR:return f"({s}).truth()"
         if value.kind==Type.QRCODE:
             self.error(node,"qrcode QRCode object truth is outside subset")
         if value.kind in (Type.QRMATRIX,Type.QRROW):
@@ -2983,6 +3004,8 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind==Type.NUMPY_ARRAY:self.error(node,"numpy array formatting is unsupported")
+        if value.kind in (Type.NUMPY_SHAPE,Type.NUMPY_SCALAR):return f"({value.text}).text()"
         if value.kind == Type.DOTENV_MAP:
             return f"({value.text}).text()"
         if value.kind == Type.BIDICT:
@@ -3182,6 +3205,8 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if any(k in (Type.NUMPY_ARRAY,Type.NUMPY_SHAPE,Type.NUMPY_SCALAR) for k in (left.kind,right.kind)):
+            self.error(node,"numpy value comparisons and membership are unsupported")
         if Type.DOTENV_MAP in (left.kind,right.kind):
             self.error(node,"dotenv comparison and membership are unsupported")
         if Type.BIDICT in (left.kind, right.kind):
@@ -3725,6 +3750,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if arg.kind in (Type.NUMPY_ARRAY,Type.NUMPY_SHAPE):return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.QRMATRIX,Type.QRROW):
                 return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind == Type.MARKUP:
@@ -3749,6 +3775,7 @@ class Compiler:
             value = self.require(arg, Type.FLOAT, node.args[0])
             return Value(Type.FLOAT, f"({value}).abs()")
         if name == "int":
+            if arg.kind==Type.NUMPY_SCALAR:return Value(Type.INT,f"({arg.text}).integer()")
             if arg.kind in (Type.INT, Type.CALENDAR_DAY):
                 return Value(Type.INT, arg.text)
             if arg.kind == Type.BOOL:
@@ -9049,6 +9076,40 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding == ("numpy","int64"):
+            self.error(node,"numpy.int64 is supported only as explicit dtype marker")
+        if binding == ("numpy","array"):
+            invalid="numpy.array requires literal flat signed64 integers (0..256) and explicit dtype=numpy.int64"
+            if (len(node.args)!=1 or len(node.keywords)!=1 or node.keywords[0].arg!="dtype"
+                    or self.module_member(node.keywords[0].value)!=("numpy","int64")
+                    or not isinstance(src:=node.args[0],ast.List) or len(src.elts)>256):
+                self.error(node,invalid)
+            values=[]
+            for item in src.elts:
+                factor=1;literal=item
+                if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                    factor=-1 if isinstance(item.op,ast.USub) else 1;literal=item.operand
+                if not isinstance(literal,ast.Constant) or type(literal.value) is not int:
+                    self.error(item,invalid)
+                n=factor*literal.value
+                if not -(1<<63)<=n<(1<<63):self.error(item,invalid)
+                values.append(f"{n}_i128")
+            self.needs_numpy=True
+            return Value(Type.NUMPY_ARRAY,f"py_numpy::array(&[{', '.join(values)}], {self.location(node)})")
+        if (binding==("numpy","sum") or (isinstance(node.func,ast.Attribute)
+                and ((isinstance(receiver_node:=node.func.value,ast.Name)
+                      and receiver_node.id in scope.variables and scope.variables[receiver_node.id].kind==Type.NUMPY_ARRAY)
+                     or (isinstance(receiver_node,ast.Call)
+                         and self.module_member(receiver_node.func)==("numpy","array"))))):
+            invalid="numpy supports only sum with explicit dtype=numpy.int64"
+            top=binding==("numpy","sum")
+            if (len(node.args)!=(1 if top else 0) or not top and node.func.attr!="sum"
+                    or len(node.keywords)!=1 or node.keywords[0].arg!="dtype"
+                    or self.module_member(node.keywords[0].value)!=("numpy","int64")):
+                self.error(node,invalid)
+            recv=node.args[0] if top else receiver_node
+            array=self.require(self.expr(recv,scope),Type.NUMPY_ARRAY,recv)
+            return Value(Type.NUMPY_SCALAR,f"({array}).sum()")
         if binding == ("dotenv","dotenv_values"):
             invalid="dotenv requires dotenv_values(stream=io.StringIO(literal assignments), interpolate=False)"
             if node.args or len(node.keywords)!=2 or {kw.arg for kw in node.keywords}!={"stream","interpolate"}:
@@ -9822,6 +9883,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "numpy" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with numpy require an unshadowed __annotations__")
             if any(mod == "dotenv" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with dotenv require an unshadowed __annotations__")
             if any(mod == "sqlglot" for mod, _ in self.imports.values()):
@@ -11525,6 +11588,7 @@ class Compiler:
                                          (self.needs_sqlparse, "py_sqlparse", "sqlparse.rs"),
                                          (self.needs_sqlglot, "py_sqlglot", "sqlglot.rs"),
                                          (self.needs_dotenv, "py_dotenv", "dotenv.rs"),
+                                         (self.needs_numpy, "py_numpy", "numpy.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
