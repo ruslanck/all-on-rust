@@ -5955,6 +5955,19 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## mpmath: ограниченный mpf и квадратный корень (1.4.1)
+
+~~~python
+from mpmath import mp, mpf, sqrt
+mp.dps = 17
+x = mpf(2)
+print(sqrt(x))
+~~~
+
+Первый исполняемый оператор модуля после импортов — ровно одно присваивание mp.dps обычной целочисленной литеральной константе 10..17, через прямой импорт mp или mpmath.mp. Дальнейшие изменения и другие чтения/операции контекста не поддерживаются. mpf с одним обычным положительным целым литералом 1..1000000, sqrt с одним объектом этого ограниченного mpf (непосредственный вызов или read-only сохранённое значение/псевдоним), только на уровне модуля, без опций, булевых/унарных/динамических/нецелых/отрицательных/нулевых аргументов. Нативный целочисленный расчёт корня через масштабирование и округление двоичной мантиссы с точностью 37..60 бит и точное округление десятичной строки до заданных значащих цифр, удаление конечных нулей дробной части с сохранением .0 для целых. Только print/str для обоих типов, без арифметики/сравнений/приведений/мутаций/иных методов, корня из результата или общей многоточной арифметики, внешнего mpmath, файлов/сети.
+
+Эталон: официальный [mpmath 1.4.1](https://pypi.org/project/mpmath/1.4.1/) wheel SHA-256 dc4f0ea2304480d4a9a48a94c1020571558ade522b44a6912efac63a586e140f, CPython 3.12.16. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## SymPy: ограниченный однопеременный полином и производная (1.14.0)
 
 ~~~python
@@ -7578,6 +7591,7 @@ python3 tests/bottleneck_conformance.py --reference /path/to/bottleneck-1.6.1-cp
 python3 tests/numba_conformance.py --reference /path/to/numba-0.68.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/numba-wheel --llvmlite-reference /path/to/llvmlite-0.50.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --llvmlite-reference-dir /path/to/verified/extracted/llvmlite-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/llvmlite_conformance.py --reference /path/to/llvmlite-0.50.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/llvmlite-wheel
 python3 tests/sympy_conformance.py --reference /path/to/sympy-1.14.0-py3-none-any.whl --reference-dir /path/to/verified/extracted/sympy-wheel --mpmath-reference /path/to/mpmath-1.3.0-py3-none-any.whl --mpmath-reference-dir /path/to/verified/extracted/mpmath-wheel
+python3 tests/mpmath_conformance.py --reference /path/to/mpmath-1.4.1-py3-none-any.whl --reference-dir /path/to/verified/extracted/mpmath-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

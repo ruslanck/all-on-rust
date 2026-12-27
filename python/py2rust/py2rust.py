@@ -145,6 +145,8 @@ class Type(Enum):
     LLVM_INT_TYPE = ("llvmlite IntType", "py_llvmlite::IntType")
     SYMPY_SYMBOL = ("sympy Symbol", "py_sympy::Symbol")
     SYMPY_POLY = ("sympy bounded polynomial", "py_sympy::Poly")
+    MPMATH_INTEGER = ("mpmath positive integer mpf", "py_mpmath::Mpf")
+    MPMATH_ROOT = ("mpmath bounded square root", "py_mpmath::Root")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -645,6 +647,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "numba": ModuleAdapter({}, {}, decorators=("njit",)),
     "llvmlite": ModuleAdapter({}, {"IntType": 1}),
     "sympy": ModuleAdapter({}, {"Symbol": 1, "Add": 1, "diff": 2}),
+    "mpmath": ModuleAdapter({}, {"mpf": 1, "sqrt": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -850,6 +853,7 @@ def capabilities() -> dict:
                 **({"decorators": list(adapter.decorators), "required_use": 'static top-level bare imported @numba.njit (or direct imported njit alias), 1..16 specialized functions before executable statements; public ASCII nonbuiltin function and two distinct ordinary required positional parameter names, exact builtin float annotations for both and -> float return; exactly one return first_arg + second_arg, no other statements/decorator/options/generics/async/defaults/posonly/kwonly/varargs. Direct named module-scope calls with exactly two finite float literals, optional one unary +/- each, no keyword/dynamic/aliased callable/reflection. Native specialized Rust function, IEEE binary64 sum preserving signed zero, subnormal and overflow +/-inf; ordinary Python float result. No runtime JIT, arbitrary Python execution, external Numba/LLVM runtime, other signatures/operations/options/attributes/files/network'} if name == "numba" else {}),
                 **({"required_use": 'explicit llvmlite.ir.IntType(one positional literal ordinary int width1..1024), optional single unary +, no bool/zero/negative/dynamic/options; explicit ir module import (including from llvmlite import ir) or direct IntType import, aliases. Native read-only stored or immediate IntType values, print/str exact i<width> and .width ordinary int projection. No truth/comparison/identity/other attributes/methods, general LLVM IR types/building/parsing/binding/JIT, runtime llvmlite/LLVM/files/network/execution'} if name == "llvmlite" else {}),
                 **({"required_use": 'one top-level directly assigned Symbol(one literal lowercase ASCII public name [a-z][a-z0-9_]{0,15}, exclude explicit Python keywords/builtin names), no options; read-only stored Symbol and aliases. Add(1..32 positional literal monomials) only at module scope: nonnegative integer literal coefficient0..1000000, stored Symbol name, same Symbol**nonnegative literal degree0..8, or coefficient*Symbol/power (left coefficient only); one direct symbol variable per Add, no negative/bool/dynamic/options/other syntax. Native bounded coefficient polynomial combines like terms/zero, canonical positive descending degrees, omit coefficient1 on variable, ordinary decimal constants, zero=0. diff(one Add or stored Poly expression, one stored Symbol direct name) module scope only, repeated derivative supported, exact same logical single Symbol, native coefficient differentiation; read-only Symbol/Poly print/str only. No raw symbolic operations outside Add grammar, CAS/general expression parsing/evaluation, mutation, comparison/truth/identity, dynamic input, files/network/external SymPy runtime'} if name == "sympy" else {}),
+                **({"required_use": 'one first executable module-level mp.dps=ordinary integer literal10..17, via imported mp or mpmath.mp, after imports; no other context access or change. mpf(one ordinary positive int literal1..1000000) and sqrt(one bounded mpf integer object, direct or read-only stored alias) module scope only, no keywords, bool/unary/dynamic/noninteger/negative/zero. Native exact positive integer and binary precision-rounded sqrt (37..60 bits), correctly rounded decimal significant-digit text and trailing-zero trimming incl .0. Read-only mpf/sqrt objects and aliases, print/str only; no sqrt of result, arithmetic, other projections, general arbitrary precision, context access, external runtime, files/network'} if name == "mpmath" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1071,6 +1075,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.MPMATH_INTEGER,Type.MPMATH_ROOT):
+            self.compiler.error(name,"cannot use mpmath values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY):
             self.compiler.error(name,"cannot use sympy values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.LLVM_INT_TYPE:
@@ -1288,6 +1294,8 @@ class Compiler:
         self.needs_numba = False
         self.needs_llvmlite = False
         self.needs_sympy = False
+        self.needs_mpmath = False
+        self.mpmath_dps: int | None = None
         self.sympy_symbol_call: ast.Call | None = None
         self.numba_functions: set[str] = set()
         self.needs_pyparsing = False
@@ -1629,6 +1637,11 @@ class Compiler:
                 for alias in node.names:
                     if alias.name!=expected:self.error(alias,"odf requires explicit OpenDocumentText or P submodule import")
                     bindings.append((alias,("odf",alias.name)))
+            elif module=="mpmath":
+                for alias in node.names:
+                    if alias.name=="mp":bindings.append((alias,("mpmath","<mp>")))
+                    elif alias.name in ("mpf","sqrt"):bindings.append((alias,("mpmath",alias.name)))
+                    else:self.error(alias,"mpmath exposes only mp, mpf, and sqrt")
             elif module in ("llvmlite","llvmlite.ir"):
                 for alias in node.names:
                     if module=="llvmlite" and alias.name=="ir":bindings.append((alias,("llvmlite","<ir>")))
@@ -1897,6 +1910,8 @@ class Compiler:
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
             if binding==("llvmlite","<root>") and alias.name=="llvmlite.ir" and not alias.asname:
                 name="llvmlite"
+            if binding[0] == "mpmath" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"mpmath imports need a public ASCII name not shadowing builtins")
             if binding[0] == "sympy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"sympy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "llvmlite" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3099,6 +3114,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind in (Type.MPMATH_INTEGER,Type.MPMATH_ROOT):self.error(node,"mpmath truth is outside bounded subset")
         if value.kind in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY):self.error(node,"sympy truth is outside bounded subset")
         if value.kind==Type.LLVM_INT_TYPE:self.error(node,"llvmlite IntType truth is outside bounded subset")
         if value.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return f"{{ let _ = {s}; true }}"
@@ -3183,6 +3199,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind in (Type.MPMATH_INTEGER,Type.MPMATH_ROOT):return f"({value.text}).text()"
         if value.kind in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY):return f"({value.text}).text()"
         if value.kind==Type.LLVM_INT_TYPE:return f"({value.text}).text()"
         if value.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return f"({value.text}).text()"
@@ -3393,6 +3410,8 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if any(k in (Type.MPMATH_INTEGER,Type.MPMATH_ROOT) for k in (left.kind,right.kind)):
+            self.error(node,"mpmath comparison and identity are unsupported")
         if any(k in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY) for k in (left.kind,right.kind)):
             self.error(node,"sympy comparison and identity are unsupported")
         if Type.LLVM_INT_TYPE in (left.kind,right.kind):self.error(node,"llvmlite IntType comparisons and identity are unsupported")
@@ -9429,6 +9448,20 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("mpmath","mpf"):
+            if (self.mpmath_dps is None or scope.signature is not None
+                    or len(node.args)!=1 or node.keywords
+                    or not isinstance(n:=node.args[0],ast.Constant) or type(n.value) is not int
+                    or not 1<=n.value<=1000000):
+                self.error(node,"mpmath.mpf requires explicit first mp.dps=10..17 and one positive integer literal1..1000000")
+            self.needs_mpmath=True
+            return Value(Type.MPMATH_INTEGER,f"py_mpmath::mpf({n.value}_u32, {self.mpmath_dps}_u8, {self.location(node)})")
+        if binding==("mpmath","sqrt"):
+            if self.mpmath_dps is None or scope.signature is not None or len(node.args)!=1 or node.keywords:
+                self.error(node,"mpmath.sqrt requires explicit mp.dps and one bounded integer mpf")
+            v=self.require(self.expr(node.args[0],scope),Type.MPMATH_INTEGER,node.args[0])
+            self.needs_mpmath=True
+            return Value(Type.MPMATH_ROOT,f"({v}).sqrt({self.location(node)})")
         if binding==("sympy","Symbol"):
             invalid="sympy requires one top-level assigned Symbol(literal bounded public ASCII name)"
             if (node is not self.sympy_symbol_call or scope.signature is not None
@@ -10429,6 +10462,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "mpmath" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with mpmath require an unshadowed __annotations__")
             if any(mod == "sympy" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with sympy require an unshadowed __annotations__")
             if any(mod == "llvmlite" for mod, _ in self.imports.values()):
@@ -12073,6 +12108,15 @@ class Compiler:
                            and self.public_record_name(n.targets[0].id) and n.targets[0].id not in vars(builtins)
                            and n.value is self.sympy_symbol_call for n in main_nodes):
                     self.error(calls[0],"sympy Symbol must be directly assigned to a top-level public name")
+        if any(mod=="mpmath" for mod,_ in self.imports.values()) and main_nodes:
+            first=main_nodes[0]
+            if (isinstance(first,ast.Assign) and len(first.targets)==1
+                    and isinstance(t:=first.targets[0],ast.Attribute) and t.attr=="dps"
+                    and self.module_member(t.value) in (("mpmath","<mp>"),("mpmath","mp"))):
+                if not isinstance(v:=first.value,ast.Constant) or type(v.value) is not int or not 10<=v.value<=17:
+                    self.error(first,"mpmath mp.dps must be one ordinary literal integer10..17")
+                self.mpmath_dps=v.value
+                main_nodes=main_nodes[1:]
         funcs = [self.compile_function(fn) for fn in (*self.functions.values(), *self.async_functions.values())]
         scope = Scope(self)
         reportlab_body = self.reportlab_main(tree,main_nodes,scope)
@@ -12208,6 +12252,7 @@ class Compiler:
                                          (self.needs_numba, "py_numba", "numba.rs"),
                                          (self.needs_llvmlite, "py_llvmlite", "llvmlite.rs"),
                                          (self.needs_sympy, "py_sympy", "sympy.rs"),
+                                         (self.needs_mpmath, "py_mpmath", "mpmath.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
