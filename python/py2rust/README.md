@@ -5955,6 +5955,19 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## scikit-learn: ограниченный StandardScaler (1.10.0)
+
+~~~python
+import numpy as np
+from sklearn.preprocessing import StandardScaler
+x = StandardScaler().fit(np.array([[1.,2.],[3.,2.]], dtype=np.float64)).transform(np.array([[2.,2.],[4.,3.]], dtype=np.float64))
+print(len(x), x.shape[1], float(x[1,0]))
+~~~
+
+Только точная вложенная цепочка StandardScaler().fit(литеральная матрица).transform(литеральная матрица), нулевой конструктор и один позиционный аргумент для каждого метода, без опций. Обе матрицы — прямой numpy.array из прямоугольного литерального списка списков, обязательный dtype=импортированный модуль numpy.float64, 1..16 строк и 1..8 столбцов, одинаковое число столбцов, только конечные литеральные float64 с целым значением от -1000000 до 1000000, один необязательный унарный +/-, без int/bool, динамики/хранения исходного ndarray. Нативно вычисляются среднее, популяционная дисперсия через точные ограниченные целочисленные суммы и суммы квадратов и стандартное отклонение, единичный масштаб при нулевой дисперсии; преобразование вычитает среднее и делит на масштаб. Read-only результирующая матрица и её псевдонимы, len, shape[0/1/-1/-2] и float(matrix[row,col]), два знаковых целых литеральных индекса -16..15; отрицательная индексация и диагностика выхода за границы. Численная проверка ненулевых значений с относительным и абсолютным допуском 1e-12 и точным знаком/значением нуля. Без общего NumPy, других методов/опций/приведений/печати матрицы, хранения скейлера, мутаций, внешнего sklearn/NumPy, файлов/сети.
+
+Эталон: официальный [scikit-learn 1.10.0](https://pypi.org/project/scikit-learn/1.10.0/) CPython 3.12.16 Linux x86_64 wheel и проверенные версии зависимостей: scikit_learn-1.10.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 56f4186829649828fcad7860ffcb311ec33d3d015943af5ec1909233fd374098, numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507, scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 f55fa87b6c612ecd6b058f167c53231b1d14e412efe361d3d6e38b3631c73218, joblib-1.5.3-py3-none-any.whl SHA-256 5fc3c5039fc5ca8c0276333a188bbd59d6b7ab37fe6632daa76bc7f9ec18e713, threadpoolctl-3.6.0-py3-none-any.whl SHA-256 43a0b8fd5a2928500110039e43a5eed8480b918967083ea48dc3ab9f13c4a7fb, narwhals-2.31.0-py3-none-any.whl SHA-256 0c24d825592f8dee23e9fc869d7a129456481f6e7708def3091d04f68efafde6. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## mpmath: ограниченный mpf и квадратный корень (1.4.1)
 
 ~~~python
@@ -7592,6 +7605,7 @@ python3 tests/numba_conformance.py --reference /path/to/numba-0.68.1-cp312-cp312
 python3 tests/llvmlite_conformance.py --reference /path/to/llvmlite-0.50.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/llvmlite-wheel
 python3 tests/sympy_conformance.py --reference /path/to/sympy-1.14.0-py3-none-any.whl --reference-dir /path/to/verified/extracted/sympy-wheel --mpmath-reference /path/to/mpmath-1.3.0-py3-none-any.whl --mpmath-reference-dir /path/to/verified/extracted/mpmath-wheel
 python3 tests/mpmath_conformance.py --reference /path/to/mpmath-1.4.1-py3-none-any.whl --reference-dir /path/to/verified/extracted/mpmath-wheel
+python3 tests/sklearn_conformance.py --wheel-dir /path/to/verified/wheels --sklearn-reference-dir /path/to/verified/sklearn --numpy-reference-dir /path/to/verified/numpy --scipy-reference-dir /path/to/verified/scipy --joblib-reference-dir /path/to/verified/joblib --threadpoolctl-reference-dir /path/to/verified/threadpoolctl --narwhals-reference-dir /path/to/verified/narwhals
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

@@ -147,6 +147,7 @@ class Type(Enum):
     SYMPY_POLY = ("sympy bounded polynomial", "py_sympy::Poly")
     MPMATH_INTEGER = ("mpmath positive integer mpf", "py_mpmath::Mpf")
     MPMATH_ROOT = ("mpmath bounded square root", "py_mpmath::Root")
+    SKLEARN_MATRIX = ("sklearn transformed matrix", "py_sklearn::Matrix")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -648,6 +649,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "llvmlite": ModuleAdapter({}, {"IntType": 1}),
     "sympy": ModuleAdapter({}, {"Symbol": 1, "Add": 1, "diff": 2}),
     "mpmath": ModuleAdapter({}, {"mpf": 1, "sqrt": 1}),
+    "sklearn": ModuleAdapter({}, {"StandardScaler": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -854,6 +856,7 @@ def capabilities() -> dict:
                 **({"required_use": 'explicit llvmlite.ir.IntType(one positional literal ordinary int width1..1024), optional single unary +, no bool/zero/negative/dynamic/options; explicit ir module import (including from llvmlite import ir) or direct IntType import, aliases. Native read-only stored or immediate IntType values, print/str exact i<width> and .width ordinary int projection. No truth/comparison/identity/other attributes/methods, general LLVM IR types/building/parsing/binding/JIT, runtime llvmlite/LLVM/files/network/execution'} if name == "llvmlite" else {}),
                 **({"required_use": 'one top-level directly assigned Symbol(one literal lowercase ASCII public name [a-z][a-z0-9_]{0,15}, exclude explicit Python keywords/builtin names), no options; read-only stored Symbol and aliases. Add(1..32 positional literal monomials) only at module scope: nonnegative integer literal coefficient0..1000000, stored Symbol name, same Symbol**nonnegative literal degree0..8, or coefficient*Symbol/power (left coefficient only); one direct symbol variable per Add, no negative/bool/dynamic/options/other syntax. Native bounded coefficient polynomial combines like terms/zero, canonical positive descending degrees, omit coefficient1 on variable, ordinary decimal constants, zero=0. diff(one Add or stored Poly expression, one stored Symbol direct name) module scope only, repeated derivative supported, exact same logical single Symbol, native coefficient differentiation; read-only Symbol/Poly print/str only. No raw symbolic operations outside Add grammar, CAS/general expression parsing/evaluation, mutation, comparison/truth/identity, dynamic input, files/network/external SymPy runtime'} if name == "sympy" else {}),
                 **({"required_use": 'one first executable module-level mp.dps=ordinary integer literal10..17, via imported mp or mpmath.mp, after imports; no other context access or change. mpf(one ordinary positive int literal1..1000000) and sqrt(one bounded mpf integer object, direct or read-only stored alias) module scope only, no keywords, bool/unary/dynamic/noninteger/negative/zero. Native exact positive integer and binary precision-rounded sqrt (37..60 bits), correctly rounded decimal significant-digit text and trailing-zero trimming incl .0. Read-only mpf/sqrt objects and aliases, print/str only; no sqrt of result, arithmetic, other projections, general arbitrary precision, context access, external runtime, files/network'} if name == "mpmath" else {}),
+                **({"required_use": 'StandardScaler().fit(numpy.array(literal rectangular float64 train,dtype=direct numpy module float64)).transform(numpy.array(literal rectangular float64 test,dtype=direct numpy module float64)), exactly zero-arg constructor and one positional matrix per method, no options; both 1..16 rows and 1..8 columns, same column count. Every cell ordinary finite integer-valued float literal -1000000..1000000 with optional single unary +/-, including signed zero; no int/bool/dynamic/dataframe or stored source matrices. Native default per-column mean and population variance from exact bounded integer sum and sum of squares; zero variance scale1, otherwise sqrt, subtract mean/divide scale. Read-only result matrix/aliases, len, shape[signed literal axis 0/1/-1/-2] and float(result[signed literal row,col each -16..15]) only, ordinary int/float projections; unshadowed len/float, exact zero value/sign, nonzero numerical tolerance relative and absolute 1e-12; no general ndarray, other methods/options, stored scaler, training, mutation, whole-matrix formatting, external runtime or I/O'} if name == "sklearn" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1075,6 +1078,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.SKLEARN_MATRIX:
+            self.compiler.error(name,"cannot use sklearn values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.MPMATH_INTEGER,Type.MPMATH_ROOT):
             self.compiler.error(name,"cannot use mpmath values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY):
@@ -1295,6 +1300,7 @@ class Compiler:
         self.needs_llvmlite = False
         self.needs_sympy = False
         self.needs_mpmath = False
+        self.needs_sklearn = False
         self.mpmath_dps: int | None = None
         self.sympy_symbol_call: ast.Call | None = None
         self.numba_functions: set[str] = set()
@@ -1565,6 +1571,11 @@ class Compiler:
                 if alias.name == IMAGEIO_IMPORT or alias.name=="imageio":
                     bindings.append((alias,("imageio",None) if alias.name==IMAGEIO_IMPORT and alias.asname else IMAGEIO_PACKAGE))
                     continue
+                if alias.name=="sklearn":
+                    self.error(alias,"import explicit sklearn.preprocessing module")
+                if alias.name=="sklearn.preprocessing":
+                    bindings.append((alias,("sklearn","<preprocessing>" if alias.asname else "<root>")))
+                    continue
                 if alias.name=="llvmlite":
                     self.error(alias,"import explicit llvmlite.ir module")
                 if alias.name=="llvmlite.ir":
@@ -1637,6 +1648,11 @@ class Compiler:
                 for alias in node.names:
                     if alias.name!=expected:self.error(alias,"odf requires explicit OpenDocumentText or P submodule import")
                     bindings.append((alias,("odf",alias.name)))
+            elif module in ("sklearn","sklearn.preprocessing"):
+                for alias in node.names:
+                    if module=="sklearn" and alias.name=="preprocessing":bindings.append((alias,("sklearn","<preprocessing>")))
+                    elif module=="sklearn.preprocessing" and alias.name=="StandardScaler":bindings.append((alias,("sklearn","StandardScaler")))
+                    else:self.error(alias,"sklearn exposes only preprocessing.StandardScaler")
             elif module=="mpmath":
                 for alias in node.names:
                     if alias.name=="mp":bindings.append((alias,("mpmath","<mp>")))
@@ -1910,6 +1926,10 @@ class Compiler:
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
             if binding==("llvmlite","<root>") and alias.name=="llvmlite.ir" and not alias.asname:
                 name="llvmlite"
+            if binding==("sklearn","<root>") and alias.name=="sklearn.preprocessing" and not alias.asname:
+                name="sklearn"
+            if binding[0] == "sklearn" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"sklearn imports need a public ASCII name not shadowing builtins")
             if binding[0] == "mpmath" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"mpmath imports need a public ASCII name not shadowing builtins")
             if binding[0] == "sympy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2297,6 +2317,8 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("sklearn","<preprocessing>") and node.attr=="StandardScaler":
+                    return "sklearn","StandardScaler"
                 if binding==("llvmlite","<ir>") and node.attr=="IntType":
                     return "llvmlite","IntType"
                 if binding==("scipy","<special>") and node.attr=="expit":
@@ -2315,6 +2337,11 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="preprocessing"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("sklearn","<root>")
+                    and node.attr=="StandardScaler"):
+                return "sklearn","StandardScaler"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="ir"
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==("llvmlite","<root>")
@@ -2795,6 +2822,11 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
+                    and self.sklearn_result(node.value.value,scope)):
+                idx=self.sklearn_index(key,True)
+                obj=self.require(self.expr(node.value.value,scope),Type.SKLEARN_MATRIX,node.value.value)
+                return Value(Type.INT,f"({obj}).shape({idx}_i128, {self.location(node)})")
             if self.pyparsing_result(node.value):
                 return self.pyparsing_token(node.value,key)
             if self.frontmatter_call(node.value):
@@ -3114,6 +3146,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind==Type.SKLEARN_MATRIX:self.error(node,"sklearn matrix truth is outside bounded subset")
         if value.kind in (Type.MPMATH_INTEGER,Type.MPMATH_ROOT):self.error(node,"mpmath truth is outside bounded subset")
         if value.kind in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY):self.error(node,"sympy truth is outside bounded subset")
         if value.kind==Type.LLVM_INT_TYPE:self.error(node,"llvmlite IntType truth is outside bounded subset")
@@ -3199,6 +3232,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind==Type.SKLEARN_MATRIX:self.error(node,"sklearn matrix formatting is unsupported")
         if value.kind in (Type.MPMATH_INTEGER,Type.MPMATH_ROOT):return f"({value.text}).text()"
         if value.kind in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY):return f"({value.text}).text()"
         if value.kind==Type.LLVM_INT_TYPE:return f"({value.text}).text()"
@@ -3410,6 +3444,7 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if Type.SKLEARN_MATRIX in (left.kind,right.kind):self.error(node,"sklearn matrix comparison and identity are unsupported")
         if any(k in (Type.MPMATH_INTEGER,Type.MPMATH_ROOT) for k in (left.kind,right.kind)):
             self.error(node,"mpmath comparison and identity are unsupported")
         if any(k in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY) for k in (left.kind,right.kind)):
@@ -7899,6 +7934,52 @@ class Compiler:
         self.needs_icalendar=True
         return Value(Type.STR,f"py_icalendar::summary({rust_string(wire)}, {self.location(node)})")
 
+    def sklearn_chain(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
+                and isinstance(fit:=node.func.value,ast.Call) and isinstance(fit.func,ast.Attribute)
+                and isinstance(ctor:=fit.func.value,ast.Call)
+                and self.module_member(ctor.func)==("sklearn","StandardScaler"))
+
+    def sklearn_result(self,node:ast.AST,scope:Scope)->bool:
+        return self.sklearn_chain(node) or (isinstance(node,ast.Name) and node.id in scope.variables
+                and scope.variables[node.id].kind==Type.SKLEARN_MATRIX)
+
+    def sklearn_index(self,node:ast.AST,shape:bool=False)->int:
+        n=node;sign=1
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+            sign=-1 if isinstance(node.op,ast.USub) else 1;n=node.operand
+        if not isinstance(n,ast.Constant) or type(n.value) is not int or not -16<=sign*n.value<=15:
+            self.error(node,"sklearn index requires signed literal -16..15")
+        idx=sign*n.value
+        if shape and idx not in (0,1,-1,-2):self.error(node,"sklearn shape index must be 0/1/-1/-2")
+        return idx
+
+    def sklearn_input(self,ctor:ast.AST)->tuple[list[str],int,int]:
+        invalid="sklearn requires np.array(literal rectangular finite integer-valued float64 matrix,dtype=np.float64)"
+        if (not isinstance(ctor,ast.Call) or self.module_member(ctor.func)!=("numpy","array")
+                or len(ctor.args)!=1 or len(ctor.keywords)!=1 or ctor.keywords[0].arg!="dtype"
+                or not isinstance(ctor.keywords[0].value,ast.Attribute)
+                or self.module_member(ctor.keywords[0].value)!=("numpy","float64")
+                or not isinstance(src:=ctor.args[0],ast.List) or not 1<=len(src.elts)<=16):
+            self.error(ctor,invalid)
+        cols=None;values=[]
+        for row in src.elts:
+            if not isinstance(row,ast.List) or not 1<=len(row.elts)<=8:
+                self.error(row,invalid)
+            if cols is None:cols=len(row.elts)
+            if len(row.elts)!=cols:self.error(row,invalid)
+            for cell in row.elts:
+                literal=cell;negative=False
+                if isinstance(cell,ast.UnaryOp) and isinstance(cell.op,(ast.UAdd,ast.USub)):
+                    negative=isinstance(cell.op,ast.USub);literal=cell.operand
+                if (not isinstance(literal,ast.Constant) or type(literal.value) is not float
+                        or not math.isfinite(literal.value) or not literal.value.is_integer()
+                        or abs(literal.value)>1000000):
+                    self.error(cell,invalid)
+                n=-literal.value if negative else literal.value
+                values.append(f"{n!r}_f64")
+        return values,len(src.elts),cols
+
     def scipy_expit(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("scipy","expit")
 
@@ -7996,6 +8077,32 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id in ("float","len") and len(node.args)==1 and not node.keywords
+                and (self.sklearn_result(node.args[0],scope) or
+                     (isinstance(arg:=node.args[0],ast.Subscript) and self.sklearn_result(arg.value,scope)))):
+            name=node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name,scope) or self.declared(name)):
+                self.error(node,"sklearn projections require unshadowed len/float builtins")
+            arg=node.args[0]
+            if name=="len" and self.sklearn_result(arg,scope):
+                obj=self.require(self.expr(arg,scope),Type.SKLEARN_MATRIX,arg)
+                return Value(Type.INT,f"({obj}).len()")
+            if (name=="float" and isinstance(arg,ast.Subscript) and self.sklearn_result(arg.value,scope)
+                    and isinstance(arg.slice,ast.Tuple) and len(arg.slice.elts)==2):
+                row,col=(self.sklearn_index(n) for n in arg.slice.elts)
+                obj=self.require(self.expr(arg.value,scope),Type.SKLEARN_MATRIX,arg.value)
+                return Value(Type.FLOAT,f"({obj}).at({row}_i128, {col}_i128, {self.location(arg)})")
+            self.error(node,"sklearn supports len(matrix), shape[axis], and float(matrix[row,col]) only")
+        if self.sklearn_chain(node):
+            fit=node.func.value;ctor=fit.func.value
+            if (node.func.attr!="transform" or len(node.args)!=1 or node.keywords
+                    or fit.func.attr!="fit" or len(fit.args)!=1 or fit.keywords or ctor.args or ctor.keywords):
+                self.error(node,"sklearn requires default StandardScaler().fit(literal matrix).transform(literal matrix)")
+            train,r,c=self.sklearn_input(fit.args[0]);test,t,d=self.sklearn_input(node.args[0])
+            if c!=d:self.error(node,"sklearn fit and transform matrix column counts must match")
+            self.needs_sklearn=True
+            return Value(Type.SKLEARN_MATRIX,f"py_sklearn::transform(&[{', '.join(train)}], {r}_usize, {c}_usize, &[{', '.join(test)}], {t}_usize, {self.location(node)})")
         if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
                 and self.numexpr_call(node.args[0])):
             self.numexpr_builtin(node,scope,"len")
@@ -9448,6 +9555,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("sklearn","StandardScaler"):
+            self.error(node,"sklearn StandardScaler requires immediate default fit/transform chain")
         if binding==("mpmath","mpf"):
             if (self.mpmath_dps is None or scope.signature is not None
                     or len(node.args)!=1 or node.keywords
@@ -10462,6 +10571,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "sklearn" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with sklearn require an unshadowed __annotations__")
             if any(mod == "mpmath" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with mpmath require an unshadowed __annotations__")
             if any(mod == "sympy" for mod, _ in self.imports.values()):
@@ -12253,6 +12364,7 @@ class Compiler:
                                          (self.needs_llvmlite, "py_llvmlite", "llvmlite.rs"),
                                          (self.needs_sympy, "py_sympy", "sympy.rs"),
                                          (self.needs_mpmath, "py_mpmath", "mpmath.rs"),
+                                         (self.needs_sklearn, "py_sklearn", "sklearn.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
