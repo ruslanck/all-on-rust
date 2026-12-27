@@ -143,6 +143,8 @@ class Type(Enum):
     DUCKDB_ROWS = ("duckdb one-row result list", "py_duckdb::Rows")
     DUCKDB_ROW = ("duckdb one-int tuple", "py_duckdb::Row")
     LLVM_INT_TYPE = ("llvmlite IntType", "py_llvmlite::IntType")
+    SYMPY_SYMBOL = ("sympy Symbol", "py_sympy::Symbol")
+    SYMPY_POLY = ("sympy bounded polynomial", "py_sympy::Poly")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -642,6 +644,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "bottleneck": ModuleAdapter({}, {"nanmean": 1}),
     "numba": ModuleAdapter({}, {}, decorators=("njit",)),
     "llvmlite": ModuleAdapter({}, {"IntType": 1}),
+    "sympy": ModuleAdapter({}, {"Symbol": 1, "Add": 1, "diff": 2}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -846,6 +849,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate bottleneck.nanmean(numpy.array(one positional flat literal list[0..256 finite f64 floats or direct module numpy.nan],dtype=direct module numpy.float64)), one positional nanmean arg/no kwargs, exact dtype kw on array, ordinary finite float literals with optional unary +/- only or canonical positive quiet NaN marker, no int/bool, no axis/options. Native sequential left-to-right binary64 addition from +0.0, skip NaN and count, divide by count, empty/all-NaN canonical +qNaN, signed zeros/subnormal/overflow +/-inf preserved as actually pinned, ordinary Python float result. Numeric proof bit-exact for finite/infinity/signed zero and NaN text plus explicit native canonical bits. No generic ndarray, stored source arrays, dynamic input, input infinity/other NaN construction, other reductions/options/methods, files/network/external Bottleneck/NumPy runtime'} if name == "bottleneck" else {}),
                 **({"decorators": list(adapter.decorators), "required_use": 'static top-level bare imported @numba.njit (or direct imported njit alias), 1..16 specialized functions before executable statements; public ASCII nonbuiltin function and two distinct ordinary required positional parameter names, exact builtin float annotations for both and -> float return; exactly one return first_arg + second_arg, no other statements/decorator/options/generics/async/defaults/posonly/kwonly/varargs. Direct named module-scope calls with exactly two finite float literals, optional one unary +/- each, no keyword/dynamic/aliased callable/reflection. Native specialized Rust function, IEEE binary64 sum preserving signed zero, subnormal and overflow +/-inf; ordinary Python float result. No runtime JIT, arbitrary Python execution, external Numba/LLVM runtime, other signatures/operations/options/attributes/files/network'} if name == "numba" else {}),
                 **({"required_use": 'explicit llvmlite.ir.IntType(one positional literal ordinary int width1..1024), optional single unary +, no bool/zero/negative/dynamic/options; explicit ir module import (including from llvmlite import ir) or direct IntType import, aliases. Native read-only stored or immediate IntType values, print/str exact i<width> and .width ordinary int projection. No truth/comparison/identity/other attributes/methods, general LLVM IR types/building/parsing/binding/JIT, runtime llvmlite/LLVM/files/network/execution'} if name == "llvmlite" else {}),
+                **({"required_use": 'one top-level directly assigned Symbol(one literal lowercase ASCII public name [a-z][a-z0-9_]{0,15}, exclude explicit Python keywords/builtin names), no options; read-only stored Symbol and aliases. Add(1..32 positional literal monomials) only at module scope: nonnegative integer literal coefficient0..1000000, stored Symbol name, same Symbol**nonnegative literal degree0..8, or coefficient*Symbol/power (left coefficient only); one direct symbol variable per Add, no negative/bool/dynamic/options/other syntax. Native bounded coefficient polynomial combines like terms/zero, canonical positive descending degrees, omit coefficient1 on variable, ordinary decimal constants, zero=0. diff(one Add or stored Poly expression, one stored Symbol direct name) module scope only, repeated derivative supported, exact same logical single Symbol, native coefficient differentiation; read-only Symbol/Poly print/str only. No raw symbolic operations outside Add grammar, CAS/general expression parsing/evaluation, mutation, comparison/truth/identity, dynamic input, files/network/external SymPy runtime'} if name == "sympy" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1067,6 +1071,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY):
+            self.compiler.error(name,"cannot use sympy values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.LLVM_INT_TYPE:
             self.compiler.error(name,"cannot use llvmlite IntType as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):
@@ -1281,6 +1287,8 @@ class Compiler:
         self.needs_bottleneck = False
         self.needs_numba = False
         self.needs_llvmlite = False
+        self.needs_sympy = False
+        self.sympy_symbol_call: ast.Call | None = None
         self.numba_functions: set[str] = set()
         self.needs_pyparsing = False
         self.needs_lark = False
@@ -1889,6 +1897,8 @@ class Compiler:
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
             if binding==("llvmlite","<root>") and alias.name=="llvmlite.ir" and not alias.asname:
                 name="llvmlite"
+            if binding[0] == "sympy" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"sympy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "llvmlite" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"llvmlite imports need a public ASCII name not shadowing builtins")
             if binding==("scipy","<root>") and alias.name=="scipy.special" and not alias.asname:
@@ -3089,6 +3099,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY):self.error(node,"sympy truth is outside bounded subset")
         if value.kind==Type.LLVM_INT_TYPE:self.error(node,"llvmlite IntType truth is outside bounded subset")
         if value.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return f"{{ let _ = {s}; true }}"
         if value.kind==Type.PYARROW_ARRAY:self.error(node,"pyarrow Array truth is outside bounded subset")
@@ -3172,6 +3183,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY):return f"({value.text}).text()"
         if value.kind==Type.LLVM_INT_TYPE:return f"({value.text}).text()"
         if value.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return f"({value.text}).text()"
         if value.kind==Type.PYARROW_ARRAY:self.error(node,"pyarrow Array formatting is unsupported")
@@ -3381,6 +3393,8 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if any(k in (Type.SYMPY_SYMBOL,Type.SYMPY_POLY) for k in (left.kind,right.kind)):
+            self.error(node,"sympy comparison and identity are unsupported")
         if Type.LLVM_INT_TYPE in (left.kind,right.kind):self.error(node,"llvmlite IntType comparisons and identity are unsupported")
         if any(k in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW) for k in (left.kind,right.kind)):
             self.error(node,"duckdb result comparisons and membership are unsupported")
@@ -9415,6 +9429,49 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("sympy","Symbol"):
+            invalid="sympy requires one top-level assigned Symbol(literal bounded public ASCII name)"
+            if (node is not self.sympy_symbol_call or scope.signature is not None
+                    or len(node.args)!=1 or node.keywords
+                    or not isinstance(src:=node.args[0],ast.Constant) or type(src.value) is not str
+                    or re.fullmatch(r"[a-z][a-z0-9_]{0,15}",src.value) is None
+                    or src.value in ('abs', 'aiter', 'all', 'and', 'anext', 'any', 'as', 'ascii', 'assert', 'async', 'await', 'bin', 'bool', 'break', 'breakpoint', 'bytearray', 'bytes', 'callable', 'chr', 'class', 'classmethod', 'compile', 'complex', 'continue', 'copyright', 'credits', 'def', 'del', 'delattr', 'dict', 'dir', 'divmod', 'elif', 'else', 'enumerate', 'eval', 'except', 'exec', 'exit', 'filter', 'finally', 'float', 'for', 'format', 'from', 'frozenset', 'getattr', 'global', 'globals', 'hasattr', 'hash', 'help', 'hex', 'id', 'if', 'import', 'in', 'input', 'int', 'is', 'isinstance', 'issubclass', 'iter', 'lambda', 'len', 'license', 'list', 'locals', 'map', 'max', 'memoryview', 'min', 'next', 'nonlocal', 'not', 'object', 'oct', 'open', 'or', 'ord', 'pass', 'pow', 'print', 'property', 'quit', 'raise', 'range', 'repr', 'return', 'reversed', 'round', 'set', 'setattr', 'slice', 'sorted', 'staticmethod', 'str', 'sum', 'super', 'try', 'tuple', 'type', 'vars', 'while', 'with', 'yield', 'zip')):
+                self.error(node,invalid)
+            self.needs_sympy=True
+            return Value(Type.SYMPY_SYMBOL,f"py_sympy::symbol({rust_string(src.value)}, {self.location(node)})")
+        if binding==("sympy","Add"):
+            invalid="sympy.Add requires 1..32 bounded positive literal monomials using one stored Symbol"
+            if self.sympy_symbol_call is None or scope.signature is not None or not 1<=len(node.args)<=32 or node.keywords:
+                self.error(node,invalid)
+            terms=[];sym_name=None;sym_code=None
+            def integer(n,limit):
+                if not isinstance(n,ast.Constant) or type(n.value) is not int or not 0<=n.value<=limit:
+                    self.error(n,invalid)
+                return n.value
+            for item in node.args:
+                coeff=1;degree=1;var=item
+                if isinstance(item,ast.Constant):
+                    coeff=integer(item,1000000);degree=0
+                    terms.append(f"({degree}_u8, {coeff}_u64)");continue
+                if isinstance(item,ast.BinOp) and isinstance(item.op,ast.Mult):
+                    coeff=integer(item.left,1000000);var=item.right
+                if isinstance(var,ast.BinOp) and isinstance(var.op,ast.Pow):
+                    degree=integer(var.right,8);var=var.left
+                if not isinstance(var,ast.Name):self.error(item,invalid)
+                if sym_name is not None and var.id!=sym_name:self.error(var,invalid)
+                if sym_name is None:
+                    sym_name=var.id;sym_code=self.require(self.expr(var,scope),Type.SYMPY_SYMBOL,var)
+                terms.append(f"({degree}_u8, {coeff}_u64)")
+            self.needs_sympy=True
+            sym="None" if sym_code is None else f"Some({sym_code})"
+            return Value(Type.SYMPY_POLY,f"py_sympy::add({sym}, &[{', '.join(terms)}], {self.location(node)})")
+        if binding==("sympy","diff"):
+            if (self.sympy_symbol_call is None or scope.signature is not None or len(node.args)!=2 or node.keywords
+                    or not isinstance(node.args[1],ast.Name)):
+                self.error(node,"sympy.diff requires a bounded polynomial and stored Symbol")
+            poly=self.require(self.expr(node.args[0],scope),Type.SYMPY_POLY,node.args[0])
+            variable=self.require(self.expr(node.args[1],scope),Type.SYMPY_SYMBOL,node.args[1])
+            return Value(Type.SYMPY_POLY,f"({poly}).diff(&({variable}), {self.location(node)})")
         if binding==("llvmlite","IntType"):
             invalid="llvmlite.ir.IntType requires one literal int width from 1 to 1024"
             if len(node.args)!=1 or node.keywords:self.error(node,invalid)
@@ -10372,6 +10429,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "sympy" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with sympy require an unshadowed __annotations__")
             if any(mod == "llvmlite" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with llvmlite require an unshadowed __annotations__")
             if any(mod == "numba" for mod, _ in self.imports.values()):
@@ -12005,6 +12064,15 @@ class Compiler:
             if len(matplotlib_calls) != 2 or [self.module_member(c.func)[1] for c in matplotlib_calls] != ["plot", "savefig"]:
                 self.error(matplotlib_calls[0], "matplotlib requires exactly one direct top-level plot followed by savefig")
             self.matplotlib_plot, self.matplotlib_save = matplotlib_calls
+        if any(mod=="sympy" for mod,_ in self.imports.values()):
+            calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and self.module_member(n.func)==("sympy","Symbol")]
+            if calls:
+                if len(calls)!=1:self.error(calls[1],"sympy supports exactly one Symbol constructor in a program")
+                self.sympy_symbol_call=calls[0]
+                if not any(isinstance(n,ast.Assign) and len(n.targets)==1 and isinstance(n.targets[0],ast.Name)
+                           and self.public_record_name(n.targets[0].id) and n.targets[0].id not in vars(builtins)
+                           and n.value is self.sympy_symbol_call for n in main_nodes):
+                    self.error(calls[0],"sympy Symbol must be directly assigned to a top-level public name")
         funcs = [self.compile_function(fn) for fn in (*self.functions.values(), *self.async_functions.values())]
         scope = Scope(self)
         reportlab_body = self.reportlab_main(tree,main_nodes,scope)
@@ -12139,6 +12207,7 @@ class Compiler:
                                          (self.needs_bottleneck, "py_bottleneck", "bottleneck.rs"),
                                          (self.needs_numba, "py_numba", "numba.rs"),
                                          (self.needs_llvmlite, "py_llvmlite", "llvmlite.rs"),
+                                         (self.needs_sympy, "py_sympy", "sympy.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

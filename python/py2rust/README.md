@@ -5955,6 +5955,20 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## SymPy: ограниченный однопеременный полином и производная (1.14.0)
+
+~~~python
+from sympy import Symbol, Add, diff
+x = Symbol("x")
+p = Add(2*x**2, 3*x, 4)
+print(p)
+print(diff(p, x))
+~~~
+
+Ровно один непосредственно присвоенный Symbol верхнего уровня: литеральное имя [a-z][a-z0-9_]{0,15}, исключены явные ключевые слова и имена builtin Python, без опций. Read-only Symbol и псевдонимы. Add из 1..32 позиционных литеральных одночленов на уровне модуля: неотрицательная целая константа 0..1000000, имя сохранённого Symbol, Symbol**литеральная степень 0..8, либо неотрицательная целая константа слева * Symbol/степень. Один и тот же прямой идентификатор Symbol во всех переменных членах одного Add; без отрицательных/булевых/динамических значений, опций или иных выражений. Нативный массив коэффициентов объединяет подобные слагаемые и убирает нулевые. Канонический вывод по убыванию степени, плюс между положительными членами, коэффициент 1 при переменной опускается, обычная десятичная константа, нулевой полином = 0. diff(ограниченный полином Add или сохранённый Poly, прямое имя того же Symbol) на уровне модуля, повторная производная разрешена, нативное дифференцирование коэффициентов. Только печать/str для Symbol/Poly, без арифметики вне указанной формы Add, иных атрибутов/операций/сравнений/истинности, мутаций, общей CAS, разбора/исполнения выражений, внешнего SymPy или доступа к файлам/сети.
+
+Эталон: официальный [SymPy 1.14.0](https://pypi.org/project/sympy/1.14.0/) wheel SHA-256 e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5, mpmath 1.3.0 a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c, CPython 3.12.16. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## llvmlite: ограниченный целый тип IntType (0.50.0)
 
 ~~~python
@@ -7563,6 +7577,7 @@ python3 tests/numexpr_conformance.py --reference /path/to/numexpr-2.14.2-cp312-c
 python3 tests/bottleneck_conformance.py --reference /path/to/bottleneck-1.6.1-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl --reference-dir /path/to/verified/extracted/bottleneck-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/numba_conformance.py --reference /path/to/numba-0.68.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/numba-wheel --llvmlite-reference /path/to/llvmlite-0.50.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --llvmlite-reference-dir /path/to/verified/extracted/llvmlite-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/llvmlite_conformance.py --reference /path/to/llvmlite-0.50.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/llvmlite-wheel
+python3 tests/sympy_conformance.py --reference /path/to/sympy-1.14.0-py3-none-any.whl --reference-dir /path/to/verified/extracted/sympy-wheel --mpmath-reference /path/to/mpmath-1.3.0-py3-none-any.whl --mpmath-reference-dir /path/to/verified/extracted/mpmath-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
