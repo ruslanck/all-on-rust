@@ -5955,6 +5955,18 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## llvmlite: ограниченный целый тип IntType (0.50.0)
+
+~~~python
+from llvmlite import ir
+t = ir.IntType(32)
+print(t, str(t), t.width)
+~~~
+
+Только явный импорт llvmlite.ir (включая псевдонимы, from llvmlite import ir и from llvmlite.ir import IntType), один позиционный литерал обычного int ширины 1..1024; допускается один унарный +, без bool/нуля/отрицательных/динамических значений или опций. Нативное read-only представление целого типа с хранением ширины; разрешены хранение и псевдонимы, точный строковый вывод i<width> через print/str и обычный int .width. Никаких проверок истинности/сравнений/идентичности, других атрибутов/методов, общего построения/разбора LLVM IR, binding/JIT, внешнего llvmlite/LLVM или доступа к файлам/сети/исполнению.
+
+Эталон: официальный [llvmlite 0.50.0](https://pypi.org/project/llvmlite/0.50.0/) CPython 3.12.16 Linux x86_64 manylinux wheel SHA-256 d501e5103076b9a14be885d2574dc2f6793171aa54a853d1244e011d476f1399. Используется только ir.IntType, без LLVM binding или JIT. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## Numba: статическая специализация @njit двух float64 (0.68.1)
 
 ~~~python
@@ -7550,6 +7562,7 @@ python3 tests/duckdb_conformance.py --reference /path/to/duckdb-2.0.1-cp312-abi3
 python3 tests/numexpr_conformance.py --reference /path/to/numexpr-2.14.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/numexpr-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/bottleneck_conformance.py --reference /path/to/bottleneck-1.6.1-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl --reference-dir /path/to/verified/extracted/bottleneck-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/numba_conformance.py --reference /path/to/numba-0.68.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/numba-wheel --llvmlite-reference /path/to/llvmlite-0.50.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --llvmlite-reference-dir /path/to/verified/extracted/llvmlite-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
+python3 tests/llvmlite_conformance.py --reference /path/to/llvmlite-0.50.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/llvmlite-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

@@ -142,6 +142,7 @@ class Type(Enum):
     PYARROW_CELL = ("pyarrow int or None cell", "py_pyarrow::Cell")
     DUCKDB_ROWS = ("duckdb one-row result list", "py_duckdb::Rows")
     DUCKDB_ROW = ("duckdb one-int tuple", "py_duckdb::Row")
+    LLVM_INT_TYPE = ("llvmlite IntType", "py_llvmlite::IntType")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -640,6 +641,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "numexpr": ModuleAdapter({}, {"evaluate": 1}),
     "bottleneck": ModuleAdapter({}, {"nanmean": 1}),
     "numba": ModuleAdapter({}, {}, decorators=("njit",)),
+    "llvmlite": ModuleAdapter({}, {"IntType": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -843,6 +845,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate numexpr.evaluate(exact literal 'a + b',local_dict={'a':numpy.array(literal finite f64 list,dtype=numpy.float64),'b':same}), exactly one required local_dict keyword and exactly distinct literal a/b keys either order, no unpack; both lists 0..256 equal length, ordinary finite float literals with optional unary +/- only, no int/bool, dtype direct imported numpy module float64, no other options. Native IEEE binary64 elementwise addition, signed zero/subnormal/overflow +/-infinity preserved, bit-exact reference numerical projections. Immediate len(result), result.shape[known literal 0/-1], float(result[signed literal int128]) only, unshadowed builtins, ordinary int/float projections; decimal text identity not claimed beyond stable goldens. No general expression evaluation, implicit locals/globals, broadcasting, dynamic inputs, mutation, stored arrays/result, other dtype/options/methods, files/network/external NumExpr/NumPy runtime"} if name == "numexpr" else {}),
                 **({"required_use": 'immediate bottleneck.nanmean(numpy.array(one positional flat literal list[0..256 finite f64 floats or direct module numpy.nan],dtype=direct module numpy.float64)), one positional nanmean arg/no kwargs, exact dtype kw on array, ordinary finite float literals with optional unary +/- only or canonical positive quiet NaN marker, no int/bool, no axis/options. Native sequential left-to-right binary64 addition from +0.0, skip NaN and count, divide by count, empty/all-NaN canonical +qNaN, signed zeros/subnormal/overflow +/-inf preserved as actually pinned, ordinary Python float result. Numeric proof bit-exact for finite/infinity/signed zero and NaN text plus explicit native canonical bits. No generic ndarray, stored source arrays, dynamic input, input infinity/other NaN construction, other reductions/options/methods, files/network/external Bottleneck/NumPy runtime'} if name == "bottleneck" else {}),
                 **({"decorators": list(adapter.decorators), "required_use": 'static top-level bare imported @numba.njit (or direct imported njit alias), 1..16 specialized functions before executable statements; public ASCII nonbuiltin function and two distinct ordinary required positional parameter names, exact builtin float annotations for both and -> float return; exactly one return first_arg + second_arg, no other statements/decorator/options/generics/async/defaults/posonly/kwonly/varargs. Direct named module-scope calls with exactly two finite float literals, optional one unary +/- each, no keyword/dynamic/aliased callable/reflection. Native specialized Rust function, IEEE binary64 sum preserving signed zero, subnormal and overflow +/-inf; ordinary Python float result. No runtime JIT, arbitrary Python execution, external Numba/LLVM runtime, other signatures/operations/options/attributes/files/network'} if name == "numba" else {}),
+                **({"required_use": 'explicit llvmlite.ir.IntType(one positional literal ordinary int width1..1024), optional single unary +, no bool/zero/negative/dynamic/options; explicit ir module import (including from llvmlite import ir) or direct IntType import, aliases. Native read-only stored or immediate IntType values, print/str exact i<width> and .width ordinary int projection. No truth/comparison/identity/other attributes/methods, general LLVM IR types/building/parsing/binding/JIT, runtime llvmlite/LLVM/files/network/execution'} if name == "llvmlite" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1064,6 +1067,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.LLVM_INT_TYPE:
+            self.compiler.error(name,"cannot use llvmlite IntType as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):
             self.compiler.error(name,"cannot use duckdb values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.PYARROW_ARRAY,Type.PYARROW_LIST,Type.PYARROW_CELL):
@@ -1275,6 +1280,7 @@ class Compiler:
         self.needs_numexpr = False
         self.needs_bottleneck = False
         self.needs_numba = False
+        self.needs_llvmlite = False
         self.numba_functions: set[str] = set()
         self.needs_pyparsing = False
         self.needs_lark = False
@@ -1543,6 +1549,11 @@ class Compiler:
                 if alias.name == IMAGEIO_IMPORT or alias.name=="imageio":
                     bindings.append((alias,("imageio",None) if alias.name==IMAGEIO_IMPORT and alias.asname else IMAGEIO_PACKAGE))
                     continue
+                if alias.name=="llvmlite":
+                    self.error(alias,"import explicit llvmlite.ir module")
+                if alias.name=="llvmlite.ir":
+                    bindings.append((alias,("llvmlite","<ir>" if alias.asname else "<root>")))
+                    continue
                 if alias.name in ("scipy","scipy.special"):
                     bindings.append((alias,("scipy","<special>" if alias.name=="scipy.special" and alias.asname else "<root>")))
                     continue
@@ -1610,6 +1621,11 @@ class Compiler:
                 for alias in node.names:
                     if alias.name!=expected:self.error(alias,"odf requires explicit OpenDocumentText or P submodule import")
                     bindings.append((alias,("odf",alias.name)))
+            elif module in ("llvmlite","llvmlite.ir"):
+                for alias in node.names:
+                    if module=="llvmlite" and alias.name=="ir":bindings.append((alias,("llvmlite","<ir>")))
+                    elif module=="llvmlite.ir" and alias.name=="IntType":bindings.append((alias,("llvmlite","IntType")))
+                    else:self.error(alias,"llvmlite exposes only ir.IntType")
             elif module in ("scipy","scipy.special"):
                 for alias in node.names:
                     if module=="scipy" and alias.name=="special":bindings.append((alias,("scipy","<special>")))
@@ -1871,6 +1887,10 @@ class Compiler:
                 self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bsdiff4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
+            if binding==("llvmlite","<root>") and alias.name=="llvmlite.ir" and not alias.asname:
+                name="llvmlite"
+            if binding[0] == "llvmlite" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"llvmlite imports need a public ASCII name not shadowing builtins")
             if binding==("scipy","<root>") and alias.name=="scipy.special" and not alias.asname:
                 name="scipy"
             if binding[0] == "scipy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2252,6 +2272,8 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("llvmlite","<ir>") and node.attr=="IntType":
+                    return "llvmlite","IntType"
                 if binding==("scipy","<special>") and node.attr=="expit":
                     return "scipy","expit"
                 if binding==("pycparser","<c_parser>") and node.attr=="CParser":
@@ -2268,6 +2290,11 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="ir"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("llvmlite","<root>")
+                    and node.attr=="IntType"):
+                return "llvmlite","IntType"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="special"
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==("scipy","<root>")
@@ -2666,6 +2693,9 @@ class Compiler:
                     self.error(node, "only yarl URL.path and URL.query are supported")
                 kind = Type.STR if node.attr == "path" else Type.YARL_QUERY
                 return Value(kind, f"({obj.text}).{node.attr}()")
+            if obj.kind==Type.LLVM_INT_TYPE:
+                if node.attr!="width":self.error(node,"llvmlite IntType exposes only width")
+                return Value(Type.INT,f"({obj.text}).width()")
             if obj.kind==Type.PYARROW_ARRAY:self.error(node,"pyarrow Array attributes are outside bounded subset")
             if obj.kind==Type.POLARS_SERIES:self.error(node,"polars Series attributes are outside bounded subset")
             if obj.kind==Type.PANDAS_SERIES:self.error(node,"pandas Series attributes are outside bounded subset")
@@ -3059,6 +3089,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind==Type.LLVM_INT_TYPE:self.error(node,"llvmlite IntType truth is outside bounded subset")
         if value.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return f"{{ let _ = {s}; true }}"
         if value.kind==Type.PYARROW_ARRAY:self.error(node,"pyarrow Array truth is outside bounded subset")
         if value.kind==Type.PYARROW_LIST:return f"({s}).len()!=0"
@@ -3141,6 +3172,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind==Type.LLVM_INT_TYPE:return f"({value.text}).text()"
         if value.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return f"({value.text}).text()"
         if value.kind==Type.PYARROW_ARRAY:self.error(node,"pyarrow Array formatting is unsupported")
         if value.kind in (Type.PYARROW_LIST,Type.PYARROW_CELL):return f"({value.text}).text()"
@@ -3349,6 +3381,7 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if Type.LLVM_INT_TYPE in (left.kind,right.kind):self.error(node,"llvmlite IntType comparisons and identity are unsupported")
         if any(k in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW) for k in (left.kind,right.kind)):
             self.error(node,"duckdb result comparisons and membership are unsupported")
         if any(k in (Type.PYARROW_ARRAY,Type.PYARROW_LIST) for k in (left.kind,right.kind)):
@@ -9382,6 +9415,16 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("llvmlite","IntType"):
+            invalid="llvmlite.ir.IntType requires one literal int width from 1 to 1024"
+            if len(node.args)!=1 or node.keywords:self.error(node,invalid)
+            literal=node.args[0]
+            if isinstance(literal,ast.UnaryOp) and isinstance(literal.op,ast.UAdd):literal=literal.operand
+            if (not isinstance(literal,ast.Constant) or type(literal.value) is not int
+                    or not 1<=literal.value<=1024):
+                self.error(node,invalid)
+            self.needs_llvmlite=True
+            return Value(Type.LLVM_INT_TYPE,f"py_llvmlite::int_type({literal.value}_i128, {self.location(node)})")
         if binding==("numba","njit"):
             self.error(node,"numba.njit is supported only as one bare static decorator")
         if binding==("bottleneck","nanmean"):
@@ -10329,6 +10372,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "llvmlite" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with llvmlite require an unshadowed __annotations__")
             if any(mod == "numba" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with numba require an unshadowed __annotations__")
             if any(mod == "bottleneck" for mod, _ in self.imports.values()):
@@ -12093,6 +12138,7 @@ class Compiler:
                                          (self.needs_numexpr, "py_numexpr", "numexpr.rs"),
                                          (self.needs_bottleneck, "py_bottleneck", "bottleneck.rs"),
                                          (self.needs_numba, "py_numba", "numba.rs"),
+                                         (self.needs_llvmlite, "py_llvmlite", "llvmlite.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
