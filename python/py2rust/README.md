@@ -5955,6 +5955,17 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## pycparser: имя единственного объявления int (3.12)
+
+~~~python
+from pycparser import c_parser
+print(c_parser.CParser().parse("int x;").ext[0].name)
+~~~
+
+Только непосредственный вызов CParser без аргументов с одним позиционным литералом ASCII 1..256 байт: ровно одно объявление int, пробельные символы SP/TAB/LF (после int обязателен хотя бы один), затем имя из строчной латинской буквы и до 63 строчных букв, цифр или подчёркиваний, затем точка с запятой. Консервативный список ключевых слов C исключён. Только проекция ext[0].name, возвращающая строку. Поддерживаются c_parser из pycparser, CParser из pycparser.c_parser или pycparser, и import pycparser с CParser или c_parser.CParser. Нет сохранённого парсера/AST, других проекций, комментариев/препроцессора, указателей, массивов, функций, инициализаторов, других аргументов, динамики, файлов или сети. C не компилируется и не исполняется.
+
+Эталон: официальный [pycparser 3.12](https://pypi.org/project/pycparser/3.12/), wheel SHA-256 a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## parsy: точное полное совпадение литералов (2.2)
 
 ~~~python
@@ -7369,6 +7380,7 @@ python3 tests/feedparser_conformance.py --reference /path/to/pinned-feedparser-w
 python3 tests/html2text_conformance.py --reference /path/to/html2text-2025.4.15-py3-none-any.whl
 python3 tests/parsimonious_conformance.py --reference /path/to/pinned-parsimonious-wheels-directory
 python3 tests/parsy_conformance.py --reference /path/to/parsy-2.2-py3-none-any.whl
+python3 tests/pycparser_conformance.py --reference /path/to/pycparser-3.12-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

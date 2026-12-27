@@ -612,6 +612,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "lark": ModuleAdapter({}, {"Lark": 1}),
     "parsimonious": ModuleAdapter({}, {"Grammar": 1}),
     "parsy": ModuleAdapter({}, {"string": 1}),
+    "pycparser": ModuleAdapter({}, {"CParser": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -802,6 +803,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate Word(nums).parse_string(one positional literal ASCII str, optional exact keyword parse_all=True/False; default False), Word direct imported constructor with exactly direct imported nums constant, no other options. Source1..1024 bytes ASCII printable32..126 and SP/TAB/LF/CR only. Skip leading default whitespace SP/TAB/LF/CR; first contiguous 1..64 ASCII digits, exact lexeme and leading zeros retained; parse_all=False ignores admitted suffix, True requires all remaining bytes default whitespace. Immediate known signed integer literal index0/-1 or unshadowed len(ParseResults); exact one token. Standalone nums constant '0123456789' exposed; constructor still requires direct binding. Full static/native validation, no stored parser/results, arbitrary grammar/callbacks/parse actions/other combinators/options/dynamic/files/network/execution"} if name == "pyparsing" else {}),
                 **({"required_use": 'immediate Grammar(one positional literal str).parse(one positional literal str).text/.start/.end; exact single PEG rule start = "A" / "B" with fixed ASCII spaces and quotes, no newline/other syntax; A,B each 1..64 Unicode scalars, input1..256 scalars, ordinary U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding doublequote/backslash. Native PEG first successful literal prefix (A before B), parse requires full input consumed; reject no match or incomplete first-prefix even if second would fully match. Exact text, start0, end Unicode scalar count. Static/native validation, no stored grammar/node, kwargs, arbitrary rules/regex/quantifiers/callbacks/dynamic input/files/network/execution'} if name == "parsimonious" else {}),
                 **({"required_use": 'immediate string(one positional literal Unicode-scalar str).parse(one positional literal Unicode-scalar str), both 0..256 UTF-8 bytes, exact whole match with no normalization, empty allowed. Static and native bounds/match checks; ordinary str result. No stored parser, parse_partial, dynamic input, kwargs, callbacks, combinators, files/network/execution'} if name == "parsy" else {}),
+                **({"required_use": 'immediate zero-argument CParser().parse(one positional literal ASCII str).ext[0].name, exact single uninitialized int declaration plus semicolon; input1..256 ASCII bytes, WS ASCII SP/TAB/LF only, require WS after int, optional WS elsewhere, name lowercase ASCII [a-z][a-z0-9_]{0,63} minus explicit conservative C keyword list; no comments/preprocessing, pointers/arrays/functions/initializers/other AST projections/options/dynamic/stored parser or AST/files/network/compilation/execution of C'} if name == "pycparser" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1211,6 +1213,7 @@ class Compiler:
         self.needs_bsdiff4 = False
         self.needs_parsimonious = False
         self.needs_parsy = False
+        self.needs_pycparser = False
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1542,6 +1545,13 @@ class Compiler:
                 for alias in node.names:
                     if alias.name!=expected:self.error(alias,"odf requires explicit OpenDocumentText or P submodule import")
                     bindings.append((alias,("odf",alias.name)))
+            elif module in ("pycparser","pycparser.c_parser"):
+                for alias in node.names:
+                    if alias.name=="CParser":
+                        bindings.append((alias,("pycparser","CParser")))
+                    elif module=="pycparser" and alias.name=="c_parser":
+                        bindings.append((alias,("pycparser","<c_parser>")))
+                    else:self.error(alias,"pycparser exposes only CParser and c_parser")
             elif module == "parsimonious.grammar":
                 for alias in node.names:
                     if alias.name!="Grammar":self.error(alias,"parsimonious.grammar exposes only Grammar")
@@ -1791,6 +1801,8 @@ class Compiler:
                 self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bsdiff4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "pycparser" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"pycparser imports need a public ASCII name not shadowing builtins")
             if binding[0] == "parsy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"parsy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "parsimonious" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2119,6 +2131,8 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("pycparser","<c_parser>") and node.attr=="CParser":
+                    return "pycparser","CParser"
                 if binding==("qrcode","<util>") and node.attr in ("QRData","MODE_8BIT_BYTE"):
                     return "qrcode","<"+node.attr+">"
                 if binding==("qrcode","<constants>") and node.attr=="ERROR_CORRECT_L":
@@ -2131,6 +2145,11 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="c_parser"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("pycparser",None)
+                    and node.attr=="CParser"):
+                return "pycparser","CParser"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="canvas"
                     and isinstance(receiver.value,ast.Attribute) and receiver.value.attr=="pdfgen"
                     and isinstance(receiver.value.value,ast.Name)
@@ -2429,6 +2448,25 @@ class Compiler:
                 and isinstance(parsed.func,ast.Attribute) and isinstance(construct:=parsed.func.value,ast.Call)
                 and self.module_member(construct.func)==("parsimonious","Grammar")):
             return self.parsimonious_projection(node,parsed,construct)
+        if (isinstance(node,ast.Attribute) and isinstance(item:=node.value,ast.Subscript)
+                and isinstance(ext:=item.value,ast.Attribute) and ext.attr=="ext"
+                and isinstance(parsed:=ext.value,ast.Call)
+                and isinstance(parsed.func,ast.Attribute)
+                and isinstance(construct:=parsed.func.value,ast.Call)
+                and self.module_member(construct.func)==("pycparser","CParser")):
+            invalid="pycparser requires immediate CParser().parse(literal int declaration).ext[0].name"
+            if (node.attr!="name" or not isinstance(item.slice,ast.Constant)
+                    or type(item.slice.value) is not int or item.slice.value!=0
+                    or parsed.func.attr!="parse" or construct.args or construct.keywords
+                    or len(parsed.args)!=1 or parsed.keywords
+                    or not isinstance(source:=parsed.args[0],ast.Constant) or type(source.value) is not str):
+                self.error(node,invalid)
+            s=source.value
+            if not s.isascii() or not 1<=len(s)<=256:self.error(source,invalid)
+            m=re.fullmatch(r"[ \t\n]*int[ \t\n]+([a-z][a-z0-9_]{0,63})[ \t\n]*;[ \t\n]*",s)
+            if m is None or m.group(1) in ('int', 'auto', 'break', 'case', 'char', 'const', 'continue', 'default', 'do', 'double', 'else', 'enum', 'extern', 'float', 'for', 'goto', 'if', 'long', 'register', 'return', 'short', 'signed', 'sizeof', 'static', 'struct', 'switch', 'typedef', 'union', 'unsigned', 'void', 'volatile', 'while', 'inline', 'restrict', 'asm', 'alignas', 'alignof', 'bool', 'constexpr', 'false', 'nullptr', 'static_assert', 'thread_local', 'true', 'typeof', 'typeof_unqual'):self.error(source,invalid)
+            self.needs_pycparser=True
+            return Value(Type.STR,f"py_pycparser::name({rust_string(s)}, {self.location(node)})")
         if isinstance(node,ast.Attribute) and isinstance(node.value,ast.Attribute) and node.value.attr=="feed" and self.feedparser_call(node.value.value):
             if node.attr!="title":self.error(node,"feedparser supports only immediate feed.title")
             wire,_=self.feedparser_literal(node.value.value)
@@ -8972,6 +9010,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding == ("pycparser","CParser"):
+            self.error(node,"pycparser requires immediate CParser().parse(literal int declaration).ext[0].name")
         if binding == ("parsy","string"):
             self.error(node,"parsy requires immediate string(literal).parse(literal)")
         if binding == ("parsimonious","Grammar"):
@@ -9696,6 +9736,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "pycparser" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with pycparser require an unshadowed __annotations__")
             if any(mod == "parsy" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with parsy require an unshadowed __annotations__")
             if any(mod == "parsimonious" for mod, _ in self.imports.values()):
@@ -11379,6 +11421,7 @@ class Compiler:
                                          (self.needs_pyparsing, "py_pyparsing", "pyparsing.rs"),
                                          (self.needs_parsimonious, "py_parsimonious", "parsimonious.rs"),
                                          (self.needs_parsy, "py_parsy", "parsy.rs"),
+                                         (self.needs_pycparser, "py_pycparser", "pycparser.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
