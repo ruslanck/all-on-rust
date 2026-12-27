@@ -672,6 +672,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "treelib": ModuleAdapter({}, {"Tree": 0}),
     "xarray": ModuleAdapter({}, {"DataArray": 1}),
     "einops": ModuleAdapter({}, {"rearrange": 2}),
+    "opt_einsum": ModuleAdapter({}, {"contract": 3}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -889,6 +890,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Tree() zero args, up to 16 direct simple public nonbuiltin module-level assignments, shared named aliases. Up to 256 direct module-level standalone or simple assigned create_node(two positional literal ASCII tag/id [A-Za-z][A-Za-z0-9_]{0,31}, optional exact parent=literal existing identifier or None); max64 nodes per tree, one root, duplicate ID/second root/missing parent errors in reference order. Native insertion-ordered child adjacency and stable shared Node identity. Named tree.children(one literal ID), no kwargs, fresh read-only snapshot of immediate children in insertion order, missing node error; len(tree) node count, len(children), children[signed literal integer -64..63] returns Node, Node.tag/identifier ordinary str and Node is/isnot/eq/ne another Node only. No raw object formatting/truth, children comparison/iteration/slicing/mutation, other tree/Node methods/attrs/options/data/callbacks/reparent, external runtime/I/O/network'} if name == "treelib" else {}),
                 **({"required_use": 'immediate DataArray(one positional literal flat list[1..256 finite integer-valued float64 cells -1000000..1000000], exactly one required dims=[one literal ASCII dimension name [A-Za-z][A-Za-z0-9_]{0,31}]).mean(dim=exact same literal name).item(), ordinary float literals with optional single unary +/-, signed zero accepted; no int/bool, other keywords/positional arguments, missing/multiple dims, empty/NaN/Inf, fractional/dynamic cells. Imported xarray module/direct DataArray aliases. Native exact bounded integer sum and binary64 division, positive zero for zero sum including signed zero, bit-exact reference numerical result (ordinary float, decimal text identity not claimed beyond stable golden). No stored DataArray or scalar xarray object, coordinates, dtype/skipna/other options/methods, external runtime/I/O/network'} if name == "xarray" else {}),
                 **({"required_use": 'rearrange(one direct numpy.array(literal rectangular H×W signed64 integer list,dtype=direct numpy module int64), exact positional literal pattern "h w -> w h"), H/W1..16, ordinary signed64 integer literals with optional single unary +/-, no bool/float/dynamic/source arrays, no options. Native exact transpose by row-column permutation. Read-only result/aliases, len, shape[signed literal axis 0/1/-1/-2] and int(result[signed literal row,col each -16..15]) only, unshadowed len/int. No general ndarray, other patterns/axis lengths/options/methods, raw NumPy scalar, whole-matrix formatting, mutation, external runtime/I/O/network'} if name == "einops" else {}),
+                **({"required_use": 'immediate float(contract(exact positional literal pattern "i,i->", two direct numpy.array(literal flat list of finite integral-valued float64 cells -1000000..1000000,dtype=direct numpy module float64))) or contract(...).item(), zero item args, unshadowed float builtin. Both lists equal length0..256; ordinary float literals with optional single unary +/-, signed zero accepted; no int/bool, fractional/NaN/Inf/dynamic cells, stored arrays or scalar ndarray, options/other pattern. Native exact bounded integer products/sum then binary64 conversion for multi/empty, direct IEEE binary64 product for one element preserves signed zero; positive zero for multi/empty zero sum, bit-exact reference numerical result (ordinary float, decimal text identity not claimed beyond stable golden). No general ndarray, einsum planner/other patterns/options, external runtime/I/O/network'} if name == "opt_einsum" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1359,6 +1361,7 @@ class Compiler:
         self.needs_treelib = False
         self.needs_xarray = False
         self.needs_einops = False
+        self.needs_opt_einsum = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
         self.treelib_mutation_count=0
@@ -2016,6 +2019,8 @@ class Compiler:
                 name="llvmlite"
             if binding==("skimage","<root>") and alias.name=="skimage.color" and not alias.asname:
                 name="skimage"
+            if binding[0] == "opt_einsum" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"opt_einsum imports need a public ASCII name not shadowing builtins")
             if binding[0] == "einops" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"einops imports need a public ASCII name not shadowing builtins")
             if binding[0] == "xarray" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8165,6 +8170,36 @@ class Compiler:
     def networkx_graph(self,node:ast.AST,scope:Scope)->bool:
         return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.NETWORKX_GRAPH
 
+    def opt_einsum_result(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("opt_einsum","contract")
+    def opt_einsum_projection(self,inner:ast.Call)->str:
+        invalid="opt_einsum requires contract('i,i->',np.array(literal integral float64 list,dtype=np.float64),same)"
+        if (len(inner.args)!=3 or inner.keywords or not isinstance(pattern:=inner.args[0],ast.Constant)
+                or type(pattern.value) is not str or pattern.value!="i,i->"):
+            self.error(inner,invalid)
+        arrays=[]
+        for ctor in inner.args[1:]:
+            if (not isinstance(ctor,ast.Call) or self.module_member(ctor.func)!=("numpy","array")
+                    or len(ctor.args)!=1 or len(ctor.keywords)!=1 or ctor.keywords[0].arg!="dtype"
+                    or not isinstance(ctor.keywords[0].value,ast.Attribute) or self.module_member(ctor.keywords[0].value)!=("numpy","float64")
+                    or not isinstance(src:=ctor.args[0],ast.List) or len(src.elts)>256):
+                self.error(ctor,invalid)
+            values=[]
+            for item in src.elts:
+                literal=item;negative=False
+                if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                    negative=isinstance(item.op,ast.USub);literal=item.operand
+                if not isinstance(literal,ast.Constant) or type(literal.value) is not float or not math.isfinite(literal.value):
+                    self.error(item,invalid)
+                n=-literal.value if negative else literal.value
+                if not n.is_integer() or not -1000000<=n<=1000000:self.error(item,invalid)
+                values.append(f"{n!r}_f64")
+            arrays.append(values)
+        a,b=arrays
+        if len(a)!=len(b):self.error(inner,"opt_einsum dot requires equal literal lengths0..256")
+        self.needs_opt_einsum=True
+        return f"py_opt_einsum::dot(&[{', '.join(a)}], &[{', '.join(b)}], {self.location(inner)})"
+
     def einops_result(self,node:ast.AST,scope:Scope)->bool:
         return (isinstance(node,ast.Call) and self.module_member(node.func)==("einops","rearrange")) or (
                 isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.EINOPS_MATRIX)
@@ -8436,6 +8471,15 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="float" and len(node.args)==1
+                and self.opt_einsum_result(node.args[0])):
+            if (node.keywords or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin("float",scope) or self.declared("float")):
+                self.error(node,"opt_einsum requires unshadowed float(contract(...))")
+            return Value(Type.FLOAT,self.opt_einsum_projection(node.args[0]))
+        if (isinstance(node.func,ast.Attribute) and node.func.attr=="item" and self.opt_einsum_result(node.func.value)):
+            if node.args or node.keywords:self.error(node,"opt_einsum requires zero-argument scalar item()")
+            return Value(Type.FLOAT,self.opt_einsum_projection(node.func.value))
         if (isinstance(node.func,ast.Name) and node.func.id in ("int","len") and len(node.args)==1 and not node.keywords
                 and (self.einops_result(node.args[0],scope) or
                      (isinstance(arg:=node.args[0],ast.Subscript) and self.einops_result(arg.value,scope)))):
@@ -10056,6 +10100,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("opt_einsum","contract"):
+            self.error(node,"opt_einsum requires immediate float(contract(...)) or contract(...).item()")
         if binding==("einops","rearrange"):
             if (len(node.args)!=2 or node.keywords or not isinstance(pattern:=node.args[1],ast.Constant)
                     or type(pattern.value) is not str or pattern.value!="h w -> w h"):
@@ -11138,6 +11184,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "opt_einsum" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with opt_einsum require unshadowed __annotations__")
             if any(mod == "einops" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with einops require an unshadowed __annotations__")
             if any(mod == "xarray" for mod, _ in self.imports.values()):
@@ -13015,6 +13063,7 @@ class Compiler:
                                          (self.needs_treelib, "py_treelib", "treelib.rs"),
                                          (self.needs_xarray, "py_xarray", "xarray.rs"),
                                          (self.needs_einops, "py_einops", "einops.rs"),
+                                         (self.needs_opt_einsum, "py_opt_einsum", "opt_einsum.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

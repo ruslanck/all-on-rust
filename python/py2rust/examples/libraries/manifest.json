@@ -5335,5 +5335,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 250,
+    "module": "opt_einsum",
+    "filename": "250_opt_einsum.py",
+    "expected_stdout": "32.0\n",
+    "notes": "скалярное произведение двух векторов",
+    "fixture_requirements": [],
+    "first_api": "Strict native immediate contract('i,i->',literal float64 arrays) scalar conversion",
+    "distribution": "opt-einsum",
+    "reference_version": "3.4.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 250,
+      "module": "opt_einsum",
+      "source_sha256": "ddd6686c55db810d8cec02be4aa9820b8becd0dc3f9edf50b19ab46b34939cf8",
+      "compiler_sha256": "0e12d6b2e31b2a07b847d0061f99132a60e269fec8e591e33a9ccc537e293f1f",
+      "rust_sha256": "ae0740292ebdc0cc46c57bb9b1d1c595fdc5a08178cf69aafa2414d982114295",
+      "stdout_sha256": "74f7a31ab6c166f6a676abe9b030445200bbb31ae31ef468245ecd82e575c872",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

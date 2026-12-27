@@ -5955,6 +5955,19 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## opt-einsum: ограниченное скалярное произведение (3.4.0)
+
+~~~python
+import numpy as np
+from opt_einsum import contract
+a = float(contract("i,i->", np.array([1.,2.,3.], dtype=np.float64), np.array([4.,5.,6.], dtype=np.float64)))
+print(a)
+~~~
+
+Только непосредственная форма float(contract("i,i->", два прямых numpy.array из плоских литеральных списков с точным dtype=импортированный модуль numpy.float64)) или contract(...).item() без аргументов. Незатенённый float, импортированный opt_einsum/прямой contract и псевдонимы, ровно три позиционных аргумента contract без kwargs. Оба списка равной длины 0..256, конечные целочисленные значения в обычных литералах float64 от -1000000 до 1000000 с одним необязательным унарным +/−, включая знаковый ноль. Без int/bool, дробных, NaN/Inf, динамических или сохранённых массивов, других шаблонов/параметров. Нативное точное целое произведение и суммирование с преобразованием в binary64 для нескольких/пустых элементов; один элемент — непосредственное IEEE произведение, сохраняющее знак нуля. Нулевая сумма нескольких/пустых элементов даёт +0 по эталону; побитовое численное совпадение, строковое представление гарантируется только для стабильного golden. Обычный float результата, без общего ndarray/планировщика einsum, других операций, внешнего runtime, файлов/сети.
+
+Эталон: официальный [opt-einsum 3.4.0](https://pypi.org/project/opt-einsum/3.4.0/) wheel и проверенная зависимость NumPy 2.5.5, CPython 3.12.16 Linux x86_64: opt_einsum-3.4.0-py3-none-any.whl SHA-256 69bb92469f86a1565195ece4ac0323943e83477171b91d24c35afe028a90d7cd, numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## einops: ограниченное транспонирование матрицы (0.8.2)
 
 ~~~python
@@ -7749,6 +7762,7 @@ python3 tests/anytree_conformance.py --wheel-dir /path/to/verified/wheels --anyt
 python3 tests/treelib_conformance.py --wheel-dir /path/to/verified/wheels --treelib-reference-dir /path/to/verified/treelib --six-reference-dir /path/to/verified/six
 python3 tests/xarray_conformance.py --wheel-dir /path/to/verified/wheels --xarray-reference-dir /path/to/verified/xarray --numpy-reference-dir /path/to/verified/numpy --pandas-reference-dir /path/to/verified/pandas --packaging-reference-dir /path/to/verified/packaging --dateutil-reference-dir /path/to/verified/dateutil --six-reference-dir /path/to/verified/six
 python3 tests/einops_conformance.py --wheel-dir /path/to/verified/wheels --einops-reference-dir /path/to/verified/einops --numpy-reference-dir /path/to/verified/numpy
+python3 tests/opt_einsum_conformance.py --wheel-dir /path/to/verified/wheels --opt-einsum-reference-dir /path/to/verified/opt_einsum --numpy-reference-dir /path/to/verified/numpy
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
