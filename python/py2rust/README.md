@@ -5923,6 +5923,21 @@ CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
 Rust-библиотек. Windows не проверен. Не заявлена
 поддержка произвольного LALR/других грамматик.
 
+## pyparsing: строгий Word(nums) для ASCII-числа (3.3.4)
+
+~~~python
+from pyparsing import Word, nums
+print(Word(nums).parse_string('  0012abc')[0])
+print(Word(nums).parse_string('  0012 \t\n', parse_all=True)[-1])
+print(len(Word(nums).parse_string('42')))
+~~~
+
+Только непосредственная форма `Word(nums).parse_string(один str-литерал)[0/-1]` или незатенённый `len(...)`. `import pyparsing [as P]`, `from pyparsing import Word [as W], nums [as N]`; Word принимает один прямой импортированный nums, не произвольный str/variable/grammar. Обычная строковая константа nums='0123456789' доступна и отдельно. Optional exact keyword `parse_all=True` или `parse_all=False` (обычный bool, default False); не positional bool, другие kwargs или aliases. Индекс известный знаковый целочисленный литерал 0/-1, включая +0/-0 (не bool, не вычисление), один token в ParseResults; не сохраняется parser/ParseResults, другие проекции не поддерживаются.
+
+Вход 1..1024 bytes ASCII printable 32..126 или default whitespace SP/TAB/LF/CR. Пропускаются ведущие SP/TAB/LF/CR, затем строго 1..64 последовательные цифры ASCII [0-9], сохраняется исходная строка токена, включая начальные нули. Parse_all=False допускает остальной suffix из этих разрешённых ASCII bytes (не анализируется и не выполняется); True допускает только SP/TAB/LF/CR после токена. Нет знака, decimal point или знакового числа как целого токена, динамики, Unicode, VT/FF/других controls, произвольных грамматик/комбинаторов/callbacks/parse actions/options, ресурсов, файлов или сети. Полная статическая и повторная нативная проверка, ошибка/неподдержанное вне грамматики отклоняется атомарно; не воспроизводятся произвольные ParseException сообщения или позиции.
+
+Эталон: официальный [pyparsing 3.3.4](https://pypi.org/project/pyparsing/3.3.4/), `pyparsing-3.3.4-py3-none-any.whl`, SHA-256 `908d480b884e4c8418067f47abf4c4a90ac920b2b4e9436d6ca18080337b2dac`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; нативная программа не требует Python, reference packages или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -7324,6 +7339,7 @@ python3 tests/icalendar_conformance.py --reference /path/to/pinned-icalendar-whe
 python3 tests/frontmatter_conformance.py --reference /path/to/pinned-frontmatter-wheels-directory
 python3 tests/feedparser_conformance.py --reference /path/to/pinned-feedparser-wheels-directory
 python3 tests/html2text_conformance.py --reference /path/to/html2text-2025.4.15-py3-none-any.whl
+python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
 python3 tests/pypdf_conformance.py --reference /path/to/pypdf-7.4.2-py3-none-any.whl
