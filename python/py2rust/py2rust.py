@@ -622,6 +622,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "sqlglot": ModuleAdapter({}, {"parse_one": 1}),
     "dotenv": ModuleAdapter({}, {"dotenv_values": 0}),
     "numpy": ModuleAdapter({}, {"array": 1, "int64": 1, "sum": 1}),
+    "scipy": ModuleAdapter({}, {"expit": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -817,6 +818,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate sqlglot.parse_one(one positional literal ASCII str).sql() with default dialect and no options, input 1..512 bytes. Exactly SELECT column FROM table with case-insensitive keywords, WS SP/TAB/LF/CR only, require WS between tokens, optional one trailing semicolon and surrounding WS. Column one ASCII letter or col_ followed by 1..28 ASCII letters/digits/underscores or id/name/age/price; table one ASCII letter or tbl_ followed by 1..28 ASCII letters/digits/underscores or users/customers/orders/items; identifier rules ASCII case-insensitive, exact identifier case preserved. Canonical string SELECT <column> FROM <table>, no semicolon. No stored AST, other dialects/options, additional grammar, dynamic input, files/network/database/SQL execution'} if name == "sqlglot" else {}),
                 **({"required_use": 'dotenv_values(stream=io.StringIO(one positional literal ASCII str), interpolate=False) exactly these two keywords, either order, zero positional arguments; imported io module or module alias only for immediate StringIO, no stored stream. Input 0..4096 bytes, 0..32 assignment lines, LF/CRLF, optional final EOL, no blank lines except empty entire input; key [A-Z][A-Z0-9_]{0,31}, value [A-Za-z0-9_.:/@+\\-]{0,64}; exact key/value strings, duplicates last value wins retaining first insertion position. Native read-only OrderedDict print matching CPython 3.12.16 pin, len/truth, literal key lookup (same grammar), iteration in insertion order. No mutation/equality/get, blank lines/comments/quotes/interpolation, environment reads or changes, files/network/database/external execution/dynamic source'} if name == "dotenv" else {}),
                 **({"required_use": 'array(one positional literal flat list[0..256 signed64 int], dtype=direct imported numpy.int64) exactly one required dtype keyword; ordinary int constants with optional one unary +/- only, no bool, dynamic list, tuple, nested arrays or other options. Native read-only stored or immediate 1D buffer; len(array), .shape one-field tuple (print/str/len/truth/int index), .sum(dtype=numpy.int64) or sum(array,dtype=numpy.int64) only, same imported dtype marker, full modular two-complement signed64 addition, zero for empty array. Native int64 scalar print/str/int/bool only. No array formatting/truth/index/mutation, scalar arithmetic, comparisons, other dtypes/shapes/options, dtype marker use outside dtype keyword, broadcasting, external NumPy/runtime/files/network'} if name == "numpy" else {}),
+                **({"required_use": 'immediate scipy.special.expit(numpy.array(one positional literal flat list[0..256 finite f64 floats], dtype=direct module numpy.float64)) with no expit kwargs, exact dtype keyword; ordinary finite float literals with optional unary +/- only, no int/bool, no separately stored float64 array or expit result. Immediate len(result), result.shape[known literal 0/-1], float(result[one signed literal int128 index]) only, unshadowed builtins, native full f64 buffer and 1/(1+exp(-x)) matching pinned Linux overflow-to-zero behavior; ordinary int/float projections; numeric verification <=4 ULP for nonzero finite values, exact zero equivalence, no exact text claim beyond stable golden. NumPy2.5.5 cp312 x86_64 reference only, no broad NumPy changes. No other dtype/options/dynamic values/other SciPy methods/general ndarray/mutation/files/network/external SciPy runtime'} if name == "scipy" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1233,6 +1235,7 @@ class Compiler:
         self.needs_sqlglot = False
         self.needs_dotenv = False
         self.needs_numpy = False
+        self.needs_scipy = False
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1500,6 +1503,9 @@ class Compiler:
                 if alias.name == IMAGEIO_IMPORT or alias.name=="imageio":
                     bindings.append((alias,("imageio",None) if alias.name==IMAGEIO_IMPORT and alias.asname else IMAGEIO_PACKAGE))
                     continue
+                if alias.name in ("scipy","scipy.special"):
+                    bindings.append((alias,("scipy","<special>" if alias.name=="scipy.special" and alias.asname else "<root>")))
+                    continue
                 if alias.name == REPORTLAB_IMPORT:
                     bindings.append((alias,("reportlab",None) if alias.asname else REPORTLAB_PACKAGE))
                     continue
@@ -1564,6 +1570,11 @@ class Compiler:
                 for alias in node.names:
                     if alias.name!=expected:self.error(alias,"odf requires explicit OpenDocumentText or P submodule import")
                     bindings.append((alias,("odf",alias.name)))
+            elif module in ("scipy","scipy.special"):
+                for alias in node.names:
+                    if module=="scipy" and alias.name=="special":bindings.append((alias,("scipy","<special>")))
+                    elif module=="scipy.special" and alias.name=="expit":bindings.append((alias,("scipy","expit")))
+                    else:self.error(alias,"scipy exposes only special.expit")
             elif module in ("pycparser","pycparser.c_parser"):
                 for alias in node.names:
                     if alias.name=="CParser":
@@ -1820,6 +1831,10 @@ class Compiler:
                 self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bsdiff4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
+            if binding==("scipy","<root>") and alias.name=="scipy.special" and not alias.asname:
+                name="scipy"
+            if binding[0] == "scipy" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"scipy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "numpy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"numpy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "dotenv" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2158,6 +2173,8 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("scipy","<special>") and node.attr=="expit":
+                    return "scipy","expit"
                 if binding==("pycparser","<c_parser>") and node.attr=="CParser":
                     return "pycparser","CParser"
                 if binding==("qrcode","<util>") and node.attr in ("QRData","MODE_8BIT_BYTE"):
@@ -2172,6 +2189,11 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="special"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("scipy","<root>")
+                    and node.attr=="expit"):
+                return "scipy","expit"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="c_parser"
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==("pycparser",None)
@@ -2658,6 +2680,10 @@ class Compiler:
                 return self.pypng_metadata(node.value, key)
             if self.pypng_read(node.value):
                 return self.pypng_dimension(node.value, key)
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
+                    and self.scipy_expit(node.value.value)):
+                wire=self.scipy_wire(node.value.value);axis=self.scipy_index(key,True)
+                return Value(Type.INT,f"({wire}).shape({axis}_i128, {self.location(node)})")
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
                     and self.tifffile_call(node.value.value)):
                 wire,_,_=self.tifffile_literal(node.value.value)
@@ -7661,7 +7687,57 @@ class Compiler:
         self.needs_icalendar=True
         return Value(Type.STR,f"py_icalendar::summary({rust_string(wire)}, {self.location(node)})")
 
+    def scipy_expit(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("scipy","expit")
+
+    def scipy_wire(self,node:ast.Call)->str:
+        invalid="scipy requires immediate special.expit(numpy.array(literal finite f64 list,dtype=numpy.float64))"
+        if (len(node.args)!=1 or node.keywords or not isinstance(ctor:=node.args[0],ast.Call)
+                or self.module_member(ctor.func)!=("numpy","array")
+                or len(ctor.args)!=1 or len(ctor.keywords)!=1 or ctor.keywords[0].arg!="dtype"
+                or not isinstance(ctor.keywords[0].value,ast.Attribute)
+                or self.module_member(ctor.keywords[0].value)!=("numpy","float64")
+                or not isinstance(src:=ctor.args[0],ast.List) or len(src.elts)>256):
+            self.error(node,invalid)
+        values=[]
+        for item in src.elts:
+            literal=item;negative=False
+            if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                negative=isinstance(item.op,ast.USub);literal=item.operand
+            if not isinstance(literal,ast.Constant) or type(literal.value) is not float or not math.isfinite(literal.value):
+                self.error(item,invalid)
+            n=-literal.value if negative else literal.value
+            values.append(f"{n!r}_f64")
+        self.needs_scipy=True
+        return f"py_scipy::expit(&[{', '.join(values)}], {self.location(node)})"
+
+    def scipy_index(self,node:ast.AST,shape:bool=False)->int:
+        n=node;sign=1
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+            sign=-1 if isinstance(node.op,ast.USub) else 1;n=node.operand
+        if not isinstance(n,ast.Constant) or type(n.value) is not int or not INT_MIN<=sign*n.value<=INT_MAX:
+            self.error(node,"scipy projection index requires signed literal int128")
+        i=sign*n.value
+        if shape and i not in (0,-1):self.error(node,"scipy shape index must be 0 or -1")
+        return i
+
+    def scipy_builtin(self,node:ast.AST,scope:Scope,name:str)->None:
+        if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores
+                or self.shadowed_builtin(name,scope) or self.declared(name)):
+            self.error(node,"scipy projections require unshadowed float/len builtins")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
+                and self.scipy_expit(node.args[0])):
+            self.scipy_builtin(node,scope,"len")
+            return Value(Type.INT,f"({self.scipy_wire(node.args[0])}).len()")
+        if (isinstance(node.func,ast.Name) and node.func.id=="float" and len(node.args)==1 and not node.keywords
+                and isinstance(arg:=node.args[0],ast.Subscript) and self.scipy_expit(arg.value)):
+            self.scipy_builtin(node,scope,"float")
+            wire=self.scipy_wire(arg.value);idx=self.scipy_index(arg.slice)
+            lit="i128::MIN" if idx==INT_MIN else f"{idx}_i128"
+            return Value(Type.FLOAT,f"({wire}).at({lit}, {self.location(arg)})")
         if (isinstance(node.func,ast.Attribute) and node.func.attr=="parse"
                 and isinstance(construct:=node.func.value,ast.Call)
                 and self.module_member(construct.func)==("parsy","string")):
@@ -9076,6 +9152,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding == ("scipy","expit"):
+            self.error(node,"scipy expit requires immediate len, shape[0/-1], or float(result[index]) projection")
         if binding == ("numpy","int64"):
             self.error(node,"numpy.int64 is supported only as explicit dtype marker")
         if binding == ("numpy","array"):
@@ -9883,6 +9961,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "scipy" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with scipy require an unshadowed __annotations__")
             if any(mod == "numpy" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with numpy require an unshadowed __annotations__")
             if any(mod == "dotenv" for mod, _ in self.imports.values()):
@@ -11589,6 +11669,7 @@ class Compiler:
                                          (self.needs_sqlglot, "py_sqlglot", "sqlglot.rs"),
                                          (self.needs_dotenv, "py_dotenv", "dotenv.rs"),
                                          (self.needs_numpy, "py_numpy", "numpy.rs"),
+                                         (self.needs_scipy, "py_scipy", "scipy.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

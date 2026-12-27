@@ -5955,6 +5955,19 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## SciPy: ограниченная логистическая функция expit (1.18.1)
+
+~~~python
+import numpy as np
+from scipy.special import expit
+print(float(expit(np.array([-710.0, 0.0, 1.0], dtype=np.float64))[1]))
+print(len(expit(np.array([1.0], dtype=np.float64))))
+~~~
+
+Только непосредственное scipy.special.expit(numpy.array(..., dtype=np.float64)) с одним литеральным списком 0..256 конечных float64 (обычная float-константа, допускается одно унарное +/-, не int/bool). Ровно один явный dtype от импортированного модуля numpy; без опций expit. Импорты scipy.special, scipy или special допускают псевдонимы, либо from scipy.special import expit; NumPy float64 только через модуль, array через модуль или ранее поддержанный прямой импорт. Проекции len(result), result.shape[0/-1] и float(result[знаковый целочисленный литерал]) с обычным Python float; нет сохранённого массива или результата, общей поддержки ndarray, дополнительных методов/dtype/опций, динамики, мутации, внешнего исполнения или доступа к файлам/сети.
+
+Нативная формула 1/(1+exp(-x)) сохраняет поведение закреплённой SciPy при переполнении exp: например, expit(-710.0) равен +0.0. Численная проверка: не более 4 ULP для ненулевых конечных результатов, точное совпадение нуля, размеры точны; идентичность десятичного текстового представления не обещается за исключением устойчивых golden-примеров. Эталон: официальный [SciPy 1.18.1](https://pypi.org/project/scipy/1.18.1/) CPython3.12.16 Linux x86_64 manylinux wheel SHA-256 f55fa87b6c612ecd6b058f167c53231b1d14e412efe361d3d6e38b3631c73218, NumPy 2.5.5 wheel SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## NumPy: одномерный буфер int64, shape и sum (2.5.5)
 
 ~~~python
@@ -7433,6 +7446,7 @@ python3 tests/sqlparse_conformance.py --reference /path/to/sqlparse-0.6.1-py3-no
 python3 tests/sqlglot_conformance.py --reference /path/to/sqlglot-30.41.0-py3-none-any.whl
 python3 tests/dotenv_conformance.py --reference /path/to/python_dotenv-1.2.5-py3-none-any.whl
 python3 tests/numpy_conformance.py --reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/numpy-wheel
+python3 tests/scipy_conformance.py --reference /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/scipy-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
