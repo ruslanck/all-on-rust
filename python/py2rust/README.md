@@ -5955,6 +5955,18 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## statsmodels: ограниченное взвешенное среднее (0.15.0)
+
+~~~python
+from statsmodels.stats.weightstats import DescrStatsW
+x = DescrStatsW([1.,2.,3.], weights=[1.,2.,3.])
+print(x.mean)
+~~~
+
+Ровно один позиционный литеральный плоский список data или прямой numpy.array из такого списка, с единственным обязательным dtype=импортированный модуль numpy.float64, и единственный обязательный именованный аргумент weights того же вида. Одинаковая длина 1..256, обычные конечные float64 литералы с целым значением data -1000000..1000000 и weights 1..1000000, один необязательный унарный +/-, допускается знаковый ноль в data. Без int/bool/динамики/хранения исходного ndarray, других опций, нулевых/отрицательных весов. Нативно вычисляются точно представимые ограниченные целочисленные взвешенная сумма и сумма весов, двоичное деление, для одной ячейки сохраняется знак нуля, для нескольких ячеек точный нулевой результат +0 как в закреплённом эталоне. Read-only объект Stats и псевдонимы, либо непосредственная проекция .mean в обычный float; побитовая численная проверка, строковое совпадение не заявляется за пределами стабильного примера. Нет других полей/статистических методов/инференции/мутаций/параметров, общего NumPy, внешнего statsmodels/Python и I/O.
+
+Эталон: официальный [statsmodels 0.15.0](https://pypi.org/project/statsmodels/0.15.0/) CPython 3.12.16 Linux x86_64 wheel и проверенные версии зависимостей этой API-части: statsmodels-0.15.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 c6f2bd48915cc9b3b95c3c7f6ac363b6f8aaa38172962ba5f7f6885f0dfe57f2, numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507, scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 f55fa87b6c612ecd6b058f167c53231b1d14e412efe361d3d6e38b3631c73218, pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl SHA-256 fd9db4e343bdea7949c1daa8c532839ebf3ab00176b435b51cd8528af1e3d045, patsy-1.0.2-py2.py3-none-any.whl SHA-256 37bfddbc58fcf0362febb5f54f10743f8b21dd2aa73dec7e7ef59d1b02ae668a, packaging-26.2-py3-none-any.whl SHA-256 5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e, python_dateutil-2.9.0.post0-py2.py3-none-any.whl SHA-256 a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427, six-1.17.0-py2.py3-none-any.whl SHA-256 4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274. Formulaic не используется при эталонном импорте DescrStatsW. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## scikit-learn: ограниченный StandardScaler (1.10.0)
 
 ~~~python
@@ -7606,6 +7618,7 @@ python3 tests/llvmlite_conformance.py --reference /path/to/llvmlite-0.50.0-cp312
 python3 tests/sympy_conformance.py --reference /path/to/sympy-1.14.0-py3-none-any.whl --reference-dir /path/to/verified/extracted/sympy-wheel --mpmath-reference /path/to/mpmath-1.3.0-py3-none-any.whl --mpmath-reference-dir /path/to/verified/extracted/mpmath-wheel
 python3 tests/mpmath_conformance.py --reference /path/to/mpmath-1.4.1-py3-none-any.whl --reference-dir /path/to/verified/extracted/mpmath-wheel
 python3 tests/sklearn_conformance.py --wheel-dir /path/to/verified/wheels --sklearn-reference-dir /path/to/verified/sklearn --numpy-reference-dir /path/to/verified/numpy --scipy-reference-dir /path/to/verified/scipy --joblib-reference-dir /path/to/verified/joblib --threadpoolctl-reference-dir /path/to/verified/threadpoolctl --narwhals-reference-dir /path/to/verified/narwhals
+python3 tests/statsmodels_conformance.py --wheel-dir /path/to/verified/wheels --statsmodels-reference-dir /path/to/verified/statsmodels --numpy-reference-dir /path/to/verified/numpy --scipy-reference-dir /path/to/verified/scipy --pandas-reference-dir /path/to/verified/pandas --patsy-reference-dir /path/to/verified/patsy --packaging-reference-dir /path/to/verified/packaging --dateutil-reference-dir /path/to/verified/dateutil --six-reference-dir /path/to/verified/six
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
