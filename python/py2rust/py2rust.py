@@ -639,6 +639,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "duckdb": ModuleAdapter({}, {"connect": 1}),
     "numexpr": ModuleAdapter({}, {"evaluate": 1}),
     "bottleneck": ModuleAdapter({}, {"nanmean": 1}),
+    "numba": ModuleAdapter({}, {}, decorators=("njit",)),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -841,6 +842,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate duckdb.connect(one positional literal ':memory:').execute(exact literal 'SELECT ?', literal one-element list of signed64 int).fetchall(), no keywords/options, ordinary integer literal with optional one unary +/- only, no bool/None/tuple/dynamic data. Exact case/spacing, one read-only parameter-only SELECT placeholder; independent native checked projection, never interprets or executes SQL. Read-only result list of one tuple containing one ordinary int, stored result/row and aliases, print/str/len/bool/typed integer indexing/direct ordered for on list and tuple; no mutation/comparisons/general list/tuple operations. No stored connection/results cursor, other SQL, actual database, runtime DuckDB/files/network/extensions"} if name == "duckdb" else {}),
                 **({"required_use": "immediate numexpr.evaluate(exact literal 'a + b',local_dict={'a':numpy.array(literal finite f64 list,dtype=numpy.float64),'b':same}), exactly one required local_dict keyword and exactly distinct literal a/b keys either order, no unpack; both lists 0..256 equal length, ordinary finite float literals with optional unary +/- only, no int/bool, dtype direct imported numpy module float64, no other options. Native IEEE binary64 elementwise addition, signed zero/subnormal/overflow +/-infinity preserved, bit-exact reference numerical projections. Immediate len(result), result.shape[known literal 0/-1], float(result[signed literal int128]) only, unshadowed builtins, ordinary int/float projections; decimal text identity not claimed beyond stable goldens. No general expression evaluation, implicit locals/globals, broadcasting, dynamic inputs, mutation, stored arrays/result, other dtype/options/methods, files/network/external NumExpr/NumPy runtime"} if name == "numexpr" else {}),
                 **({"required_use": 'immediate bottleneck.nanmean(numpy.array(one positional flat literal list[0..256 finite f64 floats or direct module numpy.nan],dtype=direct module numpy.float64)), one positional nanmean arg/no kwargs, exact dtype kw on array, ordinary finite float literals with optional unary +/- only or canonical positive quiet NaN marker, no int/bool, no axis/options. Native sequential left-to-right binary64 addition from +0.0, skip NaN and count, divide by count, empty/all-NaN canonical +qNaN, signed zeros/subnormal/overflow +/-inf preserved as actually pinned, ordinary Python float result. Numeric proof bit-exact for finite/infinity/signed zero and NaN text plus explicit native canonical bits. No generic ndarray, stored source arrays, dynamic input, input infinity/other NaN construction, other reductions/options/methods, files/network/external Bottleneck/NumPy runtime'} if name == "bottleneck" else {}),
+                **({"decorators": list(adapter.decorators), "required_use": 'static top-level bare imported @numba.njit (or direct imported njit alias), 1..16 specialized functions before executable statements; public ASCII nonbuiltin function and two distinct ordinary required positional parameter names, exact builtin float annotations for both and -> float return; exactly one return first_arg + second_arg, no other statements/decorator/options/generics/async/defaults/posonly/kwonly/varargs. Direct named module-scope calls with exactly two finite float literals, optional one unary +/- each, no keyword/dynamic/aliased callable/reflection. Native specialized Rust function, IEEE binary64 sum preserving signed zero, subnormal and overflow +/-inf; ordinary Python float result. No runtime JIT, arbitrary Python execution, external Numba/LLVM runtime, other signatures/operations/options/attributes/files/network'} if name == "numba" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1272,6 +1274,8 @@ class Compiler:
         self.needs_duckdb = False
         self.needs_numexpr = False
         self.needs_bottleneck = False
+        self.needs_numba = False
+        self.numba_functions: set[str] = set()
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1873,6 +1877,8 @@ class Compiler:
                 self.error(alias,"scipy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bottleneck" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bottleneck imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "numba" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"numba imports need a public ASCII name not shadowing builtins")
             if binding[0] == "numexpr" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"numexpr imports need a public ASCII name not shadowing builtins")
             if binding[0] == "duckdb" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2150,6 +2156,31 @@ class Compiler:
             if node.name in vars(builtins) or node.name.startswith("__"):
                 self.error(node, "async function name must not shadow a builtin or special name")
         args = node.args
+        if any(self.module_member(d.func if isinstance(d,ast.Call) else d)==("numba","njit")
+               for d in node.decorator_list):
+            invalid="numba requires bare @njit on typed two-float function returning first_arg + second_arg"
+            if (is_async or len(node.decorator_list)!=1
+                    or self.module_member(node.decorator_list[0])!=("numba","njit")
+                    or getattr(node,"type_params",[]) or args.posonlyargs or len(args.args)!=2
+                    or args.defaults or args.kwonlyargs or args.kw_defaults or args.vararg or args.kwarg
+                    or not self.public_record_name(node.name) or node.name in vars(builtins)
+                    or len(self.numba_functions)>=16):
+                self.error(node,invalid)
+            x,y=args.args
+            if (x.arg==y.arg or node.name in (x.arg,y.arg)
+                    or not all(self.public_record_name(a.arg) and a.arg not in vars(builtins) for a in (x,y))
+                    or not all(isinstance(a,ast.Name) and a.id=="float" for a in (x.annotation,y.annotation,node.returns))
+                    or self.declared("float") or self.declared("__builtins__")):
+                self.error(node,invalid)
+            self.check_bindable(x,x.arg);self.check_bindable(y,y.arg)
+            if (len(node.body)!=1 or not isinstance(ret:=node.body[0],ast.Return)
+                    or not isinstance(op:=ret.value,ast.BinOp) or not isinstance(op.op,ast.Add)
+                    or not isinstance(op.left,ast.Name) or op.left.id!=x.arg
+                    or not isinstance(op.right,ast.Name) or op.right.id!=y.arg):
+                self.error(node,invalid)
+            self.needs_numba=True;self.numba_functions.add(node.name)
+            self.functions[node.name]=Function(node,self.ident("f",node.name),((x.arg,Type.FLOAT),(y.arg,Type.FLOAT)),Type.FLOAT)
+            return
         if node.decorator_list or getattr(node, "type_params", []):
             self.error(node, "decorators and generic functions are not supported")
         if args.defaults or args.kwonlyargs or args.vararg or args.kwarg:
@@ -7432,6 +7463,7 @@ class Compiler:
                 or signature.args[0].id not in self.functions):
             self.error(signature, "inspect.signature requires one direct static function name")
         fn = self.functions[signature.args[0].id]
+        if signature.args[0].id in self.numba_functions:self.error(signature,"numba dispatcher reflection is unsupported")
         if len(fn.arguments) > 64:
             self.error(signature, "inspect.signature supports at most 64 positional parameters")
         annotations = {Type.INT: "Int", Type.FLOAT: "Float", Type.COMPLEX: "Complex",
@@ -9350,6 +9382,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("numba","njit"):
+            self.error(node,"numba.njit is supported only as one bare static decorator")
         if binding==("bottleneck","nanmean"):
             invalid="bottleneck requires immediate nanmean(numpy.array(literal finite f64/np.nan list,dtype=numpy.float64))"
             if (len(node.args)!=1 or node.keywords or not isinstance(ctor:=node.args[0],ast.Call)
@@ -10067,6 +10101,20 @@ class Compiler:
             self.error(node, "IntEnum lookup by value is not supported; use Class.MEMBER.name or .value")
         if name in self.functions:
             fn = self.functions[name]
+            if name in self.numba_functions:
+                invalid="numba specialized calls require two positional finite float literals at module scope"
+                if scope.signature is not None or len(node.args)!=2 or node.keywords:
+                    self.error(node,invalid)
+                values=[]
+                for item in node.args:
+                    literal=item;negative=False
+                    if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                        negative=isinstance(item.op,ast.USub);literal=item.operand
+                    if not isinstance(literal,ast.Constant) or type(literal.value) is not float or not math.isfinite(literal.value):
+                        self.error(item,invalid)
+                    n=-literal.value if negative else literal.value
+                    values.append(f"{n!r}_f64")
+                return Value(Type.FLOAT,f"{fn.rust_name}({', '.join(values)})")
             if len(node.args) != len(fn.arguments):
                 self.error(node, f"{name!r} expects {len(fn.arguments)} positional arguments")
             values = [
@@ -10281,6 +10329,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "numba" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with numba require an unshadowed __annotations__")
             if any(mod == "bottleneck" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with bottleneck require an unshadowed __annotations__")
             if any(mod == "numexpr" for mod, _ in self.imports.values()):
@@ -11077,6 +11127,11 @@ class Compiler:
         arguments = [*fn.node.args.posonlyargs, *fn.node.args.args]
         for arg in arguments:
             self.check_bindable(arg, arg.arg)
+        if fn.node.name in self.numba_functions:
+            if "__builtins__" in self.main_builtin_stores or self.declared("__builtins__") or self.declared("float"):
+                self.error(fn.node,"numba annotations require unshadowed builtin float")
+            return [f"fn {fn.rust_name}(arg_0:f64,arg_1:f64)->f64 {{",
+                    f"    py_numba::add(arg_0,arg_1, {self.location(fn.node.body[0])})", "}", ""]
         scope = Scope(self, fn)
         python_body = self.strip_docstring(fn.node.body)
         body = self.block(python_body, scope)
@@ -12037,6 +12092,7 @@ class Compiler:
                                          (self.needs_duckdb, "py_duckdb", "duckdb.rs"),
                                          (self.needs_numexpr, "py_numexpr", "numexpr.rs"),
                                          (self.needs_bottleneck, "py_bottleneck", "bottleneck.rs"),
+                                         (self.needs_numba, "py_numba", "numba.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
