@@ -659,6 +659,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "skimage": ModuleAdapter({}, {"rgb2gray": 1}),
     "cv2": ModuleAdapter({}, {"cvtColor": 2, "COLOR_BGR2RGB": 0}),
     "networkx": ModuleAdapter({}, {"Graph": 0}),
+    "igraph": ModuleAdapter({}, {"Graph": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -870,6 +871,7 @@ def capabilities() -> dict:
                 **({"required_use": 'rgb2gray(one positional direct numpy.array(literal rectangular H×W×3 float64 RGB list,dtype=direct numpy module float64)), H/W1..16, exactly 3 channels, ordinary finite float literals with optional single unary +/-, signed zero or positive normal binary64 >=2.2250738585072014e-308 and <=1; no ints/bools, subnormal input channels, negatives, NaN/Inf, options or stored source arrays. Native per-pixel RGB weights .2125,.7154,.0721, output float64 with exact +0 for zero pixels and numerical tolerance rel1e-12/abs1e-323, no exact text claim beyond stable golden. Read-only grayscale result/aliases, len, shape[signed literal axis 0/1/-1/-2] and float(result[signed literal row,col each -16..15]) only, unshadowed len/float; no general ndarray, other channel axes/methods/options, mutation, whole-matrix formatting, files/network or external runtime'} if name == "skimage" else {}),
                 **({"required_use": 'cvtColor(one direct numpy.array(literal rectangular H×W×3 uint8 BGR list,dtype=direct numpy module uint8), direct imported cv2.COLOR_BGR2RGB), H/W1..16 and exactly 3 channels; ordinary integer literal 0..255 only, no signs/bool/float, stored input, raw code 4, alternate color codes, options or dynamic values. Native exact byte channel permutation. Read-only result/aliases, len, shape[signed literal axis 0/1/2/-1/-2/-3] and int(result[signed literal row,col,channel each -16..15]) only, unshadowed len/int. No general ndarray, other conversion, mutation, whole-matrix formatting, files/network/camera or external runtime'} if name == "cv2" else {}),
                 **({"required_use": 'Graph() zero args, 1..16 direct simple public nonbuiltin module-level assignments; shared named aliases. At most 256 direct module-level standalone add_edge(two positional literal ASCII node names [A-Za-z][A-Za-z0-9_]{0,31}) calls across program; 64 distinct nodes per graph, undirected insertion-ordered adjacency, duplicate/reversed edges preserve order, self-loop appears once. Immediate unshadowed list(graph.neighbors(one literal node name)) on named stored Graph, module-scope, eager read-only snapshot, missing node raises NetworkXError. len(Graph) node count, snapshot print/str/len and signed literal index -64..63 only. No raw iterator, dynamic nodes, graph formatting/truth/comparison, other methods/degree/edge attributes/options, mutation of snapshot, directed/multi-edge graphs, external runtime/I/O/network'} if name == "networkx" else {}),
+                **({"required_use": 'immediate Graph.Ring(one ordinary positional integer literal 3..256).degree(), zero degree args and no kwargs anywhere, imported igraph module or directly imported Graph and aliases. Default undirected circular cycle only; native degree list by iterating cycle edges and counting both endpoints, fresh ordinary native list[int] with existing supported list operations (print/str/len/bool/index, aliases). No stored graph, dynamic n/bool/float/unary signs, other graph constructors/methods/options, directed/noncircular/mutual rings, external runtime/I/O/network'} if name == "igraph" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1326,6 +1328,7 @@ class Compiler:
         self.needs_skimage = False
         self.needs_cv2 = False
         self.needs_networkx = False
+        self.needs_igraph = False
         self.networkx_constructors=set()
         self.networkx_edges=set()
         self.networkx_edge_count=0
@@ -1976,6 +1979,8 @@ class Compiler:
                 name="llvmlite"
             if binding==("skimage","<root>") and alias.name=="skimage.color" and not alias.asname:
                 name="skimage"
+            if binding[0] == "igraph" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"igraph imports need a public ASCII name not shadowing builtins")
             if binding[0] == "networkx" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"networkx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "cv2" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8288,6 +8293,17 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Attribute) and node.func.attr=="degree"
+                and isinstance(ring:=node.func.value,ast.Call) and isinstance(ring.func,ast.Attribute)
+                and ring.func.attr=="Ring" and self.module_member(ring.func.value)==("igraph","Graph")):
+            invalid="igraph requires immediate Graph.Ring(literal int 3..256).degree() with default options"
+            if node.args or node.keywords or len(ring.args)!=1 or ring.keywords:
+                self.error(node,invalid)
+            n=ring.args[0]
+            if not isinstance(n,ast.Constant) or type(n.value) is not int or not 3<=n.value<=256:
+                self.error(n,invalid)
+            self.needs_igraph=True
+            return Value(Type.INT_LIST,f"py_igraph::ring_degree({n.value}_usize, {self.location(node)})")
         if (isinstance(node.func,ast.Name) and node.func.id=="list" and len(node.args)==1 and not node.keywords
                 and isinstance(inner:=node.args[0],ast.Call) and isinstance(inner.func,ast.Attribute)
                 and inner.func.attr=="neighbors" and self.networkx_graph(inner.func.value,scope)):
@@ -9819,6 +9835,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("igraph","Graph"):
+            self.error(node,"igraph requires immediate Graph.Ring(literal int).degree()")
         if binding==("networkx","Graph"):
             if node not in self.networkx_constructors or scope.signature is not None or node.args or node.keywords:
                 self.error(node,"networkx Graph() requires one direct top-level assignment and no arguments")
@@ -10862,6 +10880,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "igraph" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with igraph require an unshadowed __annotations__")
             if any(mod == "networkx" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with networkx require an unshadowed __annotations__")
             if any(mod == "cv2" for mod, _ in self.imports.values()):
@@ -12495,6 +12515,11 @@ class Compiler:
                         if alias.name == "StringIO":
                             self.error(alias, "unsupported io member 'StringIO'")
         self.main_builtin_stores = self.builtin_stores(main_nodes)
+        if any(mod=="igraph" for mod,_ in self.imports.values()):
+            rings=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)
+                   and n.func.attr=="Ring" and self.module_member(n.func.value)==("igraph","Graph")]
+            if rings and (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores):
+                self.error(rings[0],"igraph requires unshadowed module builtins")
         if any(mod=="networkx" for mod,_ in self.imports.values()):
             constructors=[n.value for n in main_nodes if isinstance(n,ast.Assign) and len(n.targets)==1
                           and isinstance(n.targets[0],ast.Name) and self.public_record_name(n.targets[0].id)
@@ -12679,6 +12704,7 @@ class Compiler:
                                          (self.needs_skimage, "py_skimage", "skimage.rs"),
                                          (self.needs_cv2, "py_cv2", "cv2.rs"),
                                          (self.needs_networkx, "py_networkx", "networkx.rs"),
+                                         (self.needs_igraph, "py_igraph", "igraph.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

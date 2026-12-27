@@ -5203,5 +5203,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 244,
+    "module": "igraph",
+    "filename": "244_igraph.py",
+    "expected_stdout": "[2, 2, 2, 2, 2, 2] 6 2\n",
+    "notes": "степени вершин кольцевого графа",
+    "fixture_requirements": [],
+    "first_api": "Strict native immediate Graph.Ring(literal n).degree()",
+    "distribution": "igraph",
+    "reference_version": "1.0.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 244,
+      "module": "igraph",
+      "source_sha256": "32b064fab33675fda18381b44495a536031cf48816d15433ace60c8d0279df2a",
+      "compiler_sha256": "116c3d8b43ed166f5ab76a17b60fd6d4bfd041920e91691002188342328c8f29",
+      "rust_sha256": "e71f6a4fe58c4ea0f33f8e0f7b926250ae21bc179fbaa6b368d48fd606d6144e",
+      "stdout_sha256": "0611bc4be52a02a8b0240bb0706b0951399ae3c2295f86767603d43c25f56a4b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

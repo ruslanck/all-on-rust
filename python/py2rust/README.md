@@ -5955,6 +5955,18 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## igraph: ограниченные степени вершин кольца (1.0.0)
+
+~~~python
+import igraph as ig
+degrees = ig.Graph.Ring(6).degree()
+print(degrees, len(degrees), degrees[-1])
+~~~
+
+Только непосредственная форма Graph.Ring(n).degree() с импортированным модулем igraph или напрямую импортированным Graph и псевдонимами; n — обычный целочисленный литерал 3..256 без знака, bool/float/переменных, ровно один позиционный аргумент Ring и ноль аргументов degree, без kwargs. Только неориентированный замкнутый цикл по умолчанию. Нативное перечисление рёбер (i,(i+1)%n) с подсчётом обоих концов, свежий обычный нативный list[int] и уже реализованные операции со списками (print/str/len/bool/индексы/псевдонимы). Без сохранения графа, других конструкторов/методов/параметров, направленных/незамкнутых колец, внешнего runtime, файлов/сети.
+
+Эталон: официальный [igraph 1.0.0](https://pypi.org/project/igraph/1.0.0/) CPython 3.12.16 Linux x86_64 и зависимость texttable 1.7.6: igraph-1.0.0-cp39-abi3-manylinux_2_28_x86_64.whl SHA-256 2d04c2c76f686fb1f554ee35dfd3085f5e73b7965ba6b4cf06d53e66b1955522, texttable-1.7.6-py2.py3-none-any.whl SHA-256 34ffb8aa73dc6b1f4a2fc277b3352a82c5f73b7e37e1e3b88d484c01afbd52ea. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## NetworkX: ограниченная упорядоченная смежность (3.7)
 
 ~~~python
@@ -7662,6 +7674,7 @@ python3 tests/statsmodels_conformance.py --wheel-dir /path/to/verified/wheels --
 python3 tests/skimage_conformance.py --wheel-dir /path/to/verified/wheels --skimage-reference-dir /path/to/verified/skimage --numpy-reference-dir /path/to/verified/numpy --scipy-reference-dir /path/to/verified/scipy --networkx-reference-dir /path/to/verified/networkx --lazy-loader-reference-dir /path/to/verified/lazy_loader --packaging-reference-dir /path/to/verified/packaging
 python3 tests/cv2_conformance.py --wheel-dir /path/to/verified/wheels --opencv-reference-dir /path/to/verified/opencv --numpy-reference-dir /path/to/verified/numpy
 python3 tests/networkx_conformance.py --wheel-dir /path/to/verified/wheels --networkx-reference-dir /path/to/verified/networkx
+python3 tests/igraph_conformance.py --wheel-dir /path/to/verified/wheels --igraph-reference-dir /path/to/verified/igraph --texttable-reference-dir /path/to/verified/texttable
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
