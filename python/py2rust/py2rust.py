@@ -159,6 +159,7 @@ class Type(Enum):
     TREELIB_NODE = ("treelib Node", "py_treelib::Node")
     TREELIB_CHILDREN = ("treelib child snapshot", "py_treelib::Children")
     EINOPS_MATRIX = ("einops transposed matrix", "py_einops::Matrix")
+    SPARSE_DENSE = ("sparse reconstructed dense matrix", "py_sparse::Dense")
     NETWORKX_NEIGHBORS = ("networkx neighbor snapshot", "py_networkx::Neighbors")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
@@ -673,6 +674,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "xarray": ModuleAdapter({}, {"DataArray": 1}),
     "einops": ModuleAdapter({}, {"rearrange": 2}),
     "opt_einsum": ModuleAdapter({}, {"contract": 3}),
+    "sparse": ModuleAdapter({}, {"COO": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -891,6 +893,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate DataArray(one positional literal flat list[1..256 finite integer-valued float64 cells -1000000..1000000], exactly one required dims=[one literal ASCII dimension name [A-Za-z][A-Za-z0-9_]{0,31}]).mean(dim=exact same literal name).item(), ordinary float literals with optional single unary +/-, signed zero accepted; no int/bool, other keywords/positional arguments, missing/multiple dims, empty/NaN/Inf, fractional/dynamic cells. Imported xarray module/direct DataArray aliases. Native exact bounded integer sum and binary64 division, positive zero for zero sum including signed zero, bit-exact reference numerical result (ordinary float, decimal text identity not claimed beyond stable golden). No stored DataArray or scalar xarray object, coordinates, dtype/skipna/other options/methods, external runtime/I/O/network'} if name == "xarray" else {}),
                 **({"required_use": 'rearrange(one direct numpy.array(literal rectangular H×W signed64 integer list,dtype=direct numpy module int64), exact positional literal pattern "h w -> w h"), H/W1..16, ordinary signed64 integer literals with optional single unary +/-, no bool/float/dynamic/source arrays, no options. Native exact transpose by row-column permutation. Read-only result/aliases, len, shape[signed literal axis 0/1/-1/-2] and int(result[signed literal row,col each -16..15]) only, unshadowed len/int. No general ndarray, other patterns/axis lengths/options/methods, raw NumPy scalar, whole-matrix formatting, mutation, external runtime/I/O/network'} if name == "einops" else {}),
                 **({"required_use": 'immediate float(contract(exact positional literal pattern "i,i->", two direct numpy.array(literal flat list of finite integral-valued float64 cells -1000000..1000000,dtype=direct numpy module float64))) or contract(...).item(), zero item args, unshadowed float builtin. Both lists equal length0..256; ordinary float literals with optional single unary +/-, signed zero accepted; no int/bool, fractional/NaN/Inf/dynamic cells, stored arrays or scalar ndarray, options/other pattern. Native exact bounded integer products/sum then binary64 conversion for multi/empty, direct IEEE binary64 product for one element preserves signed zero; positive zero for multi/empty zero sum, bit-exact reference numerical result (ordinary float, decimal text identity not claimed beyond stable golden). No general ndarray, einsum planner/other patterns/options, external runtime/I/O/network'} if name == "opt_einsum" else {}),
+                **({"required_use": 'immediate COO.from_numpy(one direct numpy.array(literal rectangular H×W signed64 integer list,dtype=direct numpy module int64)).todense(), zero arguments to todense, no kwargs. H/W1..16, ordinary signed64 integer literals with optional single unary +/-, no bool/float/dynamic/source arrays. Default zero fill only, native construction of sparse row/column/value coordinates for nonzero entries and separate zero-filled dense reconstruction. Read-only result/aliases, len, shape[signed literal axis 0/1/-1/-2] and int(result[signed literal row,col each -16..15]) only, unshadowed len/int. No stored COO, custom fill/idx_dtype, other sparse formats/methods/options, raw NumPy scalar, whole-matrix formatting, mutation, external runtime/I/O/network'} if name == "sparse" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1112,6 +1115,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.SPARSE_DENSE:
+            self.compiler.error(name,"cannot use sparse values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.EINOPS_MATRIX:
             self.compiler.error(name,"cannot use einops values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):
@@ -1362,6 +1367,7 @@ class Compiler:
         self.needs_xarray = False
         self.needs_einops = False
         self.needs_opt_einsum = False
+        self.needs_sparse = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
         self.treelib_mutation_count=0
@@ -2019,6 +2025,8 @@ class Compiler:
                 name="llvmlite"
             if binding==("skimage","<root>") and alias.name=="skimage.color" and not alias.asname:
                 name="skimage"
+            if binding[0] == "sparse" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"sparse imports need a public ASCII name not shadowing builtins")
             if binding[0] == "opt_einsum" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"opt_einsum imports need a public ASCII name not shadowing builtins")
             if binding[0] == "einops" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2973,6 +2981,11 @@ class Compiler:
                 obj=self.require(self.expr(node.value.value,scope),Type.SKLEARN_MATRIX,node.value.value)
                 return Value(Type.INT,f"({obj}).shape({idx}_i128, {self.location(node)})")
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
+                    and self.sparse_result(node.value.value,scope)):
+                idx=self.sparse_index(key,True)
+                obj=self.require(self.expr(node.value.value,scope),Type.SPARSE_DENSE,node.value.value)
+                return Value(Type.INT,f"({obj}).shape({idx}_i128, {self.location(node)})")
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
                     and self.einops_result(node.value.value,scope)):
                 idx=self.einops_index(key,True)
                 obj=self.require(self.expr(node.value.value,scope),Type.EINOPS_MATRIX,node.value.value)
@@ -3315,6 +3328,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind==Type.SPARSE_DENSE:self.error(node,"sparse matrix truth is outside bounded subset")
         if value.kind==Type.EINOPS_MATRIX:self.error(node,"einops matrix truth is outside bounded subset")
         if value.kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):self.error(node,"treelib object truth is outside bounded subset")
         if value.kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):self.error(node,"anytree object truth is outside bounded subset")
@@ -3409,6 +3423,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind==Type.SPARSE_DENSE:self.error(node,"sparse matrix formatting is unsupported")
         if value.kind==Type.EINOPS_MATRIX:self.error(node,"einops matrix formatting is unsupported")
         if value.kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):self.error(node,"treelib object formatting is unsupported")
         if value.kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):self.error(node,"anytree object formatting is unsupported")
@@ -3630,6 +3645,7 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if Type.SPARSE_DENSE in (left.kind,right.kind):self.error(node,"sparse matrix comparison and identity are unsupported")
         if Type.EINOPS_MATRIX in (left.kind,right.kind):self.error(node,"einops matrix comparison and identity are unsupported")
         if any(v.kind in (Type.TREELIB_TREE,Type.TREELIB_CHILDREN) for v in (left,right)):
             self.error(node,"treelib Tree/children comparison and identity are unsupported")
@@ -8170,6 +8186,40 @@ class Compiler:
     def networkx_graph(self,node:ast.AST,scope:Scope)->bool:
         return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.NETWORKX_GRAPH
 
+    def sparse_roundtrip(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr=="todense"
+                and isinstance(coo:=node.func.value,ast.Call) and isinstance(coo.func,ast.Attribute)
+                and coo.func.attr=="from_numpy" and self.module_member(coo.func.value)==("sparse","COO"))
+    def sparse_result(self,node:ast.AST,scope:Scope)->bool:
+        return self.sparse_roundtrip(node) or (
+                isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.SPARSE_DENSE)
+    def sparse_index(self,node:ast.AST,shape:bool=False)->int:
+        n=self.cssselect2_index(node,-16,15,"sparse dense matrix")
+        if shape and n not in (0,1,-1,-2):self.error(node,"sparse shape index must be 0/1/-1/-2")
+        return n
+    def sparse_input(self,ctor:ast.AST)->tuple[list[str],int,int]:
+        invalid="sparse requires np.array(literal rectangular H×W signed64 integer list,dtype=np.int64)"
+        if (not isinstance(ctor,ast.Call) or self.module_member(ctor.func)!=("numpy","array")
+                or len(ctor.args)!=1 or len(ctor.keywords)!=1 or ctor.keywords[0].arg!="dtype"
+                or not isinstance(ctor.keywords[0].value,ast.Attribute)
+                or self.module_member(ctor.keywords[0].value)!=("numpy","int64")
+                or not isinstance(src:=ctor.args[0],ast.List) or not 1<=len(src.elts)<=16):
+            self.error(ctor,invalid)
+        cols=None;values=[]
+        for row in src.elts:
+            if not isinstance(row,ast.List) or not 1<=len(row.elts)<=16:self.error(row,invalid)
+            if cols is None:cols=len(row.elts)
+            if len(row.elts)!=cols:self.error(row,invalid)
+            for cell in row.elts:
+                literal=cell;sign=1
+                if isinstance(cell,ast.UnaryOp) and isinstance(cell.op,(ast.UAdd,ast.USub)):
+                    sign=-1 if isinstance(cell.op,ast.USub) else 1;literal=cell.operand
+                if not isinstance(literal,ast.Constant) or type(literal.value) is not int:self.error(cell,invalid)
+                n=sign*literal.value
+                if not -(1<<63)<=n<(1<<63):self.error(cell,invalid)
+                values.append("i64::MIN" if n==-(1<<63) else f"{n}_i64")
+        return values,len(src.elts),cols
+
     def opt_einsum_result(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("opt_einsum","contract")
     def opt_einsum_projection(self,inner:ast.Call)->str:
@@ -8471,6 +8521,30 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id in ("int","len") and len(node.args)==1 and not node.keywords
+                and (self.sparse_result(node.args[0],scope) or
+                     (isinstance(arg:=node.args[0],ast.Subscript) and self.sparse_result(arg.value,scope)))):
+            name=node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name,scope) or self.declared(name)):
+                self.error(node,"sparse projections require unshadowed len/int builtins")
+            arg=node.args[0]
+            if name=="len" and self.sparse_result(arg,scope):
+                obj=self.require(self.expr(arg,scope),Type.SPARSE_DENSE,arg)
+                return Value(Type.INT,f"({obj}).len()")
+            if (name=="int" and isinstance(arg,ast.Subscript) and self.sparse_result(arg.value,scope)
+                    and isinstance(arg.slice,ast.Tuple) and len(arg.slice.elts)==2):
+                row,col=(self.sparse_index(n) for n in arg.slice.elts)
+                obj=self.require(self.expr(arg.value,scope),Type.SPARSE_DENSE,arg.value)
+                return Value(Type.INT,f"({obj}).at({row}_i128, {col}_i128, {self.location(arg)})")
+            self.error(node,"sparse supports len(matrix), shape[axis], and int(matrix[row,col]) only")
+        if self.sparse_roundtrip(node):
+            coo=node.func.value
+            if node.args or node.keywords or len(coo.args)!=1 or coo.keywords:
+                self.error(node,"sparse requires immediate COO.from_numpy(literal int64 matrix).todense() with default options")
+            values,h,w=self.sparse_input(coo.args[0])
+            self.needs_sparse=True
+            return Value(Type.SPARSE_DENSE,f"py_sparse::roundtrip(&[{', '.join(values)}], {h}_usize, {w}_usize, {self.location(node)})")
         if (isinstance(node.func,ast.Name) and node.func.id=="float" and len(node.args)==1
                 and self.opt_einsum_result(node.args[0])):
             if (node.keywords or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
@@ -10100,6 +10174,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("sparse","COO"):
+            self.error(node,"sparse requires immediate COO.from_numpy(literal int64 matrix).todense()")
         if binding==("opt_einsum","contract"):
             self.error(node,"opt_einsum requires immediate float(contract(...)) or contract(...).item()")
         if binding==("einops","rearrange"):
@@ -11184,6 +11260,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "sparse" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with sparse require an unshadowed __annotations__")
             if any(mod == "opt_einsum" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with opt_einsum require unshadowed __annotations__")
             if any(mod == "einops" for mod, _ in self.imports.values()):
@@ -13064,6 +13142,7 @@ class Compiler:
                                          (self.needs_xarray, "py_xarray", "xarray.rs"),
                                          (self.needs_einops, "py_einops", "einops.rs"),
                                          (self.needs_opt_einsum, "py_opt_einsum", "opt_einsum.rs"),
+                                         (self.needs_sparse, "py_sparse", "sparse.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

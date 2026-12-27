@@ -5357,5 +5357,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 251,
+    "module": "sparse",
+    "filename": "251_sparse.py",
+    "expected_stdout": "2 3 -6\n",
+    "notes": "разреженная матрица и восстановление плотной",
+    "fixture_requirements": [],
+    "first_api": "Strict native literal rectangular int64 COO.from_numpy().todense()",
+    "distribution": "sparse",
+    "reference_version": "0.19.3",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 251,
+      "module": "sparse",
+      "source_sha256": "791f03e88f2a08d5ca89df36ca64644d9e2bbcace6431c99f070b6082d5d9734",
+      "compiler_sha256": "0487ac4a63f24d8f8da2bf0765888219b7d42edfa5945c1af8390656da6e16dc",
+      "rust_sha256": "f3557fa6184c9ac6bc420a535aae80c2d8be040f243942197eb021387b31d37d",
+      "stdout_sha256": "2bd7f5b12f1c59727ccd2f648605032cf0261232d75a57954b90442bb19ac2f8",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

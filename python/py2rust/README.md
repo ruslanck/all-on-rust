@@ -5955,6 +5955,19 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## sparse: ограниченное координатное восстановление матрицы (0.19.3)
+
+~~~python
+import numpy as np
+from sparse import COO
+d = COO.from_numpy(np.array([[0,2,0],[4,0,-6]], dtype=np.int64)).todense()
+print(d.shape[0], d.shape[1], int(d[1,2]))
+~~~
+
+Только непосредственная форма COO.from_numpy(один прямой numpy.array из прямоугольного литерального списка H×W с обязательным dtype=импортированный модуль numpy.int64).todense() без аргументов/kwargs. Высота/ширина 1..16, обычные знаковые целочисленные литералы signed64 с одним необязательным унарным +/−, без bool/float, динамических или сохранённых исходных ndarray и других форматов/параметров. Только fill value=0 по умолчанию: нативное создание списка ненулевых координат строк/столбцов и значений, затем отдельное восстановление новой плотной матрицы из нулевого заполнения и координат. Read-only результат и псевдонимы, len, shape[0/1/-1/-2] и int(d[row,col]), два знаковых целочисленных литеральных индекса -16..15; отрицательная индексация и диагностика выхода за границы. Без сохранения COO, других форматов/операций/опций fill_value/idx_dtype, общего NumPy, печати/мутаций матрицы, Numba/LLVM/Python runtime, файлов/сети.
+
+Эталон: официальный [sparse 0.19.3](https://pypi.org/project/sparse/0.19.3/) wheel и проверенные версии зависимостей этой части API (Numba backend), CPython 3.12.16 Linux x86_64: sparse-0.19.3-py2.py3-none-any.whl SHA-256 0159d6c8c6c99a63ea6ce441044d472b3f1215f89af0e4ed4c6428d5fb17bebb, numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507, numba-0.68.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 8b33fee239194b9b6cb9b176f3c2563b94e5882fd846748ad0cf960daeee5406, llvmlite-0.50.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 d501e5103076b9a14be885d2574dc2f6793171aa54a853d1244e011d476f1399. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## opt-einsum: ограниченное скалярное произведение (3.4.0)
 
 ~~~python
@@ -7763,6 +7776,7 @@ python3 tests/treelib_conformance.py --wheel-dir /path/to/verified/wheels --tree
 python3 tests/xarray_conformance.py --wheel-dir /path/to/verified/wheels --xarray-reference-dir /path/to/verified/xarray --numpy-reference-dir /path/to/verified/numpy --pandas-reference-dir /path/to/verified/pandas --packaging-reference-dir /path/to/verified/packaging --dateutil-reference-dir /path/to/verified/dateutil --six-reference-dir /path/to/verified/six
 python3 tests/einops_conformance.py --wheel-dir /path/to/verified/wheels --einops-reference-dir /path/to/verified/einops --numpy-reference-dir /path/to/verified/numpy
 python3 tests/opt_einsum_conformance.py --wheel-dir /path/to/verified/wheels --opt-einsum-reference-dir /path/to/verified/opt_einsum --numpy-reference-dir /path/to/verified/numpy
+python3 tests/sparse_conformance.py --wheel-dir /path/to/verified/wheels --sparse-reference-dir /path/to/verified/sparse --numpy-reference-dir /path/to/verified/numpy --numba-reference-dir /path/to/verified/numba --llvmlite-reference-dir /path/to/verified/llvmlite
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
