@@ -5181,5 +5181,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 243,
+    "module": "networkx",
+    "filename": "243_networkx.py",
+    "expected_stdout": "['B', 'A'] 2\n",
+    "notes": "соседи вершины графа",
+    "fixture_requirements": [],
+    "first_api": "Strict native Graph/add_edge/list(neighbors)",
+    "distribution": "networkx",
+    "reference_version": "3.7",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 243,
+      "module": "networkx",
+      "source_sha256": "60bb8ee5a5a8749745181c80a2cd4deef6b6dd6c988099ebb36ecda6c017b3d9",
+      "compiler_sha256": "93b78beb011f30e66668875038a8d3a2a5d32941e31cd39ba4ae90d4278735eb",
+      "rust_sha256": "e2f5eefdcd0ea5ec971d074ccd01a769063a6a8757707370b78e9520935c8991",
+      "stdout_sha256": "7637e0a8f5a663db0fb0d1c3dcb2dd93dc390f7b2244e830a4d632327db5ac5e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

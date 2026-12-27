@@ -5955,6 +5955,20 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## NetworkX: ограниченная упорядоченная смежность (3.7)
+
+~~~python
+import networkx as nx
+g = nx.Graph()
+g.add_edge("A", "B")
+g.add_edge("A", "A")
+print(list(g.neighbors("A")), len(g))
+~~~
+
+Только Graph() без аргументов (до 16 простых прямых верхнеуровневых присваиваний публичным не-builtin именам); псевдонимы разделяют один граф. До 256 отдельных прямых верхнеуровневых вызовов add_edge с двумя позиционными литеральными именами [A-Za-z][A-Za-z0-9_]{0,31}, максимум 64 различных узла на граф. Неориентированные рёбра, порядок первого добавления соседей, повторные/обратные рёбра не меняют порядок, петля один сосед. Только list(именованный_граф.neighbors(литеральный_узел)) с незатенённым list; независимый снимок соседей, неизвестный узел — NetworkXError. len(граф) число узлов; print/str/len снимка и знаковые целые литеральные индексы -64..63. Без сырых итераторов, произвольных узлов, атрибутов/других методов/опций/направленных/мультиграфов, сравнений/правды/печати графа, мутаций снимка, файлов/сети или внешнего runtime.
+
+Эталон: официальный [NetworkX 3.7](https://pypi.org/project/networkx/3.7/) CPython 3.12.16 Linux x86_64: networkx-3.7-py3-none-any.whl SHA-256 e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## OpenCV: ограниченное преобразование BGR в RGB (opencv-python 5.1.0.95)
 
 ~~~python
@@ -7647,6 +7661,7 @@ python3 tests/sklearn_conformance.py --wheel-dir /path/to/verified/wheels --skle
 python3 tests/statsmodels_conformance.py --wheel-dir /path/to/verified/wheels --statsmodels-reference-dir /path/to/verified/statsmodels --numpy-reference-dir /path/to/verified/numpy --scipy-reference-dir /path/to/verified/scipy --pandas-reference-dir /path/to/verified/pandas --patsy-reference-dir /path/to/verified/patsy --packaging-reference-dir /path/to/verified/packaging --dateutil-reference-dir /path/to/verified/dateutil --six-reference-dir /path/to/verified/six
 python3 tests/skimage_conformance.py --wheel-dir /path/to/verified/wheels --skimage-reference-dir /path/to/verified/skimage --numpy-reference-dir /path/to/verified/numpy --scipy-reference-dir /path/to/verified/scipy --networkx-reference-dir /path/to/verified/networkx --lazy-loader-reference-dir /path/to/verified/lazy_loader --packaging-reference-dir /path/to/verified/packaging
 python3 tests/cv2_conformance.py --wheel-dir /path/to/verified/wheels --opencv-reference-dir /path/to/verified/opencv --numpy-reference-dir /path/to/verified/numpy
+python3 tests/networkx_conformance.py --wheel-dir /path/to/verified/wheels --networkx-reference-dir /path/to/verified/networkx
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
