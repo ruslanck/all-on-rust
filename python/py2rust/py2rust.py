@@ -609,6 +609,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "mako": ModuleAdapter({}, {"Template": 1}),
     "mistune": ModuleAdapter({}, {"create_markdown": 0}),
     "bsdiff4": ModuleAdapter({}, {"diff": 2, "patch": 2}),
+    "lark": ModuleAdapter({}, {"Lark": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
     "markdown": ModuleAdapter({}, {"markdown": 1}),
@@ -804,6 +805,7 @@ def capabilities() -> dict:
                 **({"required_use": "len(list(lex(literal, PythonLexer()))) or list(lex(...))[signed literal known in-range index][1] text or str(list(lex(...))[signed literal known in-range index][0]) token type name; exact PythonLexer() no options from pygments.lexers; source ASCII 1..4096 UTF-8 bytes, 1..16 nonblank assignment lines, CRLF/CR normalize LF, optional one terminal LF; lines SP/TAB* lowercase ASCII name [a-z][a-z0-9_]{0,63} excluding hard keywords and fixed special-name roster, SP/TAB* '=' SP/TAB* optional adjacent +/- then canonical decimal 0 or 1..64 digits starting 1..9, SP/TAB*; preserve grouped horizontal whitespace, Name/Operator/Literal.Number.Integer/Text/Text.Whitespace, one LF token each line. Only immediate projections with unshadowed list/len/str; no lexer/generator/list/tuple/token storage, dynamic source, general Python lexer, execution, I/O, options/hooks or other API"} if name == "pygments" else {}),
                 **({"required_use": 'escape(one positional typed ordinary Unicode-scalar str <=4096 UTF-8 bytes) returns bounded immutable distinct Markup; exact & < > apostrophe double-quote escapes, other scalars unchanged; escape(Markup) preserves escaped content without re-escaping (identity unsupported); inferred same-type aliases/rebind, plain str/print/interpolation, len scalar count and truth; str(Markup) loses marker and re-escape obeys ordinary-string cap; reject unsupported constructors, raw safe assertions, objects/__html__/hooks/options, comparisons/identity, concatenation/methods, indexing/iteration, markup templates, rendering, I/O; no general HTML security claim'} if name == "markupsafe" else {}),
                 **({"required_use": 'patch(old_literal,diff(same_old_literal,new_literal)) immediate nested call only; exactly positional ordinary bytes literals 0..256 bytes each and matching old values. Native real BSDIFF40 one positional overlap delta modulo256, extra tail, seek0, standard BZip2 streams with deterministic bounded encoder and strict canonical apply via existing bounded decoder. Restored bytes exact; diff wire need not match upstream optimizer. No standalone diff, arbitrary patch, dynamic data/options/files/network'} if name == "bsdiff4" else {}),
+                **({"required_use": "Lark(exact fixed arithmetic grammar literal,parser='lalr').parse(one ASCII literal expression).pretty() immediate only. Grammar start/sum/product/atom, binary + - * / left associative, usual precedence, parentheses, NUMBER ASCII [0-9]+ lexeme retained, spaces/tabs ignored. Expression<=1024 bytes, 1..16 digits per token, 1..64 number tokens, <=256 total tokens, parentheses depth<=16, bounded output<=32768 bytes exact tree pretty. No evaluation, general grammar/lexer/options/transformers/callbacks/dynamic parse/stored parser/tree/resources/files/network"} if name == "lark" else {}),
                 **({"required_use": 'markdownify(one positional literal Unicode str), exact whole one lowercase strong/b/em/i tag pair, no attrs/nesting/exterior text. Input<=4096 UTF8 bytes, decoded text0..256 scalars, raw ASCII32..126 excluding angle brackets, ampersand, slash/backslash, colon/@, square brackets/backtick; U+00A1..00FF and U+0400..04FF only. Exact nonrecursive entities &amp; &quot; &#39; (no other/raw ampersand). Collapse ASCII space runs, empty/all spaces -> empty, retain one leading/trailing ASCII space for nonempty; wrap core ** for strong/b or * for em/i, escape each * and _ with backslash. Exact static/native parser, no arbitrary HTML, markup/options/nesting, URI/links/resources/dynamic input/kwargs/files/network'} if name == "markdownify" else {}),
                 **({"required_use": "markdown(one positional literal Unicode-scalar str <=4096 UTF-8 bytes); CRLF/CR normalize LF, <=64 normalized lines, blank line 0..3 ASCII spaces; ATX headings col0 1..6 hashes + ASCII space(s) + nonempty plain text, trim body ASCII spaces, optional 1..6 closing hashes after space(s) at line end; plain paragraph lines no indent, <=1 trailing space, group by blank line/heading, preserve soft LF; reject leading -+>= or decimal digits+'. ' in paragraph, inline markup chars #*_backtick[]backslash~, URL-like substrings :// www. mailto: file: http: https: ftp: (case-insensitive), '<' only before ASCII space, '&' only before ASCII space or end (after heading trim); reject controls except LF/CR incl DEL, non-ASCII whitespace, entities, raw HTML, links, extensions/kwargs/dynamic input/other syntax; emit escaped HTML text, no rendering or I/O"} if name == "markdown" else {}),
                 **({"required_use": "immediate GenericTranslator().css_to_xpath(one positional typed str expression); default descendant-or-self:: prefix only; ASCII selector 1..1024 bytes, one compound optional tag identifier or '*', 0..16 class/id qualifiers (at least tag or qualifier), identifiers [A-Za-z_][A-Za-z0-9_-]{0,63}; exact left-associative case-preserving XPath string, literal invalid grammar rejected at translation, dynamic invalid selector native diagnostic; no whitespace/combinators/groups/namespaces/escapes/attributes/pseudo, XPath evaluation, stored translator, kwargs/options or other API"} if name == "cssselect" else {}),
@@ -1201,6 +1203,7 @@ class Compiler:
         self.needs_cssselect2 = False
         self.needs_html2text = False
         self.needs_bsdiff4 = False
+        self.needs_lark = False
         self.needs_markdownify = False
         self.needs_markdown = False
         self.needs_markupsafe = False
@@ -1775,6 +1778,8 @@ class Compiler:
                 self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bsdiff4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "lark" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"lark imports need a public ASCII name not shadowing builtins")
             if binding[0] == "markdownify" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"markdownify imports need a public ASCII name not shadowing builtins")
             if binding[0] == "vobject" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -7480,6 +7485,55 @@ class Compiler:
         return Value(Type.STR,f"py_icalendar::summary({rust_string(wire)}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Attribute) and node.func.attr=="pretty"
+                and isinstance(parsed:=node.func.value,ast.Call)
+                and isinstance(parsed.func,ast.Attribute) and parsed.func.attr=="parse"
+                and isinstance(construct:=parsed.func.value,ast.Call)
+                and self.module_member(construct.func)==("lark","Lark")):
+            invalid="lark requires immediate fixed Lark(grammar,parser='lalr').parse(literal).pretty()"
+            if (node.args or node.keywords or len(parsed.args)!=1 or parsed.keywords
+                    or len(construct.args)!=1 or len(construct.keywords)!=1
+                    or construct.keywords[0].arg!="parser"
+                    or not isinstance(construct.keywords[0].value,ast.Constant)
+                    or construct.keywords[0].value.value!="lalr"):
+                self.error(node,invalid)
+            grammar=construct.args[0]
+            if not isinstance(grammar,ast.Constant) or type(grammar.value) is not str or grammar.value!='start: sum\n?sum: sum "+" product -> add\n    | sum "-" product -> sub\n    | product\n?product: product "*" atom -> mul\n        | product "/" atom -> div\n        | atom\n?atom: NUMBER -> number\n     | "(" sum ")"\nNUMBER: /[0-9]+/\n%ignore /[ \\t]+/\n':
+                self.error(grammar,invalid)
+            source=parsed.args[0]
+            if not isinstance(source,ast.Constant) or type(source.value) is not str:
+                self.error(source,invalid)
+            expression=source.value
+            invalid="lark outside bounded fixed arithmetic grammar"
+            if not expression.isascii() or len(expression)>1024:
+                self.error(source,invalid)
+            i=numbers=tokens=depth=0
+            expect_atom=True
+            while i<len(expression):
+                c=expression[i];i+=1
+                if c in " \t":continue
+                tokens+=1
+                if tokens>256:self.error(source,invalid)
+                if "0"<=c<="9":
+                    if not expect_atom:self.error(source,invalid)
+                    begin=i-1
+                    while i<len(expression) and "0"<=expression[i]<="9":i+=1
+                    numbers+=1
+                    if numbers>64 or i-begin>16:self.error(source,invalid)
+                    expect_atom=False
+                elif c=="(":
+                    depth+=1
+                    if not expect_atom or depth>16:self.error(source,invalid)
+                elif c==")":
+                    if expect_atom or depth==0:self.error(source,invalid)
+                    depth-=1
+                elif c in "+-*/":
+                    if expect_atom:self.error(source,invalid)
+                    expect_atom=True
+                else:self.error(source,invalid)
+            if expect_atom or depth or not numbers:self.error(source,invalid)
+            self.needs_lark=True
+            return Value(Type.STR,f"py_lark::pretty({rust_string(expression)}, {self.location(node)})")
         if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
                 and self.feedparser_entries(node.args[0])):
             if (self.shadowed_builtin("len",scope) or self.declared("len") or self.declared("__builtins__")
@@ -8813,6 +8867,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding == ("lark","Lark"):
+            self.error(node,"lark.Lark requires immediate fixed parse(literal).pretty()")
         if binding == ("markdownify","markdownify"):
             invalid="markdownify outside bounded single emphasis tag grammar"
             if (len(node.args)!=1 or node.keywords or not isinstance(src:=node.args[0],ast.Constant) or type(src.value) is not str):
@@ -11202,6 +11258,7 @@ class Compiler:
                                          (self.needs_cssselect2, "py_cssselect2", "cssselect2.rs"),
                                          (self.needs_markdown, "py_markdown", "markdown.rs"),
                                          (self.needs_markdownify, "py_markdownify", "markdownify.rs"),
+                                         (self.needs_lark, "py_lark", "lark.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

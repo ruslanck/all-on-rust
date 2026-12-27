@@ -5864,6 +5864,65 @@ CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
 Выходной код не требует Python, BZip2 или сторонних
 Rust-библиотек. Windows не проверен.
 
+## lark: фиксированная арифметическая грамматика LALR (1.3.1)
+
+~~~python
+from lark import Lark
+print(Lark('start: sum\n?sum: sum "+" product -> add\n    | sum "-" product -> sub\n    | product\n?product: product "*" atom -> mul\n        | product "/" atom -> div\n        | atom\n?atom: NUMBER -> number\n     | "(" sum ")"\nNUMBER: /[0-9]+/\n%ignore /[ \\t]+/\n', parser='lalr').parse('01 + 2 * (3 - 4) / 0').pretty())
+~~~
+
+Поддерживается только непосредственная форма
+`Lark(exact_grammar_literal, parser='lalr').parse(expression_literal).pretty()`
+через `import lark [as l]`, `from lark import Lark [as L]`.
+Точная строка grammar (с завершающим LF; regex содержит буквальный
+обратный слеш перед t):
+
+~~~text
+start: sum
+?sum: sum "+" product -> add
+    | sum "-" product -> sub
+    | product
+?product: product "*" atom -> mul
+        | product "/" atom -> div
+        | atom
+?atom: NUMBER -> number
+     | "(" sum ")"
+NUMBER: /[0-9]+/
+%ignore /[ \t]+/
+~~~
+
+Нативно строится дерево fixed grammar: `start` и бинарные
+`add/sub/mul/div` с левой ассоциативностью и обычным
+приоритетом, скобки меняют группировку но не добавляют node;
+`number` сохраняет точный текст ASCII-числа включая
+ведущие нули. Реальная рекурсивно-нисходящая обработка
+фиксированных продукций и построение дерева, не
+вычисление выражения (0/0 допустимо). Exact `.pretty()`
+отступы по два пробела, number + TAB + lexeme, LF на каждой
+строке. Результат обычный нативный str.
+
+Один literal ASCII expression до1024 байт; число 1..16
+цифр, всего 1..64 чисел, не более256 meaningful tokens
+(числа, бинарные операторы, скобки), вложенность скобок
+до16; пробелы и TAB игнорируются. Максимум32768 байт
+выхода. Никаких десятичных дробей, unary operators,
+exponent, Unicode digits, newline, других символов/
+продукций, callback/transformer, evaluation, dynamic grammar,
+parser/lexer options (кроме точного parser='lalr'),
+хранения parser/tree, произвольных данных, файлов, сети.
+Статическая полная проверка формы/литерала и независимый
+нативный guard отклоняют ошибочные/overcap формы.
+
+Эталон: официальный [lark 1.3.1](https://pypi.org/project/lark/1.3.1/),
+закреплённое колесо:
+
+- `lark-1.3.1-py3-none-any.whl`, SHA-256 `c629b661023a014c37da873b4ff58a817398d12635d3bbb2c5a03be7fe5d1e12`
+
+CPython 3.12.16 и Rust 1.96 Linux x86_64, debug/optimized.
+Выходной код не требует Python, Lark или сторонних
+Rust-библиотек. Windows не проверен. Не заявлена
+поддержка произвольного LALR/других грамматик.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -7236,6 +7295,7 @@ python3 tests/soupsieve_conformance.py --reference /path/to/soupsieve-4.1.6-py3-
 python3 tests/html5lib_conformance.py --reference /path/to/html5lib-1.1-py2.py3-none-any.whl --six /path/to/six-1.17.0-py2.py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
 python3 tests/cssselect_conformance.py --reference /path/to/cssselect-1.6.0-py3-none-any.whl
 python3 tests/cssselect2_conformance.py --reference /path/to/cssselect2-0.10.1-py3-none-any.whl --tinycss2 /path/to/tinycss2-1.5.1-py3-none-any.whl --webencodings /path/to/webencodings-0.6.1-py3-none-any.whl
+python3 tests/lark_conformance.py --reference /path/to/pinned-lark-wheel-directory
 python3 tests/bsdiff4_conformance.py --reference /path/to/pinned-bsdiff4-wheel-directory
 python3 tests/markdownify_conformance.py --reference /path/to/pinned-markdownify-wheels-directory
 python3 tests/markdown_conformance.py --reference /path/to/markdown-3.11.4-py3-none-any.whl
