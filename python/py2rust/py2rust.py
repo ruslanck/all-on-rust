@@ -615,6 +615,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "parsy": ModuleAdapter({}, {"string": 1}),
     "pycparser": ModuleAdapter({}, {"CParser": 0}),
     "sqlparse": ModuleAdapter({}, {"split": 1}),
+    "sqlglot": ModuleAdapter({}, {"parse_one": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -807,6 +808,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate string(one positional literal Unicode-scalar str).parse(one positional literal Unicode-scalar str), both 0..256 UTF-8 bytes, exact whole match with no normalization, empty allowed. Static and native bounds/match checks; ordinary str result. No stored parser, parse_partial, dynamic input, kwargs, callbacks, combinators, files/network/execution'} if name == "parsy" else {}),
                 **({"required_use": 'immediate zero-argument CParser().parse(one positional literal ASCII str).ext[0].name, exact single uninitialized int declaration plus semicolon; input1..256 ASCII bytes, WS ASCII SP/TAB/LF only, require WS after int, optional WS elsewhere, name lowercase ASCII [a-z][a-z0-9_]{0,63} minus explicit conservative C keyword list; no comments/preprocessing, pointers/arrays/functions/initializers/other AST projections/options/dynamic/stored parser or AST/files/network/compilation/execution of C'} if name == "pycparser" else {}),
                 **({"required_use": 'sqlparse.split(one positional literal ASCII str), input 1..4096 bytes; 1..16 case-insensitive SELECT statements, SP/TAB/LF/CR whitespace only outside quotes; SELECT requires WS followed by exactly one unsigned 1..16 digit literal or single-quoted payload of 0..128 logical units (printable ASCII except single quote/backslash, doubled single quote counts one); optional whitespace before semicolon; semicolon required between statements, final optional; preserves exact statement spelling and interior spaces/semicolon, trims surrounding whitespace. Native read-only list[str] print/len/integer indexing/iteration/equality of same type. No comments outside quotes, other SQL syntax, dynamic input, kwargs/options, mutation, I/O/database/network/SQL execution'} if name == "sqlparse" else {}),
+                **({"required_use": 'immediate sqlglot.parse_one(one positional literal ASCII str).sql() with default dialect and no options, input 1..512 bytes. Exactly SELECT column FROM table with case-insensitive keywords, WS SP/TAB/LF/CR only, require WS between tokens, optional one trailing semicolon and surrounding WS. Column one ASCII letter or col_ followed by 1..28 ASCII letters/digits/underscores or id/name/age/price; table one ASCII letter or tbl_ followed by 1..28 ASCII letters/digits/underscores or users/customers/orders/items; identifier rules ASCII case-insensitive, exact identifier case preserved. Canonical string SELECT <column> FROM <table>, no semicolon. No stored AST, other dialects/options, additional grammar, dynamic input, files/network/database/SQL execution'} if name == "sqlglot" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1218,6 +1220,7 @@ class Compiler:
         self.needs_parsy = False
         self.needs_pycparser = False
         self.needs_sqlparse = False
+        self.needs_sqlglot = False
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1805,6 +1808,8 @@ class Compiler:
                 self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bsdiff4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "sqlglot" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"sqlglot imports need a public ASCII name not shadowing builtins")
             if binding[0] == "sqlparse" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"sqlparse imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pycparser" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -7685,6 +7690,18 @@ class Compiler:
             if expect_atom or depth or not numbers:self.error(source,invalid)
             self.needs_lark=True
             return Value(Type.STR,f"py_lark::pretty({rust_string(expression)}, {self.location(node)})")
+        if (isinstance(node.func,ast.Attribute) and isinstance(parsed:=node.func.value,ast.Call)
+                and self.module_member(parsed.func)==("sqlglot","parse_one")):
+            invalid="sqlglot requires immediate parse_one(literal simple SELECT column FROM table).sql()"
+            if (node.func.attr!="sql" or node.args or node.keywords or len(parsed.args)!=1 or parsed.keywords
+                    or not isinstance(src:=parsed.args[0],ast.Constant) or type(src.value) is not str):
+                self.error(node,invalid)
+            s=src.value
+            if (not s.isascii() or not 1<=len(s)<=512
+                    or re.fullmatch(r"[ \t\r\n]*SELECT[ \t\r\n]+(?:[A-Z]|col_[A-Z0-9_]{1,28}|id|name|age|price)[ \t\r\n]+FROM[ \t\r\n]+(?:[A-Z]|tbl_[A-Z0-9_]{1,28}|users|customers|orders|items)[ \t\r\n]*;?[ \t\r\n]*",s,re.ASCII|re.IGNORECASE) is None):
+                self.error(src,invalid)
+            self.needs_sqlglot=True
+            return Value(Type.STR,f"py_sqlglot::canonical({rust_string(s)}, {self.location(node)})")
         if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
                 and self.feedparser_entries(node.args[0])):
             if (self.shadowed_builtin("len",scope) or self.declared("len") or self.declared("__builtins__")
@@ -9018,6 +9035,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding == ("sqlglot","parse_one"):
+            self.error(node,"sqlglot requires immediate parse_one(literal simple SELECT column FROM table).sql()")
         if binding == ("sqlparse","split"):
             invalid="sqlparse.split requires one literal bounded simple SELECT statement sequence"
             if (len(node.args)!=1 or node.keywords or not isinstance(src:=node.args[0],ast.Constant) or type(src.value) is not str):
@@ -9765,6 +9784,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "sqlglot" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with sqlglot require an unshadowed __annotations__")
             if any(mod == "sqlparse" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with sqlparse require an unshadowed __annotations__")
             if any(mod == "pycparser" for mod, _ in self.imports.values()):
@@ -11458,6 +11479,7 @@ class Compiler:
                                          (self.needs_parsy, "py_parsy", "parsy.rs"),
                                          (self.needs_pycparser, "py_pycparser", "pycparser.rs"),
                                          (self.needs_sqlparse, "py_sqlparse", "sqlparse.rs"),
+                                         (self.needs_sqlglot, "py_sqlglot", "sqlglot.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

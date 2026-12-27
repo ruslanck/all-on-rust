@@ -5955,6 +5955,17 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## sqlglot: канонизация простого SELECT (30.41.0)
+
+~~~python
+import sqlglot
+print(sqlglot.parse_one(" select a from t; ").sql())
+~~~
+
+Только непосредственный вызов parse_one с одним позиционным литералом ASCII 1..512 байт, затем .sql() без аргументов (диалект по умолчанию). Ровно SELECT column FROM table, ключевые слова без учёта регистра, пробельные символы SP/TAB/LF/CR, между словами хотя бы один, необязательная единственная завершающая точка с запятой и внешние пробелы. Допустимое имя колонки: одна латинская буква, col_ + 1..28 латинских букв/цифр/подчёркиваний либо id/name/age/price; таблицы: одна латинская буква, tbl_ + 1..28 латинских букв/цифр/подчёркиваний либо users/customers/orders/items. Правила без учёта регистра, вывод сохраняет регистр идентификаторов. Каноническая строка SELECT column FROM table с одним пробелом между токенами, без точки с запятой. Нет сохранённого AST, псевдонимов, дополнительных SQL конструкций, динамики, опций/других диалектов, базы, файлов или сети; SQL не исполняется.
+
+Эталон: официальный [sqlglot 30.41.0](https://pypi.org/project/sqlglot/30.41.0/), wheel SHA-256 fe974bf4560d68a748c2defe14eba2873af6308a16fb43aa482d7539d86ae502. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## sqlparse: разделение простых строк SELECT (0.6.1)
 
 ~~~python
@@ -7393,6 +7404,7 @@ python3 tests/parsimonious_conformance.py --reference /path/to/pinned-parsimonio
 python3 tests/parsy_conformance.py --reference /path/to/parsy-2.2-py3-none-any.whl
 python3 tests/pycparser_conformance.py --reference /path/to/pycparser-3.12-py3-none-any.whl
 python3 tests/sqlparse_conformance.py --reference /path/to/sqlparse-0.6.1-py3-none-any.whl
+python3 tests/sqlglot_conformance.py --reference /path/to/sqlglot-30.41.0-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
