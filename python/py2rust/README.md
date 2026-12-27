@@ -5955,6 +5955,21 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## Polars: nullable Int64 Series, sum и to_list (2.2.0)
+
+~~~python
+import polars as pl
+a = pl.Series([1, None, 2], dtype=pl.Int64)
+print(a.sum())
+items = a.to_list()
+print(items, len(items))
+print(items[1] is None)
+~~~
+
+Только Series с одним позиционным литералом плоского списка 0..256 значений signed64 или None и явным dtype=прямой импортированный polars.Int64. Числовые литералы с одним необязательным унарным +/-, без bool, динамических данных, кортежей, дополнительных dtype/опций/имени. Read-only nullable буфер, разрешены хранение и псевдонимы, len, только sum() и to_list() без аргументов. Сумма пропускает None и циклически переполняется по модулю 2^64 с обычным целым результатом; пустая серия и серия из одних None дают ноль. to_list сохраняет порядок и None, ограниченный список только для чтения: печать/str/len/bool, целочисленная индексация, прямой for. Элемент int или None: печать/str/bool/int (int(None) выдаёт TypeError), проверка is None/is not None. Нет мутаций, других операций/сравнений списка, форматирования/истинности/индексации/свойств серии, других методов или dtype, полного движка Polars, внешнего исполнения, файлов/сети.
+
+Эталон: официальный [Polars 2.2.0](https://pypi.org/project/polars/2.2.0/) wheel SHA-256 892770de126ceb0233e7dee9084c69bd49dd3c8939f90c4a53eb7b5dc735d60f, runtime32 CPython ABI3 Linux x86_64 4e5aea725db862ebbaf7f54511d0b2a89b40c8e8fcf6b4ba8cd61331579c9ba9, CPython 3.12.16. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## pandas: nullable Int64 Series и sum(skipna=True) (3.1.2)
 
 ~~~python
@@ -7461,6 +7476,7 @@ python3 tests/dotenv_conformance.py --reference /path/to/python_dotenv-1.2.5-py3
 python3 tests/numpy_conformance.py --reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/scipy_conformance.py --reference /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/scipy-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/pandas_conformance.py --reference /path/to/pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/pandas-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel --dateutil-reference /path/to/python_dateutil-2.9.0.post0-py2.py3-none-any.whl --dateutil-reference-dir /path/to/verified/extracted/dateutil-wheel --six-reference /path/to/six-1.17.0-py2.py3-none-any.whl --six-reference-dir /path/to/verified/extracted/six-wheel
+python3 tests/polars_conformance.py --reference /path/to/polars-2.2.0-py3-none-any.whl --reference-dir /path/to/verified/extracted/polars-wheel --runtime-reference /path/to/polars_runtime_32-2.2.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl --runtime-reference-dir /path/to/verified/extracted/runtime-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

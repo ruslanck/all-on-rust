@@ -134,6 +134,9 @@ class Type(Enum):
     NUMPY_SCALAR = ("numpy int64 scalar", "py_numpy::Scalar")
     PANDAS_SERIES = ("pandas nullable Int64 Series", "py_pandas::Series")
     PANDAS_SCALAR = ("pandas Int64 sum scalar", "py_pandas::Scalar")
+    POLARS_SERIES = ("polars nullable Int64 Series", "py_polars::Series")
+    POLARS_LIST = ("polars list[int or None]", "py_polars::List")
+    POLARS_CELL = ("polars int or None cell", "py_polars::Cell")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -626,6 +629,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "numpy": ModuleAdapter({}, {"array": 1, "int64": 1, "sum": 1}),
     "scipy": ModuleAdapter({}, {"expit": 1}),
     "pandas": ModuleAdapter({}, {"Series": 1}),
+    "polars": ModuleAdapter({}, {"Series": 1, "Int64": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -823,6 +827,7 @@ def capabilities() -> dict:
                 **({"required_use": 'array(one positional literal flat list[0..256 signed64 int], dtype=direct imported numpy.int64) exactly one required dtype keyword; ordinary int constants with optional one unary +/- only, no bool, dynamic list, tuple, nested arrays or other options. Native read-only stored or immediate 1D buffer; len(array), .shape one-field tuple (print/str/len/truth/int index), .sum(dtype=numpy.int64) or sum(array,dtype=numpy.int64) only, same imported dtype marker, full modular two-complement signed64 addition, zero for empty array. Native int64 scalar print/str/int/bool only. No array formatting/truth/index/mutation, scalar arithmetic, comparisons, other dtypes/shapes/options, dtype marker use outside dtype keyword, broadcasting, external NumPy/runtime/files/network'} if name == "numpy" else {}),
                 **({"required_use": 'immediate scipy.special.expit(numpy.array(one positional literal flat list[0..256 finite f64 floats], dtype=direct module numpy.float64)) with no expit kwargs, exact dtype keyword; ordinary finite float literals with optional unary +/- only, no int/bool, no separately stored float64 array or expit result. Immediate len(result), result.shape[known literal 0/-1], float(result[one signed literal int128 index]) only, unshadowed builtins, native full f64 buffer and 1/(1+exp(-x)) matching pinned Linux overflow-to-zero behavior; ordinary int/float projections; numeric verification <=4 ULP for nonzero finite values, exact zero equivalence, no exact text claim beyond stable golden. NumPy2.5.5 cp312 x86_64 reference only, no broad NumPy changes. No other dtype/options/dynamic values/other SciPy methods/general ndarray/mutation/files/network/external SciPy runtime'} if name == "scipy" else {}),
                 **({"required_use": "Series(one positional flat literal list[0..256 signed64 int constants or None], dtype='Int64') exactly one required dtype keyword, ordinary int constants with optional single unary +/- or literal None; no bool, dynamic list, tuple, index/options. Native read-only stored or immediate nullable integer series (aliases allowed), len and .sum(skipna=True) exactly one required literal True keyword; skip None and wrap signed64 addition modulo 2^64, empty/all-null zero. Result int64 scalar print/str/int/bool only. No series formatting/truth/index/attributes/mutation, scalar arithmetic/comparisons, other dtype/options/methods, external pandas/NumPy runtime/files/network"} if name == "pandas" else {}),
+                **({"required_use": 'Series(one positional flat literal list[0..256 signed64 int constants or None],dtype=direct imported polars.Int64), exactly one required dtype keyword, ordinary int constants with optional single unary +/- or literal None; no bool, dynamic list, tuple, name/options. Native read-only stored or immediate nullable Series, aliases; len, zero-arg sum (ordinary int, skip None, modular signed64 wrap, empty/all-null zero), zero-arg to_list read-only snapshot preserving all values and order. List print/str/len/bool, typed integer indices (negative allowed), direct ordered for; cell int/None union print/str/bool/int (None conversion raises TypeError) and identity with None only. No mutation, general list operations, other comparisons, Series formatting/truth/index/attributes, dtype marker outside dtype option, other Polars methods or engine/external runtime/files/network'} if name == "polars" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1044,6 +1049,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.POLARS_SERIES,Type.POLARS_LIST,Type.POLARS_CELL):
+            self.compiler.error(name,"cannot use polars values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.PANDAS_SERIES,Type.PANDAS_SCALAR):
             self.compiler.error(name,"cannot use pandas values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.NUMPY_ARRAY,Type.NUMPY_SHAPE,Type.NUMPY_SCALAR):
@@ -1243,6 +1250,7 @@ class Compiler:
         self.needs_numpy = False
         self.needs_scipy = False
         self.needs_pandas = False
+        self.needs_polars = False
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1842,6 +1850,8 @@ class Compiler:
                 name="scipy"
             if binding[0] == "scipy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"scipy imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "polars" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"polars imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pandas" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"pandas imports need a public ASCII name not shadowing builtins")
             if binding[0] == "numpy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2596,6 +2606,7 @@ class Compiler:
                     self.error(node, "only yarl URL.path and URL.query are supported")
                 kind = Type.STR if node.attr == "path" else Type.YARL_QUERY
                 return Value(kind, f"({obj.text}).{node.attr}()")
+            if obj.kind==Type.POLARS_SERIES:self.error(node,"polars Series attributes are outside bounded subset")
             if obj.kind==Type.PANDAS_SERIES:self.error(node,"pandas Series attributes are outside bounded subset")
             if obj.kind==Type.NUMPY_ARRAY:
                 if node.attr!="shape":self.error(node,"numpy array exposes only shape and sum(dtype=int64)")
@@ -2863,6 +2874,11 @@ class Compiler:
                 if isinstance(key,ast.Slice):self.error(node,"numpy shape slices are unsupported")
                 idx=self.require(self.expr(key,scope),Type.INT,key)
                 return Value(Type.INT,f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind==Type.POLARS_SERIES:self.error(node,"polars Series element indexing is unsupported")
+            if obj.kind==Type.POLARS_LIST:
+                if isinstance(key,ast.Slice):self.error(node,"polars list slices are unsupported")
+                idx=self.require(self.expr(key,scope),Type.INT,key)
+                return Value(Type.POLARS_CELL,f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind==Type.PANDAS_SERIES:self.error(node,"pandas Series element indexing is unsupported")
             if obj.kind==Type.NUMPY_ARRAY:self.error(node,"numpy array element indexing is unsupported")
             if obj.kind == Type.DOTENV_MAP:
@@ -2968,6 +2984,9 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind==Type.POLARS_SERIES:self.error(node,"polars Series truth is outside bounded subset")
+        if value.kind==Type.POLARS_LIST:return f"({s}).len()!=0"
+        if value.kind==Type.POLARS_CELL:return f"({s}).truth()"
         if value.kind==Type.PANDAS_SERIES:self.error(node,"pandas Series truth is outside bounded subset")
         if value.kind==Type.PANDAS_SCALAR:return f"({s}).truth()"
         if value.kind==Type.NUMPY_ARRAY:self.error(node,"numpy array truth is outside bounded subset")
@@ -3043,6 +3062,8 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind==Type.POLARS_SERIES:self.error(node,"polars Series formatting is unsupported")
+        if value.kind in (Type.POLARS_LIST,Type.POLARS_CELL):return f"({value.text}).text()"
         if value.kind==Type.PANDAS_SERIES:self.error(node,"pandas Series formatting is unsupported")
         if value.kind==Type.PANDAS_SCALAR:return f"({value.text}).text()"
         if value.kind==Type.NUMPY_ARRAY:self.error(node,"numpy array formatting is unsupported")
@@ -3246,6 +3267,14 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if any(k in (Type.POLARS_SERIES,Type.POLARS_LIST) for k in (left.kind,right.kind)):
+            self.error(node,"polars Series/list comparisons and membership are unsupported")
+        if Type.POLARS_CELL in (left.kind,right.kind):
+            if not isinstance(op,(ast.Is,ast.IsNot)) or {left.kind,right.kind}!={Type.POLARS_CELL,Type.NONE}:
+                self.error(node,"polars cell supports only identity with None")
+            test=(f"{{ let c={left.text}; let _={right.text}; c.is_none() }}"
+                  if left.kind==Type.POLARS_CELL else f"{{ let _={left.text}; ({right.text}).is_none() }}")
+            return Value(Type.BOOL,f"!({test})" if isinstance(op,ast.IsNot) else test)
         if any(k in (Type.PANDAS_SERIES,Type.PANDAS_SCALAR) for k in (left.kind,right.kind)):
             self.error(node,"pandas value comparisons and membership are unsupported")
         if any(k in (Type.NUMPY_ARRAY,Type.NUMPY_SHAPE,Type.NUMPY_SCALAR) for k in (left.kind,right.kind)):
@@ -3793,6 +3822,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if arg.kind in (Type.POLARS_SERIES,Type.POLARS_LIST):return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind==Type.PANDAS_SERIES:return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.NUMPY_ARRAY,Type.NUMPY_SHAPE):return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.QRMATRIX,Type.QRROW):
@@ -3819,6 +3849,7 @@ class Compiler:
             value = self.require(arg, Type.FLOAT, node.args[0])
             return Value(Type.FLOAT, f"({value}).abs()")
         if name == "int":
+            if arg.kind==Type.POLARS_CELL:return Value(Type.INT,f"({arg.text}).integer({loc})")
             if arg.kind==Type.PANDAS_SCALAR:return Value(Type.INT,f"({arg.text}).integer()")
             if arg.kind==Type.NUMPY_SCALAR:return Value(Type.INT,f"({arg.text}).integer()")
             if arg.kind in (Type.INT, Type.CALENDAR_DAY):
@@ -9171,6 +9202,38 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("polars","Int64"):
+            self.error(node,"polars.Int64 is supported only as explicit dtype marker")
+        if binding==("polars","Series"):
+            invalid="polars.Series requires a flat literal signed64 int/None list (0..256) with explicit dtype=polars.Int64"
+            if (len(node.args)!=1 or len(node.keywords)!=1 or node.keywords[0].arg!="dtype"
+                    or self.module_member(node.keywords[0].value)!=("polars","Int64")
+                    or not isinstance(src:=node.args[0],ast.List) or len(src.elts)>256):
+                self.error(node,invalid)
+            values=[]
+            for item in src.elts:
+                if isinstance(item,ast.Constant) and item.value is None:
+                    values.append("None");continue
+                factor=1;literal=item
+                if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                    factor=-1 if isinstance(item.op,ast.USub) else 1;literal=item.operand
+                if not isinstance(literal,ast.Constant) or type(literal.value) is not int:
+                    self.error(item,invalid)
+                n=factor*literal.value
+                if not -(1<<63)<=n<(1<<63):self.error(item,invalid)
+                values.append(f"Some({n}_i128)")
+            self.needs_polars=True
+            return Value(Type.POLARS_SERIES,f"py_polars::series(&[{', '.join(values)}], {self.location(node)})")
+        if (isinstance(node.func,ast.Attribute)
+                and ((isinstance(receiver_node:=node.func.value,ast.Name)
+                      and receiver_node.id in scope.variables and scope.variables[receiver_node.id].kind==Type.POLARS_SERIES)
+                     or (isinstance(receiver_node,ast.Call)
+                         and self.module_member(receiver_node.func)==("polars","Series")))):
+            if node.func.attr not in ("sum","to_list") or node.args or node.keywords:
+                self.error(node,"polars Series supports only zero-argument sum() and to_list()")
+            series=self.require(self.expr(receiver_node,scope),Type.POLARS_SERIES,receiver_node)
+            kind=Type.INT if node.func.attr=="sum" else Type.POLARS_LIST
+            return Value(kind,f"({series}).{node.func.attr}()")
         if binding == ("pandas","Series"):
             invalid="pandas.Series requires a flat literal signed64 int/None list (0..256) with explicit dtype='Int64'"
             if (len(node.args)!=1 or len(node.keywords)!=1 or node.keywords[0].arg!="dtype"
@@ -10012,6 +10075,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "polars" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with polars require an unshadowed __annotations__")
             if any(mod == "pandas" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with pandas require an unshadowed __annotations__")
             if any(mod == "scipy" for mod, _ in self.imports.values()):
@@ -10356,6 +10421,16 @@ class Compiler:
               and scope.variables[call.id].kind == Type.TRACEBACK_LINES)):
             iterator = f"({self.expr(call, scope).text}).cells()"
             kind = Type.STR
+        elif ((isinstance(call,ast.Name) and call.id in scope.variables
+               and scope.variables[call.id].kind==Type.POLARS_LIST)
+              or (isinstance(call,ast.Call) and isinstance(call.func,ast.Attribute)
+                  and call.func.attr=="to_list"
+                  and ((isinstance(recv:=call.func.value,ast.Name) and recv.id in scope.variables
+                        and scope.variables[recv.id].kind==Type.POLARS_SERIES)
+                       or (isinstance(recv,ast.Call) and self.module_member(recv.func)==("polars","Series"))))):
+            values=self.require(self.expr(call,scope),Type.POLARS_LIST,call)
+            iterator=f"({values}).cells()"
+            kind=Type.POLARS_CELL
         elif (binding == ("dotenv","dotenv_values") or (isinstance(call,ast.Name) and call.id in scope.variables
               and scope.variables[call.id].kind == Type.DOTENV_MAP)):
             iterator=f"({self.expr(call,scope).text}).keys()"
@@ -11724,6 +11799,7 @@ class Compiler:
                                          (self.needs_numpy, "py_numpy", "numpy.rs"),
                                          (self.needs_scipy, "py_scipy", "scipy.rs"),
                                          (self.needs_pandas, "py_pandas", "pandas.rs"),
+                                         (self.needs_polars, "py_polars", "polars.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
