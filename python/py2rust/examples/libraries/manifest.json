@@ -5137,5 +5137,27 @@
       "stdout_sha256": "72fb737f459cc5901e484897ca4860e57cb11210ead094ad2255ca7d464270a5",
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     }
+  },
+  {
+    "rank": 241,
+    "module": "skimage",
+    "filename": "241_skimage.py",
+    "expected_stdout": "2 0.2125\n",
+    "notes": "преобразование RGB в оттенки серого",
+    "fixture_requirements": [],
+    "first_api": "Strict native literal H×W×3 RGB float64 rgb2gray",
+    "distribution": "scikit-image",
+    "reference_version": "0.26.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 241,
+      "module": "skimage",
+      "source_sha256": "0554dc450f7f3f6dc4bb79edebc02f96bcf11206b7da8ab6154af165c81c0111",
+      "compiler_sha256": "7b1bb9743cb35d0e439213c92e6ecf8a42bfc0ccec4de61c4f9fb75d4548cda2",
+      "rust_sha256": "85efc13da416ce79211528aac2052e4830bc61cfe356bf8c14462879a8ddbef9",
+      "stdout_sha256": "d5a9f735666662253d9a41aef3286fb42781c81604125ae55a7f0abcd350511e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
