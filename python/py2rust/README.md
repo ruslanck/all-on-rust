@@ -5955,6 +5955,20 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## PyArrow: nullable int64 Array и to_pylist (26.0.1)
+
+~~~python
+import pyarrow as pa
+a = pa.array([1, None, 2], type=pa.int64())
+items = a.to_pylist()
+print(items, len(a))
+print(items[1] is None)
+~~~
+
+Только array с одним позиционным литералом плоского списка 0..256 значений signed64 или None и явным type=прямой импортированный pyarrow.int64() без аргументов. Числовые литералы с одним необязательным унарным +/-, без bool, динамических данных, кортежей, дополнительных type/опций/mask/size. Read-only int64 буфер с bitmap валидности (младший бит первого байта соответствует первому значению), разрешены хранение и псевдонимы, len и только to_pylist() без аргументов. Нативный снимок списка сохраняет порядок и None: печать/str/len/bool, целочисленная индексация, прямой for. Элемент int или None: печать/str/bool/int (int(None) выдаёт TypeError), проверка is None/is not None. Нет мутаций, других операций/сравнений списка, форматирования/истинности/индексации/свойств Array, других методов/типов, форматов Arrow IPC/offset/доступа к буферам, внешнего исполнения, файлов/сети.
+
+Эталон: официальный [PyArrow 26.0.1](https://pypi.org/project/pyarrow/26.0.1/) CPython3.12.16 Linux x86_64 manylinux wheel SHA-256 c718bf97a92a6dea97fd1062c3b9f9e2e83cb9cc926e752289fa4ffff41738f9, NumPy 2.5.5 wheel SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## Polars: nullable Int64 Series, sum и to_list (2.2.0)
 
 ~~~python
@@ -7477,6 +7491,7 @@ python3 tests/numpy_conformance.py --reference /path/to/numpy-2.5.5-cp312-cp312-
 python3 tests/scipy_conformance.py --reference /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/scipy-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/pandas_conformance.py --reference /path/to/pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/pandas-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel --dateutil-reference /path/to/python_dateutil-2.9.0.post0-py2.py3-none-any.whl --dateutil-reference-dir /path/to/verified/extracted/dateutil-wheel --six-reference /path/to/six-1.17.0-py2.py3-none-any.whl --six-reference-dir /path/to/verified/extracted/six-wheel
 python3 tests/polars_conformance.py --reference /path/to/polars-2.2.0-py3-none-any.whl --reference-dir /path/to/verified/extracted/polars-wheel --runtime-reference /path/to/polars_runtime_32-2.2.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl --runtime-reference-dir /path/to/verified/extracted/runtime-wheel
+python3 tests/pyarrow_conformance.py --reference /path/to/pyarrow-26.0.1-cp312-cp312-manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/pyarrow-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
