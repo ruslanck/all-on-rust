@@ -5955,6 +5955,19 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## pandas: nullable Int64 Series и sum(skipna=True) (3.1.2)
+
+~~~python
+import pandas as pd
+a = pd.Series([1, None, 2], dtype="Int64")
+print(len(a))
+print(a.sum(skipna=True))
+~~~
+
+Только Series с одним позиционным литералом плоского списка 0..256 значений signed64 или None и явным dtype="Int64" (точный регистр). Числовые литералы с одним необязательным унарным +/-, без bool, динамических данных, кортежей, дополнительных dtype/опций/индексов. Read-only nullable буфер, разрешены хранение и псевдонимы, len и только .sum(skipna=True) с одним явным литеральным аргументом True. Сумма пропускает None и циклически переполняется по модулю 2^64 с результатом signed64. Пустая серия и серия из одних None дают ноль. Скаляр результата int64 поддерживает печать/str/int/bool без других операций. Нет форматирования/истинности/индексации/мутации серии, её свойств, сравнений и арифметики скаляров, других методов, общей поддержки pandas/NumPy, файлов/сети или внешнего исполнения.
+
+Эталон: официальный [pandas 3.1.2](https://pypi.org/project/pandas/3.1.2/) CPython3.12.16 Linux x86_64 manylinux wheel SHA-256 fd9db4e343bdea7949c1daa8c532839ebf3ab00176b435b51cd8528af1e3d045, NumPy 2.5.5 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507, python-dateutil 2.9.0.post0 a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427, six 1.17.0 4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## SciPy: ограниченная логистическая функция expit (1.18.1)
 
 ~~~python
@@ -7447,6 +7460,7 @@ python3 tests/sqlglot_conformance.py --reference /path/to/sqlglot-30.41.0-py3-no
 python3 tests/dotenv_conformance.py --reference /path/to/python_dotenv-1.2.5-py3-none-any.whl
 python3 tests/numpy_conformance.py --reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/scipy_conformance.py --reference /path/to/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/scipy-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
+python3 tests/pandas_conformance.py --reference /path/to/pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/pandas-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel --dateutil-reference /path/to/python_dateutil-2.9.0.post0-py2.py3-none-any.whl --dateutil-reference-dir /path/to/verified/extracted/dateutil-wheel --six-reference /path/to/six-1.17.0-py2.py3-none-any.whl --six-reference-dir /path/to/verified/extracted/six-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
