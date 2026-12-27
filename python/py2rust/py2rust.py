@@ -140,6 +140,8 @@ class Type(Enum):
     PYARROW_ARRAY = ("pyarrow nullable int64 Array", "py_pyarrow::Array")
     PYARROW_LIST = ("pyarrow list[int or None]", "py_pyarrow::List")
     PYARROW_CELL = ("pyarrow int or None cell", "py_pyarrow::Cell")
+    DUCKDB_ROWS = ("duckdb one-row result list", "py_duckdb::Rows")
+    DUCKDB_ROW = ("duckdb one-int tuple", "py_duckdb::Row")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -634,6 +636,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pandas": ModuleAdapter({}, {"Series": 1}),
     "polars": ModuleAdapter({}, {"Series": 1, "Int64": 0}),
     "pyarrow": ModuleAdapter({}, {"array": 1, "int64": 0}),
+    "duckdb": ModuleAdapter({}, {"connect": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -833,6 +836,7 @@ def capabilities() -> dict:
                 **({"required_use": "Series(one positional flat literal list[0..256 signed64 int constants or None], dtype='Int64') exactly one required dtype keyword, ordinary int constants with optional single unary +/- or literal None; no bool, dynamic list, tuple, index/options. Native read-only stored or immediate nullable integer series (aliases allowed), len and .sum(skipna=True) exactly one required literal True keyword; skip None and wrap signed64 addition modulo 2^64, empty/all-null zero. Result int64 scalar print/str/int/bool only. No series formatting/truth/index/attributes/mutation, scalar arithmetic/comparisons, other dtype/options/methods, external pandas/NumPy runtime/files/network"} if name == "pandas" else {}),
                 **({"required_use": 'Series(one positional flat literal list[0..256 signed64 int constants or None],dtype=direct imported polars.Int64), exactly one required dtype keyword, ordinary int constants with optional single unary +/- or literal None; no bool, dynamic list, tuple, name/options. Native read-only stored or immediate nullable Series, aliases; len, zero-arg sum (ordinary int, skip None, modular signed64 wrap, empty/all-null zero), zero-arg to_list read-only snapshot preserving all values and order. List print/str/len/bool, typed integer indices (negative allowed), direct ordered for; cell int/None union print/str/bool/int (None conversion raises TypeError) and identity with None only. No mutation, general list operations, other comparisons, Series formatting/truth/index/attributes, dtype marker outside dtype option, other Polars methods or engine/external runtime/files/network'} if name == "polars" else {}),
                 **({"required_use": 'array(one positional flat literal list[0..256 signed64 int constants or None],type=direct imported zero-argument pyarrow.int64()), exactly one required type keyword, ordinary int constants with optional single unary +/- or literal None; no bool, dynamic list, tuple, size/mask/options. Native read-only stored or immediate nullable int64 Array, aliases, dense signed64 data plus LSB validity bitmap, len and zero-arg to_pylist read-only snapshot preserving all values/order. List print/str/len/bool, typed integer indices (negative allowed), direct ordered for; cell int/None union print/str/bool/int (None conversion raises TypeError) and identity with None only. No mutation, general list operations, other comparisons, Array formatting/truth/index/attributes, dtype marker outside type option, other Arrow methods/types/offsets/buffers/IPC/files/network or external runtime'} if name == "pyarrow" else {}),
+                **({"required_use": "immediate duckdb.connect(one positional literal ':memory:').execute(exact literal 'SELECT ?', literal one-element list of signed64 int).fetchall(), no keywords/options, ordinary integer literal with optional one unary +/- only, no bool/None/tuple/dynamic data. Exact case/spacing, one read-only parameter-only SELECT placeholder; independent native checked projection, never interprets or executes SQL. Read-only result list of one tuple containing one ordinary int, stored result/row and aliases, print/str/len/bool/typed integer indexing/direct ordered for on list and tuple; no mutation/comparisons/general list/tuple operations. No stored connection/results cursor, other SQL, actual database, runtime DuckDB/files/network/extensions"} if name == "duckdb" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1054,6 +1058,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):
+            self.compiler.error(name,"cannot use duckdb values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.PYARROW_ARRAY,Type.PYARROW_LIST,Type.PYARROW_CELL):
             self.compiler.error(name,"cannot use pyarrow values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.POLARS_SERIES,Type.POLARS_LIST,Type.POLARS_CELL):
@@ -1259,6 +1265,7 @@ class Compiler:
         self.needs_pandas = False
         self.needs_polars = False
         self.needs_pyarrow = False
+        self.needs_duckdb = False
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1858,6 +1865,8 @@ class Compiler:
                 name="scipy"
             if binding[0] == "scipy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"scipy imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "duckdb" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"duckdb imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pyarrow" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"pyarrow imports need a public ASCII name not shadowing builtins")
             if binding[0] == "polars" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2885,6 +2894,11 @@ class Compiler:
                 if isinstance(key,ast.Slice):self.error(node,"numpy shape slices are unsupported")
                 idx=self.require(self.expr(key,scope),Type.INT,key)
                 return Value(Type.INT,f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):
+                if isinstance(key,ast.Slice):self.error(node,"duckdb result slices are unsupported")
+                idx=self.require(self.expr(key,scope),Type.INT,key)
+                kind=Type.DUCKDB_ROW if obj.kind==Type.DUCKDB_ROWS else Type.INT
+                return Value(kind,f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind==Type.PYARROW_ARRAY:self.error(node,"pyarrow Array element indexing is unsupported")
             if obj.kind==Type.PYARROW_LIST:
                 if isinstance(key,ast.Slice):self.error(node,"pyarrow list slices are unsupported")
@@ -3000,6 +3014,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return f"{{ let _ = {s}; true }}"
         if value.kind==Type.PYARROW_ARRAY:self.error(node,"pyarrow Array truth is outside bounded subset")
         if value.kind==Type.PYARROW_LIST:return f"({s}).len()!=0"
         if value.kind==Type.PYARROW_CELL:return f"({s}).truth()"
@@ -3081,6 +3096,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return f"({value.text}).text()"
         if value.kind==Type.PYARROW_ARRAY:self.error(node,"pyarrow Array formatting is unsupported")
         if value.kind in (Type.PYARROW_LIST,Type.PYARROW_CELL):return f"({value.text}).text()"
         if value.kind==Type.POLARS_SERIES:self.error(node,"polars Series formatting is unsupported")
@@ -3288,6 +3304,8 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if any(k in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW) for k in (left.kind,right.kind)):
+            self.error(node,"duckdb result comparisons and membership are unsupported")
         if any(k in (Type.PYARROW_ARRAY,Type.PYARROW_LIST) for k in (left.kind,right.kind)):
             self.error(node,"pyarrow Array/list comparisons and membership are unsupported")
         if Type.PYARROW_CELL in (left.kind,right.kind):
@@ -3851,6 +3869,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if arg.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.PYARROW_ARRAY,Type.PYARROW_LIST):return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.POLARS_SERIES,Type.POLARS_LIST):return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind==Type.PANDAS_SERIES:return Value(Type.INT,f"({arg.text}).len()")
@@ -7808,7 +7827,31 @@ class Compiler:
                 or self.shadowed_builtin(name,scope) or self.declared(name)):
             self.error(node,"scipy projections require unshadowed float/len builtins")
 
+    def duckdb_chain(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
+                and isinstance(executed:=node.func.value,ast.Call) and isinstance(executed.func,ast.Attribute)
+                and isinstance(conn:=executed.func.value,ast.Call)
+                and self.module_member(conn.func)==("duckdb","connect"))
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.duckdb_chain(node):
+            invalid="duckdb requires immediate connect(':memory:').execute('SELECT ?', [literal signed64 int]).fetchall()"
+            executed=node.func.value;conn=executed.func.value
+            if (node.func.attr!="fetchall" or node.args or node.keywords
+                    or executed.func.attr!="execute" or len(executed.args)!=2 or executed.keywords
+                    or len(conn.args)!=1 or conn.keywords
+                    or not isinstance(db:=conn.args[0],ast.Constant) or type(db.value) is not str or db.value!=":memory:"
+                    or not isinstance(sql:=executed.args[0],ast.Constant) or type(sql.value) is not str or sql.value!="SELECT ?"
+                    or not isinstance(params:=executed.args[1],ast.List) or len(params.elts)!=1):
+                self.error(node,invalid)
+            item=params.elts[0];literal=item;sign=1
+            if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                sign=-1 if isinstance(item.op,ast.USub) else 1;literal=item.operand
+            if not isinstance(literal,ast.Constant) or type(literal.value) is not int:self.error(item,invalid)
+            n=sign*literal.value
+            if not -(1<<63)<=n<(1<<63):self.error(item,invalid)
+            self.needs_duckdb=True
+            return Value(Type.DUCKDB_ROWS,f"py_duckdb::select({rust_string(db.value)}, {rust_string(sql.value)}, {n}_i128, {self.location(node)})")
         if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
                 and self.scipy_expit(node.args[0])):
             self.scipy_builtin(node,scope,"len")
@@ -9233,6 +9276,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("duckdb","connect"):
+            self.error(node,"duckdb requires immediate connect/execute/fetchall literal parameter projection")
         if binding==("pyarrow","int64"):
             self.error(node,"pyarrow.int64() is supported only as explicit array type marker")
         if binding==("pyarrow","array"):
@@ -10138,6 +10183,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "duckdb" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with duckdb require an unshadowed __annotations__")
             if any(mod == "pyarrow" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with pyarrow require an unshadowed __annotations__")
             if any(mod == "polars" for mod, _ in self.imports.values()):
@@ -10486,6 +10533,15 @@ class Compiler:
               and scope.variables[call.id].kind == Type.TRACEBACK_LINES)):
             iterator = f"({self.expr(call, scope).text}).cells()"
             kind = Type.STR
+        elif ((isinstance(call,ast.Name) and call.id in scope.variables
+               and scope.variables[call.id].kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW))
+              or self.duckdb_chain(call)
+              or (isinstance(call,ast.Subscript) and self.duckdb_chain(call.value))):
+            values=self.expr(call,scope)
+            if values.kind not in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):
+                self.error(call,"duckdb direct for requires result list or row tuple")
+            iterator=f"({values.text}).cells()"
+            kind=Type.DUCKDB_ROW if values.kind==Type.DUCKDB_ROWS else Type.INT
         elif ((isinstance(call,ast.Name) and call.id in scope.variables
                and scope.variables[call.id].kind==Type.PYARROW_LIST)
               or (isinstance(call,ast.Call) and isinstance(call.func,ast.Attribute)
@@ -11876,6 +11932,7 @@ class Compiler:
                                          (self.needs_pandas, "py_pandas", "pandas.rs"),
                                          (self.needs_polars, "py_polars", "polars.rs"),
                                          (self.needs_pyarrow, "py_pyarrow", "pyarrow.rs"),
+                                         (self.needs_duckdb, "py_duckdb", "duckdb.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

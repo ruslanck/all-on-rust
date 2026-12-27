@@ -5955,6 +5955,18 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## DuckDB: ограниченная проекция единственного параметра (2.0.1)
+
+~~~python
+import duckdb
+rows = duckdb.connect(":memory:").execute("SELECT ?", [42]).fetchall()
+print(rows, rows[0], rows[0][0])
+~~~
+
+Только непосредственная цепочка connect(":memory:").execute("SELECT ?", [один литерал signed64 int]).fetchall(), точные литералы ":memory:" и "SELECT ?" с сохранением регистра и пробелов, без иных аргументов/опций. Ровно одна целочисленная константа с одним необязательным унарным +/-, без bool/None, кортежей или динамических данных. Нативная проверка и проекция единственного параметра без разбора или исполнения SQL; результат — список только для чтения из одного кортежа и одного обычного int. Допустимы хранение и псевдонимы результата/строки, печать/str/len/bool, целочисленная индексация (включая отрицательную) и непосредственный for по списку и кортежу. Нет мутаций, сравнений, общей поддержки списков/кортежей, сохранённого соединения/курсора, других SQL, базы, файлов/сети/расширений или внешнего исполнения DuckDB.
+
+Эталон: официальный [DuckDB 2.0.1](https://pypi.org/project/duckdb/2.0.1/) CPython 3.12.16 Linux x86_64 ABI3 manylinux wheel SHA-256 39ffeb136abed770a496e5592a464f18a07b1543e7ddb1ff6453215e179f1647. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## PyArrow: nullable int64 Array и to_pylist (26.0.1)
 
 ~~~python
@@ -7492,6 +7504,7 @@ python3 tests/scipy_conformance.py --reference /path/to/scipy-1.18.1-cp312-cp312
 python3 tests/pandas_conformance.py --reference /path/to/pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/pandas-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel --dateutil-reference /path/to/python_dateutil-2.9.0.post0-py2.py3-none-any.whl --dateutil-reference-dir /path/to/verified/extracted/dateutil-wheel --six-reference /path/to/six-1.17.0-py2.py3-none-any.whl --six-reference-dir /path/to/verified/extracted/six-wheel
 python3 tests/polars_conformance.py --reference /path/to/polars-2.2.0-py3-none-any.whl --reference-dir /path/to/verified/extracted/polars-wheel --runtime-reference /path/to/polars_runtime_32-2.2.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl --runtime-reference-dir /path/to/verified/extracted/runtime-wheel
 python3 tests/pyarrow_conformance.py --reference /path/to/pyarrow-26.0.1-cp312-cp312-manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/pyarrow-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
+python3 tests/duckdb_conformance.py --reference /path/to/duckdb-2.0.1-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/duckdb-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
