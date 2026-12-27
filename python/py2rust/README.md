@@ -5955,6 +5955,18 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## Bottleneck: ограниченное последовательное nanmean f64 (1.6.1)
+
+~~~python
+import numpy as np
+from bottleneck import nanmean
+print(nanmean(np.array([1.0, np.nan, 3.0], dtype=np.float64)))
+~~~
+
+Только непосредственный nanmean(numpy.array(один плоский литеральный список 0..256 конечных float64 или прямой импортированный модуль numpy.nan, dtype=модуль numpy.float64)); один позиционный аргумент nanmean без опций, обычные конечные float-константы с одним необязательным унарным +/-, либо прямой маркер канонического положительного quiet NaN. Без int/bool, бесконечности на входе, динамики, других способов конструирования NaN, осей, сохранённого массива или общей поддержки ndarray. Нативное последовательное сложение binary64 слева направо от +0.0, пропуск NaN и подсчёт непустых элементов, однократное деление на количество; пустой/весь NaN массив возвращает канонический положительный quiet NaN. Сохраняются фактические знаковые нули, субнормальные результаты, переполнение в +/-бесконечность; обычный Python float результат. Проверяются точные двоичные результаты конечных значений и бесконечностей, текст NaN и отдельно канонические биты нативной функции. Нет других редукций, методов или опций, внешнего исполнения или доступа к файлам/сети.
+
+Эталон: официальный [Bottleneck 1.6.1](https://pypi.org/project/bottleneck/1.6.1/) CPython 3.12.16 Linux x86_64 manylinux wheel SHA-256 80efa32021fe3d7978b7e37f8ae99fa26e95309736b4ad7c5c983598c3534c9a, NumPy 2.5.5 wheel SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## NumExpr: ограниченное поэлементное сложение f64 (2.14.2)
 
 ~~~python
@@ -7518,6 +7530,7 @@ python3 tests/polars_conformance.py --reference /path/to/polars-2.2.0-py3-none-a
 python3 tests/pyarrow_conformance.py --reference /path/to/pyarrow-26.0.1-cp312-cp312-manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/pyarrow-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/duckdb_conformance.py --reference /path/to/duckdb-2.0.1-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/duckdb-wheel
 python3 tests/numexpr_conformance.py --reference /path/to/numexpr-2.14.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/numexpr-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
+python3 tests/bottleneck_conformance.py --reference /path/to/bottleneck-1.6.1-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl --reference-dir /path/to/verified/extracted/bottleneck-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
