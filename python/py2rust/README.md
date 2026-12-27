@@ -5955,6 +5955,19 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## OpenCV: ограниченное преобразование BGR в RGB (opencv-python 5.1.0.95)
+
+~~~python
+import numpy as np
+import cv2
+rgb = cv2.cvtColor(np.array([[[1,2,3],[255,0,20]]], dtype=np.uint8), cv2.COLOR_BGR2RGB)
+print(rgb.shape[2], int(rgb[0,0,0]))
+~~~
+
+Только cvtColor с двумя позиционными аргументами: прямой numpy.array из прямоугольного литерального списка H×W×3 с обязательным dtype=импортированный модуль numpy.uint8 и напрямую импортированный символ cv2.COLOR_BGR2RGB. Высота/ширина 1..16, ровно три канала. Обычные целочисленные литералы 0..255 без унарных знаков, bool/float, динамических или сохранённых исходных ndarray. Числовой код 4 вместо символа и другие коды/опции отклоняются. Нативная точная перестановка байтов BGR→RGB. Read-only результат и псевдонимы, len, shape[0/1/2/-1/-2/-3] и int(rgb[row,col,channel]), три знаковых целых литеральных индекса -16..15; отрицательная индексация и диагностика выхода за границы. Без общего NumPy, других преобразований/методов/приведений/печати матрицы, мутаций, внешнего OpenCV/NumPy, файлов/сети/камер.
+
+Эталон: официальный [opencv-python 5.1.0.95](https://pypi.org/project/opencv-python/5.1.0.95/) (cv2 5.1.0), CPython 3.12.16 Linux x86_64 wheel и NumPy 2.5.5: opencv_python-5.1.0.95-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl SHA-256 63ad2b9e34c8ee4acde30fd93a162bc91f53480273f595667fedb5bb65ce6069, numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## scikit-image: ограниченное преобразование RGB в оттенки серого (0.26.0)
 
 ~~~python
@@ -7633,6 +7646,7 @@ python3 tests/mpmath_conformance.py --reference /path/to/mpmath-1.4.1-py3-none-a
 python3 tests/sklearn_conformance.py --wheel-dir /path/to/verified/wheels --sklearn-reference-dir /path/to/verified/sklearn --numpy-reference-dir /path/to/verified/numpy --scipy-reference-dir /path/to/verified/scipy --joblib-reference-dir /path/to/verified/joblib --threadpoolctl-reference-dir /path/to/verified/threadpoolctl --narwhals-reference-dir /path/to/verified/narwhals
 python3 tests/statsmodels_conformance.py --wheel-dir /path/to/verified/wheels --statsmodels-reference-dir /path/to/verified/statsmodels --numpy-reference-dir /path/to/verified/numpy --scipy-reference-dir /path/to/verified/scipy --pandas-reference-dir /path/to/verified/pandas --patsy-reference-dir /path/to/verified/patsy --packaging-reference-dir /path/to/verified/packaging --dateutil-reference-dir /path/to/verified/dateutil --six-reference-dir /path/to/verified/six
 python3 tests/skimage_conformance.py --wheel-dir /path/to/verified/wheels --skimage-reference-dir /path/to/verified/skimage --numpy-reference-dir /path/to/verified/numpy --scipy-reference-dir /path/to/verified/scipy --networkx-reference-dir /path/to/verified/networkx --lazy-loader-reference-dir /path/to/verified/lazy_loader --packaging-reference-dir /path/to/verified/packaging
+python3 tests/cv2_conformance.py --wheel-dir /path/to/verified/wheels --opencv-reference-dir /path/to/verified/opencv --numpy-reference-dir /path/to/verified/numpy
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

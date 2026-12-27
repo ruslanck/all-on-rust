@@ -150,6 +150,7 @@ class Type(Enum):
     SKLEARN_MATRIX = ("sklearn transformed matrix", "py_sklearn::Matrix")
     STATSMODELS_STATS = ("statsmodels bounded weighted statistics", "py_statsmodels::Stats")
     SKIMAGE_GRAY = ("skimage grayscale image", "py_skimage::Gray")
+    CV2_RGB = ("cv2 RGB image", "py_cv2::Rgb")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -654,6 +655,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "sklearn": ModuleAdapter({}, {"StandardScaler": 0}),
     "statsmodels": ModuleAdapter({}, {"DescrStatsW": 1}),
     "skimage": ModuleAdapter({}, {"rgb2gray": 1}),
+    "cv2": ModuleAdapter({}, {"cvtColor": 2, "COLOR_BGR2RGB": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -863,6 +865,7 @@ def capabilities() -> dict:
                 **({"required_use": 'StandardScaler().fit(numpy.array(literal rectangular float64 train,dtype=direct numpy module float64)).transform(numpy.array(literal rectangular float64 test,dtype=direct numpy module float64)), exactly zero-arg constructor and one positional matrix per method, no options; both 1..16 rows and 1..8 columns, same column count. Every cell ordinary finite integer-valued float literal -1000000..1000000 with optional single unary +/-, including signed zero; no int/bool/dynamic/dataframe or stored source matrices. Native default per-column mean and population variance from exact bounded integer sum and sum of squares; zero variance scale1, otherwise sqrt, subtract mean/divide scale. Read-only result matrix/aliases, len, shape[signed literal axis 0/1/-1/-2] and float(result[signed literal row,col each -16..15]) only, ordinary int/float projections; unshadowed len/float, exact zero value/sign, nonzero numerical tolerance relative and absolute 1e-12; no general ndarray, other methods/options, stored scaler, training, mutation, whole-matrix formatting, external runtime or I/O'} if name == "sklearn" else {}),
                 **({"required_use": 'DescrStatsW(one positional literal float64 data list or direct numpy.array of such list with exact dtype=numpy.float64 keyword, exactly one required weights keyword holding same list/array grammar), 1..256 equal-length flat cells; ordinary finite integer-valued float literals data -1000000..1000000 incl signed zero, weights1..1000000, optional single unary +/-; no int/bool, other keywords or positional weights, dynamic/stored sources. Native exact bounded integer weighted sum and sum of weights, binary64 division, one-cell signed zero preserved, multi-cell exact cancellation produces +0 as pinned; bit-exact reference numerical results. Read-only stored Stats/aliases or immediate .mean only returns ordinary float, no stored general ndarray or arbitrary statistical methods/inference, mutation, other dtype/options, external runtime or I/O'} if name == "statsmodels" else {}),
                 **({"required_use": 'rgb2gray(one positional direct numpy.array(literal rectangular H×W×3 float64 RGB list,dtype=direct numpy module float64)), H/W1..16, exactly 3 channels, ordinary finite float literals with optional single unary +/-, signed zero or positive normal binary64 >=2.2250738585072014e-308 and <=1; no ints/bools, subnormal input channels, negatives, NaN/Inf, options or stored source arrays. Native per-pixel RGB weights .2125,.7154,.0721, output float64 with exact +0 for zero pixels and numerical tolerance rel1e-12/abs1e-323, no exact text claim beyond stable golden. Read-only grayscale result/aliases, len, shape[signed literal axis 0/1/-1/-2] and float(result[signed literal row,col each -16..15]) only, unshadowed len/float; no general ndarray, other channel axes/methods/options, mutation, whole-matrix formatting, files/network or external runtime'} if name == "skimage" else {}),
+                **({"required_use": 'cvtColor(one direct numpy.array(literal rectangular H×W×3 uint8 BGR list,dtype=direct numpy module uint8), direct imported cv2.COLOR_BGR2RGB), H/W1..16 and exactly 3 channels; ordinary integer literal 0..255 only, no signs/bool/float, stored input, raw code 4, alternate color codes, options or dynamic values. Native exact byte channel permutation. Read-only result/aliases, len, shape[signed literal axis 0/1/2/-1/-2/-3] and int(result[signed literal row,col,channel each -16..15]) only, unshadowed len/int. No general ndarray, other conversion, mutation, whole-matrix formatting, files/network/camera or external runtime'} if name == "cv2" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1084,6 +1087,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.CV2_RGB:
+            self.compiler.error(name,"cannot use cv2 values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.SKIMAGE_GRAY:
             self.compiler.error(name,"cannot use skimage values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.STATSMODELS_STATS:
@@ -1313,6 +1318,7 @@ class Compiler:
         self.needs_sklearn = False
         self.needs_statsmodels = False
         self.needs_skimage = False
+        self.needs_cv2 = False
         self.mpmath_dps: int | None = None
         self.sympy_symbol_call: ast.Call | None = None
         self.numba_functions: set[str] = set()
@@ -1960,6 +1966,8 @@ class Compiler:
                 name="llvmlite"
             if binding==("skimage","<root>") and alias.name=="skimage.color" and not alias.asname:
                 name="skimage"
+            if binding[0] == "cv2" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"cv2 imports need a public ASCII name not shadowing builtins")
             if binding[0] == "skimage" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"skimage imports need a public ASCII name not shadowing builtins")
             if binding==("statsmodels","<root>") and alias.name=="statsmodels.stats.weightstats" and not alias.asname:
@@ -2886,6 +2894,11 @@ class Compiler:
                 obj=self.require(self.expr(node.value.value,scope),Type.SKLEARN_MATRIX,node.value.value)
                 return Value(Type.INT,f"({obj}).shape({idx}_i128, {self.location(node)})")
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
+                    and self.cv2_result(node.value.value,scope)):
+                idx=self.cv2_index(key,True)
+                obj=self.require(self.expr(node.value.value,scope),Type.CV2_RGB,node.value.value)
+                return Value(Type.INT,f"({obj}).shape({idx}_i128, {self.location(node)})")
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
                     and self.skimage_result(node.value.value,scope)):
                 idx=self.skimage_index(key,True)
                 obj=self.require(self.expr(node.value.value,scope),Type.SKIMAGE_GRAY,node.value.value)
@@ -3209,6 +3222,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind==Type.CV2_RGB:self.error(node,"cv2 RGB truth is outside bounded subset")
         if value.kind==Type.SKIMAGE_GRAY:self.error(node,"skimage grayscale truth is outside bounded subset")
         if value.kind==Type.STATSMODELS_STATS:self.error(node,"statsmodels object truth is outside bounded subset")
         if value.kind==Type.SKLEARN_MATRIX:self.error(node,"sklearn matrix truth is outside bounded subset")
@@ -3297,6 +3311,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind==Type.CV2_RGB:self.error(node,"cv2 RGB formatting is unsupported")
         if value.kind==Type.SKIMAGE_GRAY:self.error(node,"skimage grayscale formatting is unsupported")
         if value.kind==Type.STATSMODELS_STATS:self.error(node,"statsmodels object formatting is unsupported")
         if value.kind==Type.SKLEARN_MATRIX:self.error(node,"sklearn matrix formatting is unsupported")
@@ -3511,6 +3526,7 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if Type.CV2_RGB in (left.kind,right.kind):self.error(node,"cv2 RGB comparison and identity are unsupported")
         if Type.SKIMAGE_GRAY in (left.kind,right.kind):self.error(node,"skimage grayscale comparison and identity are unsupported")
         if Type.STATSMODELS_STATS in (left.kind,right.kind):self.error(node,"statsmodels object comparison and identity are unsupported")
         if Type.SKLEARN_MATRIX in (left.kind,right.kind):self.error(node,"sklearn matrix comparison and identity are unsupported")
@@ -8003,6 +8019,38 @@ class Compiler:
         self.needs_icalendar=True
         return Value(Type.STR,f"py_icalendar::summary({rust_string(wire)}, {self.location(node)})")
 
+    def cv2_result(self,node:ast.AST,scope:Scope)->bool:
+        return (isinstance(node,ast.Call) and self.module_member(node.func)==("cv2","cvtColor")) or (
+                isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.CV2_RGB)
+    def cv2_index(self,node:ast.AST,shape:bool=False)->int:
+        n=node;sign=1
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+            sign=-1 if isinstance(node.op,ast.USub) else 1;n=node.operand
+        if not isinstance(n,ast.Constant) or type(n.value) is not int or not -16<=sign*n.value<=15:
+            self.error(node,"cv2 index requires signed literal -16..15")
+        idx=sign*n.value
+        if shape and idx not in (0,1,2,-1,-2,-3):self.error(node,"cv2 shape index must be 0/1/2/-1/-2/-3")
+        return idx
+    def cv2_input(self,ctor:ast.AST)->tuple[list[str],int,int]:
+        invalid="cv2 requires np.array(literal rectangular H×W×3 uint8 BGR,dtype=np.uint8)"
+        if (not isinstance(ctor,ast.Call) or self.module_member(ctor.func)!=("numpy","array")
+                or len(ctor.args)!=1 or len(ctor.keywords)!=1 or ctor.keywords[0].arg!="dtype"
+                or not isinstance(ctor.keywords[0].value,ast.Attribute)
+                or self.module_member(ctor.keywords[0].value)!=("numpy","uint8")
+                or not isinstance(src:=ctor.args[0],ast.List) or not 1<=len(src.elts)<=16):
+            self.error(ctor,invalid)
+        cols=None;values=[]
+        for row in src.elts:
+            if not isinstance(row,ast.List) or not 1<=len(row.elts)<=16:self.error(row,invalid)
+            if cols is None:cols=len(row.elts)
+            if len(row.elts)!=cols:self.error(row,invalid)
+            for pixel in row.elts:
+                if not isinstance(pixel,ast.List) or len(pixel.elts)!=3:self.error(pixel,invalid)
+                for cell in pixel.elts:
+                    if not isinstance(cell,ast.Constant) or type(cell.value) is not int or not 0<=cell.value<=255:self.error(cell,invalid)
+                    values.append(f"{cell.value}_u8")
+        return values,len(src.elts),cols
+
     def skimage_result(self,node:ast.AST,scope:Scope)->bool:
         return (isinstance(node,ast.Call) and self.module_member(node.func)==("skimage","rgb2gray")) or (
                 isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.SKIMAGE_GRAY)
@@ -8212,6 +8260,23 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id in ("int","len") and len(node.args)==1 and not node.keywords
+                and (self.cv2_result(node.args[0],scope) or
+                     (isinstance(arg:=node.args[0],ast.Subscript) and self.cv2_result(arg.value,scope)))):
+            name=node.func.id
+            if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(name,scope) or self.declared(name)):
+                self.error(node,"cv2 projections require unshadowed len/int builtins")
+            arg=node.args[0]
+            if name=="len" and self.cv2_result(arg,scope):
+                obj=self.require(self.expr(arg,scope),Type.CV2_RGB,arg)
+                return Value(Type.INT,f"({obj}).len()")
+            if (name=="int" and isinstance(arg,ast.Subscript) and self.cv2_result(arg.value,scope)
+                    and isinstance(arg.slice,ast.Tuple) and len(arg.slice.elts)==3):
+                row,col,channel=(self.cv2_index(n) for n in arg.slice.elts)
+                obj=self.require(self.expr(arg.value,scope),Type.CV2_RGB,arg.value)
+                return Value(Type.INT,f"({obj}).at({row}_i128, {col}_i128, {channel}_i128, {self.location(arg)})")
+            self.error(node,"cv2 supports len(rgb), shape[axis], and int(rgb[row,col,channel]) only")
         if (isinstance(node.func,ast.Name) and node.func.id in ("float","len") and len(node.args)==1 and not node.keywords
                 and (self.skimage_result(node.args[0],scope) or
                      (isinstance(arg:=node.args[0],ast.Subscript) and self.skimage_result(arg.value,scope)))):
@@ -9707,6 +9772,14 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("cv2","COLOR_BGR2RGB"):
+            self.error(node,"cv2 COLOR_BGR2RGB is supported only as direct cvtColor argument")
+        if binding==("cv2","cvtColor"):
+            if len(node.args)!=2 or node.keywords or self.module_member(node.args[1])!=("cv2","COLOR_BGR2RGB"):
+                self.error(node,"cv2 cvtColor requires literal BGR array and imported COLOR_BGR2RGB")
+            values,h,w=self.cv2_input(node.args[0])
+            self.needs_cv2=True
+            return Value(Type.CV2_RGB,f"py_cv2::cvt_color(&[{', '.join(values)}], {h}_usize, {w}_usize, {self.location(node)})")
         if binding==("skimage","rgb2gray"):
             if len(node.args)!=1 or node.keywords:
                 self.error(node,"skimage rgb2gray requires one literal RGB array with default channel axis")
@@ -10737,6 +10810,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "cv2" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with cv2 require an unshadowed __annotations__")
             if any(mod == "skimage" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with skimage require an unshadowed __annotations__")
             if any(mod == "statsmodels" for mod, _ in self.imports.values()):
@@ -12537,6 +12612,7 @@ class Compiler:
                                          (self.needs_sklearn, "py_sklearn", "sklearn.rs"),
                                          (self.needs_statsmodels, "py_statsmodels", "statsmodels.rs"),
                                          (self.needs_skimage, "py_skimage", "skimage.rs"),
+                                         (self.needs_cv2, "py_cv2", "cv2.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

@@ -5159,5 +5159,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 242,
+    "module": "cv2",
+    "filename": "242_cv2.py",
+    "expected_stdout": "3 3\n",
+    "notes": "смена порядка цветовых каналов BGR → RGB",
+    "fixture_requirements": [],
+    "first_api": "Strict native literal H×W×3 uint8 cvtColor COLOR_BGR2RGB",
+    "distribution": "opencv-python",
+    "reference_version": "5.1.0.95",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 242,
+      "module": "cv2",
+      "source_sha256": "56b4f177527437ae442379475384ca582b81e796a5bc924cc699c3f664511a12",
+      "compiler_sha256": "790c98689c11eb660fa3caa4ab0a69b1897dc52c222fd59524d81b9f30188c44",
+      "rust_sha256": "6e067d98e81c55b1470246f223a2196584d971d7299ea1a8e2fbf2a79237f46b",
+      "stdout_sha256": "1dc008d228c479a1728c002e3b40df8ccf8dc403fe358057c73c896b9885480e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
