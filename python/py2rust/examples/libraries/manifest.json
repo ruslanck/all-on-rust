@@ -5291,5 +5291,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 248,
+    "module": "xarray",
+    "filename": "248_xarray.py",
+    "expected_stdout": "2.0\n",
+    "notes": "среднее по именованной оси",
+    "fixture_requirements": [],
+    "first_api": "Strict native immediate DataArray(literal float64 list,dims=[literal]).mean(dim=same).item()",
+    "distribution": "xarray",
+    "reference_version": "2026.12.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 248,
+      "module": "xarray",
+      "source_sha256": "45f8dc1b307d8a3577bef4dad9734ff25fc089cc2e470947064ba7d0f7e1a63c",
+      "compiler_sha256": "d6e344591f745ffc5cf654890294779b24eda2dfd8f76971726dfb912d41e538",
+      "rust_sha256": "c162993598a16fe8b32da0aa5fde686c56a6d419eee224aec2cf75bfd0d27f5e",
+      "stdout_sha256": "d526eb4e878a23ef26ae190031b4efd2d58ed66789ac049ea3dbaf74c9df7402",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

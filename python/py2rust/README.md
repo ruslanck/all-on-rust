@@ -5955,6 +5955,18 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## xarray: ограниченное среднее по именованной оси (2026.12.0)
+
+~~~python
+import xarray as xr
+m = xr.DataArray([1., 2., 3.], dims=["X"]).mean(dim="X").item()
+print(m)
+~~~
+
+Только непосредственная форма DataArray(один позиционный плоский литеральный список, dims=[одно литеральное ASCII имя [A-Za-z][A-Za-z0-9_]{0,31}]).mean(dim=то же литеральное имя).item(), импортированный модуль xarray или напрямую импортированный DataArray/псевдонимы. 1..256 конечных целочисленных значений в литералах float64 от -1000000 до 1000000 с одним необязательным унарным +/−; допускается ноль со знаком. Без int/bool, дробных, NaN/Inf, пустых/динамических списков, иных позиционных аргументов/параметров и нескольких осей. Нативное точное целое суммирование и деление binary64, нулевая сумма даёт +0 даже для отрицательного нуля; побитовое численное совпадение, строковое представление гарантируется только для стабильного golden. Обычный float результата, без сохранения объекта DataArray или скаляра xarray, координат, dtype/skipna/других методов/опций, внешнего runtime, файлов/сети.
+
+Эталон: официальный [xarray 2026.12.0](https://pypi.org/project/xarray/2026.12.0/) wheel и проверенные версии зависимостей этой части API, CPython 3.12.16 Linux x86_64: xarray-2026.12.0-py3-none-any.whl SHA-256 3fd23e27b7eb5d61d49db8fd6aa533338b97432984969ca39df2c2af9f18e78d, numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507, pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl SHA-256 fd9db4e343bdea7949c1daa8c532839ebf3ab00176b435b51cd8528af1e3d045, packaging-26.2-py3-none-any.whl SHA-256 5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e, python_dateutil-2.9.0.post0-py2.py3-none-any.whl SHA-256 a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427, six-1.17.0-py2.py3-none-any.whl SHA-256 4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## treelib: ограниченные упорядоченные дети дерева (1.8.0)
 
 ~~~python
@@ -7722,6 +7734,7 @@ python3 tests/igraph_conformance.py --wheel-dir /path/to/verified/wheels --igrap
 python3 tests/rustworkx_conformance.py --wheel-dir /path/to/verified/wheels --rustworkx-reference-dir /path/to/verified/rustworkx --numpy-reference-dir /path/to/verified/numpy
 python3 tests/anytree_conformance.py --wheel-dir /path/to/verified/wheels --anytree-reference-dir /path/to/verified/anytree
 python3 tests/treelib_conformance.py --wheel-dir /path/to/verified/wheels --treelib-reference-dir /path/to/verified/treelib --six-reference-dir /path/to/verified/six
+python3 tests/xarray_conformance.py --wheel-dir /path/to/verified/wheels --xarray-reference-dir /path/to/verified/xarray --numpy-reference-dir /path/to/verified/numpy --pandas-reference-dir /path/to/verified/pandas --packaging-reference-dir /path/to/verified/packaging --dateutil-reference-dir /path/to/verified/dateutil --six-reference-dir /path/to/verified/six
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

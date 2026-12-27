@@ -669,6 +669,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "rustworkx": ModuleAdapter({}, {"PyGraph": 0}),
     "anytree": ModuleAdapter({}, {"Node": 1}),
     "treelib": ModuleAdapter({}, {"Tree": 0}),
+    "xarray": ModuleAdapter({}, {"DataArray": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -884,6 +885,7 @@ def capabilities() -> dict:
                 **({"required_use": 'PyGraph() zero args, up to 16 direct simple public nonbuiltin module-level assignments; shared named aliases. Up to 512 total direct module-level standalone or simple assigned mutation calls: add_node(one positional literal None or ASCII str [A-Za-z][A-Za-z0-9_]{0,31}), add_edge(two signed i128 integer literals with optional single unary +/- or ordinary named int variables, third positional literal None), no kwargs. Native bounded storage up to 64 nodes/256 edges per graph; stable append indices, default undirected multigraph, duplicate/reversed edges and self-loops retained separately; node and edge indices ordinary int. Endpoint conversion negative/overflow and nonexistent indices pinned x64 errors, graph capacity checked. Named graph num_edges() module-scope no args, ordinary int. No payload inspection, other graph methods/options/constructor, graph truth/format/comparison, arbitrary dynamic expressions/callbacks, runtime Python/rustworkx/NumPy, I/O/network'} if name == "rustworkx" else {}),
                 **({"required_use": 'Node(one positional literal ASCII name [A-Za-z][A-Za-z0-9_]{0,31}, optional exact parent=literal None or already existing named Node), up to 64 direct simple public nonbuiltin module-level assignments. Immutable native shared Node identities with strong parent links, aliases and rebinding preserve older ancestry, distinct nodes with same name remain distinct, no parent/name changes. Node.name ordinary str, Node.path read-only root-to-node tuple snapshot (stored aliases or immediate), len(path), path[signed literal integer -64..63] returns Node, node is/is not/eq/ne another Node only. No raw tuple/node formatting, truth, path comparisons, iteration/slicing, mutation, other tree attributes/methods/options/custom attributes/callbacks, external runtime/I/O/network'} if name == "anytree" else {}),
                 **({"required_use": 'Tree() zero args, up to 16 direct simple public nonbuiltin module-level assignments, shared named aliases. Up to 256 direct module-level standalone or simple assigned create_node(two positional literal ASCII tag/id [A-Za-z][A-Za-z0-9_]{0,31}, optional exact parent=literal existing identifier or None); max64 nodes per tree, one root, duplicate ID/second root/missing parent errors in reference order. Native insertion-ordered child adjacency and stable shared Node identity. Named tree.children(one literal ID), no kwargs, fresh read-only snapshot of immediate children in insertion order, missing node error; len(tree) node count, len(children), children[signed literal integer -64..63] returns Node, Node.tag/identifier ordinary str and Node is/isnot/eq/ne another Node only. No raw object formatting/truth, children comparison/iteration/slicing/mutation, other tree/Node methods/attrs/options/data/callbacks/reparent, external runtime/I/O/network'} if name == "treelib" else {}),
+                **({"required_use": 'immediate DataArray(one positional literal flat list[1..256 finite integer-valued float64 cells -1000000..1000000], exactly one required dims=[one literal ASCII dimension name [A-Za-z][A-Za-z0-9_]{0,31}]).mean(dim=exact same literal name).item(), ordinary float literals with optional single unary +/-, signed zero accepted; no int/bool, other keywords/positional arguments, missing/multiple dims, empty/NaN/Inf, fractional/dynamic cells. Imported xarray module/direct DataArray aliases. Native exact bounded integer sum and binary64 division, positive zero for zero sum including signed zero, bit-exact reference numerical result (ordinary float, decimal text identity not claimed beyond stable golden). No stored DataArray or scalar xarray object, coordinates, dtype/skipna/other options/methods, external runtime/I/O/network'} if name == "xarray" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1350,6 +1352,7 @@ class Compiler:
         self.needs_rustworkx = False
         self.needs_anytree = False
         self.needs_treelib = False
+        self.needs_xarray = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
         self.treelib_mutation_count=0
@@ -2007,6 +2010,8 @@ class Compiler:
                 name="llvmlite"
             if binding==("skimage","<root>") and alias.name=="skimage.color" and not alias.asname:
                 name="skimage"
+            if binding[0] == "xarray" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"xarray imports need a public ASCII name not shadowing builtins")
             if binding[0] == "treelib" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"treelib imports need a public ASCII name not shadowing builtins")
             if binding[0] == "anytree" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -8385,6 +8390,31 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Attribute) and node.func.attr=="item"
+                and isinstance(mean:=node.func.value,ast.Call) and isinstance(mean.func,ast.Attribute)
+                and mean.func.attr=="mean" and isinstance(ctor:=mean.func.value,ast.Call)
+                and self.module_member(ctor.func)==("xarray","DataArray")):
+            invalid="xarray requires immediate DataArray(literal finite integral float64 list,dims=[literal name]).mean(dim=same).item()"
+            if (node.args or node.keywords or mean.args or len(mean.keywords)!=1 or mean.keywords[0].arg!="dim"
+                    or len(ctor.args)!=1 or len(ctor.keywords)!=1 or ctor.keywords[0].arg!="dims"
+                    or not isinstance(dims:=ctor.keywords[0].value,ast.List) or len(dims.elts)!=1
+                    or not isinstance(dim:=dims.elts[0],ast.Constant) or type(dim.value) is not str
+                    or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}",dim.value) is None
+                    or not isinstance(axis:=mean.keywords[0].value,ast.Constant) or type(axis.value) is not str or axis.value!=dim.value
+                    or not isinstance(src:=ctor.args[0],ast.List) or not 1<=len(src.elts)<=256):
+                self.error(node,invalid)
+            values=[]
+            for item in src.elts:
+                literal=item;negative=False
+                if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                    negative=isinstance(item.op,ast.USub);literal=item.operand
+                if not isinstance(literal,ast.Constant) or type(literal.value) is not float or not math.isfinite(literal.value):
+                    self.error(item,invalid)
+                n=-literal.value if negative else literal.value
+                if not n.is_integer() or not -1000000<=n<=1000000:self.error(item,invalid)
+                values.append(f"{int(n)}_i64")
+            self.needs_xarray=True
+            return Value(Type.FLOAT,f"py_xarray::mean(&[{', '.join(values)}], {self.location(node)})")
         if isinstance(node.func,ast.Attribute) and self.treelib_tree(node.func.value,scope):
             method=node.func.attr
             if scope.signature is not None:self.error(node,"treelib named tree calls require module scope")
@@ -9963,6 +9993,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("xarray","DataArray"):
+            self.error(node,"xarray requires immediate DataArray(...).mean(dim=...).item()")
         if binding==("treelib","Tree"):
             if node not in self.treelib_constructors or scope.signature is not None or node.args or node.keywords:
                 self.error(node,"treelib Tree() requires direct top-level assignment and no arguments")
@@ -11036,6 +11068,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "xarray" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with xarray require unshadowed __annotations__")
             if any(mod == "treelib" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with treelib require unshadowed __annotations__")
             if any(mod == "anytree" for mod, _ in self.imports.values()):
@@ -12677,6 +12711,10 @@ class Compiler:
                         if alias.name == "StringIO":
                             self.error(alias, "unsupported io member 'StringIO'")
         self.main_builtin_stores = self.builtin_stores(main_nodes)
+        if any(mod=="xarray" for mod,_ in self.imports.values()):
+            arrays=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and self.module_member(n.func)==("xarray","DataArray")]
+            if arrays and (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores):
+                self.error(arrays[0],"xarray requires unshadowed module builtins")
         if any(mod=="treelib" for mod,_ in self.imports.values()):
             constructors=[];mutators=[]
             for n in main_nodes:
@@ -12903,6 +12941,7 @@ class Compiler:
                                          (self.needs_rustworkx, "py_rustworkx", "rustworkx.rs"),
                                          (self.needs_anytree, "py_anytree", "anytree.rs"),
                                          (self.needs_treelib, "py_treelib", "treelib.rs"),
+                                         (self.needs_xarray, "py_xarray", "xarray.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

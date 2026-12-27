@@ -2584,3 +2584,13 @@ i32 i32 32
 ```text
 2 1 Child C True
 ```
+
+## 248. xarray
+
+[248_xarray.py](248_xarray.py)
+
+среднее по именованной оси
+
+```text
+2.0
+```
