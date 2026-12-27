@@ -637,6 +637,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "polars": ModuleAdapter({}, {"Series": 1, "Int64": 0}),
     "pyarrow": ModuleAdapter({}, {"array": 1, "int64": 0}),
     "duckdb": ModuleAdapter({}, {"connect": 1}),
+    "numexpr": ModuleAdapter({}, {"evaluate": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -837,6 +838,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Series(one positional flat literal list[0..256 signed64 int constants or None],dtype=direct imported polars.Int64), exactly one required dtype keyword, ordinary int constants with optional single unary +/- or literal None; no bool, dynamic list, tuple, name/options. Native read-only stored or immediate nullable Series, aliases; len, zero-arg sum (ordinary int, skip None, modular signed64 wrap, empty/all-null zero), zero-arg to_list read-only snapshot preserving all values and order. List print/str/len/bool, typed integer indices (negative allowed), direct ordered for; cell int/None union print/str/bool/int (None conversion raises TypeError) and identity with None only. No mutation, general list operations, other comparisons, Series formatting/truth/index/attributes, dtype marker outside dtype option, other Polars methods or engine/external runtime/files/network'} if name == "polars" else {}),
                 **({"required_use": 'array(one positional flat literal list[0..256 signed64 int constants or None],type=direct imported zero-argument pyarrow.int64()), exactly one required type keyword, ordinary int constants with optional single unary +/- or literal None; no bool, dynamic list, tuple, size/mask/options. Native read-only stored or immediate nullable int64 Array, aliases, dense signed64 data plus LSB validity bitmap, len and zero-arg to_pylist read-only snapshot preserving all values/order. List print/str/len/bool, typed integer indices (negative allowed), direct ordered for; cell int/None union print/str/bool/int (None conversion raises TypeError) and identity with None only. No mutation, general list operations, other comparisons, Array formatting/truth/index/attributes, dtype marker outside type option, other Arrow methods/types/offsets/buffers/IPC/files/network or external runtime'} if name == "pyarrow" else {}),
                 **({"required_use": "immediate duckdb.connect(one positional literal ':memory:').execute(exact literal 'SELECT ?', literal one-element list of signed64 int).fetchall(), no keywords/options, ordinary integer literal with optional one unary +/- only, no bool/None/tuple/dynamic data. Exact case/spacing, one read-only parameter-only SELECT placeholder; independent native checked projection, never interprets or executes SQL. Read-only result list of one tuple containing one ordinary int, stored result/row and aliases, print/str/len/bool/typed integer indexing/direct ordered for on list and tuple; no mutation/comparisons/general list/tuple operations. No stored connection/results cursor, other SQL, actual database, runtime DuckDB/files/network/extensions"} if name == "duckdb" else {}),
+                **({"required_use": "immediate numexpr.evaluate(exact literal 'a + b',local_dict={'a':numpy.array(literal finite f64 list,dtype=numpy.float64),'b':same}), exactly one required local_dict keyword and exactly distinct literal a/b keys either order, no unpack; both lists 0..256 equal length, ordinary finite float literals with optional unary +/- only, no int/bool, dtype direct imported numpy module float64, no other options. Native IEEE binary64 elementwise addition, signed zero/subnormal/overflow +/-infinity preserved, bit-exact reference numerical projections. Immediate len(result), result.shape[known literal 0/-1], float(result[signed literal int128]) only, unshadowed builtins, ordinary int/float projections; decimal text identity not claimed beyond stable goldens. No general expression evaluation, implicit locals/globals, broadcasting, dynamic inputs, mutation, stored arrays/result, other dtype/options/methods, files/network/external NumExpr/NumPy runtime"} if name == "numexpr" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1266,6 +1268,7 @@ class Compiler:
         self.needs_polars = False
         self.needs_pyarrow = False
         self.needs_duckdb = False
+        self.needs_numexpr = False
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1865,6 +1868,8 @@ class Compiler:
                 name="scipy"
             if binding[0] == "scipy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"scipy imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "numexpr" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"numexpr imports need a public ASCII name not shadowing builtins")
             if binding[0] == "duckdb" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"duckdb imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pyarrow" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2721,6 +2726,10 @@ class Compiler:
                 return self.pypng_metadata(node.value, key)
             if self.pypng_read(node.value):
                 return self.pypng_dimension(node.value, key)
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
+                    and self.numexpr_call(node.value.value)):
+                wire=self.numexpr_wire(node.value.value);axis=self.numexpr_index(key,True)
+                return Value(Type.INT,f"({wire}).shape({axis}_i128, {self.location(node)})")
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
                     and self.scipy_expit(node.value.value)):
                 wire=self.scipy_wire(node.value.value);axis=self.scipy_index(key,True)
@@ -7833,7 +7842,67 @@ class Compiler:
                 and isinstance(conn:=executed.func.value,ast.Call)
                 and self.module_member(conn.func)==("duckdb","connect"))
 
+    def numexpr_call(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("numexpr","evaluate")
+
+    def numexpr_wire(self,node:ast.Call)->str:
+        invalid="numexpr requires evaluate('a + b',local_dict={'a':numpy.array(literal finite f64 list,dtype=numpy.float64),'b':same})"
+        if (len(node.args)!=1 or not isinstance(expr:=node.args[0],ast.Constant) or type(expr.value) is not str
+                or expr.value!="a + b" or len(node.keywords)!=1 or node.keywords[0].arg!="local_dict"
+                or not isinstance(mapping:=node.keywords[0].value,ast.Dict) or len(mapping.keys)!=2):
+            self.error(node,invalid)
+        arrays={}
+        for key,ctor in zip(mapping.keys,mapping.values):
+            if (not isinstance(key,ast.Constant) or type(key.value) is not str or key.value not in ("a","b")
+                    or key.value in arrays or not isinstance(ctor,ast.Call)
+                    or self.module_member(ctor.func)!=("numpy","array")
+                    or len(ctor.args)!=1 or len(ctor.keywords)!=1 or ctor.keywords[0].arg!="dtype"
+                    or not isinstance(ctor.keywords[0].value,ast.Attribute)
+                    or self.module_member(ctor.keywords[0].value)!=("numpy","float64")
+                    or not isinstance(src:=ctor.args[0],ast.List) or len(src.elts)>256):
+                self.error(node,invalid)
+            values=[]
+            for item in src.elts:
+                literal=item;negative=False
+                if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                    negative=isinstance(item.op,ast.USub);literal=item.operand
+                if not isinstance(literal,ast.Constant) or type(literal.value) is not float or not math.isfinite(literal.value):
+                    self.error(item,invalid)
+                n=-literal.value if negative else literal.value
+                values.append(f"{n!r}_f64")
+            arrays[key.value]=values
+        if set(arrays)!={"a","b"} or len(arrays["a"])!=len(arrays["b"]):self.error(node,invalid)
+        self.needs_numexpr=True
+        a,b=arrays["a"],arrays["b"]
+        return f"py_numexpr::evaluate({rust_string(expr.value)}, &[{', '.join(a)}], &[{', '.join(b)}], {self.location(node)})"
+
+    def numexpr_index(self,node:ast.AST,shape:bool=False)->int:
+        n=node;sign=1
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.USub,ast.UAdd)):
+            sign=-1 if isinstance(node.op,ast.USub) else 1;n=node.operand
+        if not isinstance(n,ast.Constant) or type(n.value) is not int or not INT_MIN<=sign*n.value<=INT_MAX:
+            self.error(node,"numexpr projection index requires signed literal int128")
+        i=sign*n.value
+        if shape and i not in (0,-1):self.error(node,"numexpr shape index must be 0 or -1")
+        return i
+
+    def numexpr_builtin(self,node:ast.AST,scope:Scope,name:str)->None:
+        if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "__builtins__" in scope.builtin_stores
+                or self.shadowed_builtin(name,scope) or self.declared(name)):
+            self.error(node,"numexpr projections require unshadowed float/len builtins")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and not node.keywords
+                and self.numexpr_call(node.args[0])):
+            self.numexpr_builtin(node,scope,"len")
+            return Value(Type.INT,f"({self.numexpr_wire(node.args[0])}).len()")
+        if (isinstance(node.func,ast.Name) and node.func.id=="float" and len(node.args)==1 and not node.keywords
+                and isinstance(arg:=node.args[0],ast.Subscript) and self.numexpr_call(arg.value)):
+            self.numexpr_builtin(node,scope,"float")
+            wire=self.numexpr_wire(arg.value);idx=self.numexpr_index(arg.slice)
+            lit="i128::MIN" if idx==INT_MIN else f"{idx}_i128"
+            return Value(Type.FLOAT,f"({wire}).at({lit}, {self.location(arg)})")
         if self.duckdb_chain(node):
             invalid="duckdb requires immediate connect(':memory:').execute('SELECT ?', [literal signed64 int]).fetchall()"
             executed=node.func.value;conn=executed.func.value
@@ -9276,6 +9345,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("numexpr","evaluate"):
+            self.error(node,"numexpr requires immediate len, shape[0/-1], or float(result[index]) projection")
         if binding==("duckdb","connect"):
             self.error(node,"duckdb requires immediate connect/execute/fetchall literal parameter projection")
         if binding==("pyarrow","int64"):
@@ -10183,6 +10254,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "numexpr" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with numexpr require an unshadowed __annotations__")
             if any(mod == "duckdb" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with duckdb require an unshadowed __annotations__")
             if any(mod == "pyarrow" for mod, _ in self.imports.values()):
@@ -11933,6 +12006,7 @@ class Compiler:
                                          (self.needs_polars, "py_polars", "polars.rs"),
                                          (self.needs_pyarrow, "py_pyarrow", "pyarrow.rs"),
                                          (self.needs_duckdb, "py_duckdb", "duckdb.rs"),
+                                         (self.needs_numexpr, "py_numexpr", "numexpr.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

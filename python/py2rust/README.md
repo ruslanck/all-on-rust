@@ -5955,6 +5955,18 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## NumExpr: ограниченное поэлементное сложение f64 (2.14.2)
+
+~~~python
+import numpy as np
+import numexpr as ne
+print(float(ne.evaluate("a + b", local_dict={"a":np.array([1.0], dtype=np.float64), "b":np.array([2.0], dtype=np.float64)})[0]))
+~~~
+
+Только точный литерал "a + b" и один явный keyword local_dict с двумя различными литеральными ключами a/b в любом порядке; каждое значение — непосредственный numpy.array(один плоский литеральный список 0..256 конечных float64, dtype=прямой импортированный модуль numpy.float64). Длины равны, числовые float-константы с одним необязательным унарным +/-, без int/bool, распаковки, динамики, иных опций. Нативное поэлементное сложение IEEE binary64 сохраняет знаковый ноль, субнормальные числа и переполнение в +/-бесконечность; вывод проверяется по точному двоичному представлению, совпадение десятичного текста не обещается за исключением устойчивых golden-примеров. Только непосредственные len(result), result.shape[0/-1], float(result[знаковый целочисленный литерал]) с обычным Python float/int. Нет сохранённого массива/результата, интерпретации произвольных выражений, неявных locals/globals, broadcasting, мутации, других dtype/опций/методов, внешнего исполнения или доступа к файлам/сети.
+
+Эталон: официальный [NumExpr 2.14.2](https://pypi.org/project/numexpr/2.14.2/) CPython 3.12.16 Linux x86_64 manylinux wheel SHA-256 d6a5d8fc7016bf6f6e1808b011510aa7c3bd75ec1407f7650874ec591db59f5e, NumPy 2.5.5 wheel SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## DuckDB: ограниченная проекция единственного параметра (2.0.1)
 
 ~~~python
@@ -7505,6 +7517,7 @@ python3 tests/pandas_conformance.py --reference /path/to/pandas-3.1.2-cp312-cp31
 python3 tests/polars_conformance.py --reference /path/to/polars-2.2.0-py3-none-any.whl --reference-dir /path/to/verified/extracted/polars-wheel --runtime-reference /path/to/polars_runtime_32-2.2.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl --runtime-reference-dir /path/to/verified/extracted/runtime-wheel
 python3 tests/pyarrow_conformance.py --reference /path/to/pyarrow-26.0.1-cp312-cp312-manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/pyarrow-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/duckdb_conformance.py --reference /path/to/duckdb-2.0.1-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/duckdb-wheel
+python3 tests/numexpr_conformance.py --reference /path/to/numexpr-2.14.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --reference-dir /path/to/verified/extracted/numexpr-wheel --numpy-reference /path/to/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl --numpy-reference-dir /path/to/verified/extracted/numpy-wheel
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
