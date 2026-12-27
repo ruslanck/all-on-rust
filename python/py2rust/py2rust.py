@@ -127,6 +127,7 @@ class Type(Enum):
     ENV_TEXT = ("environment text or None", "Option<String>")
     SYS_ARGV = ("sys.argv list[str]", "py_sys::Arguments")
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
+    SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -613,6 +614,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "parsimonious": ModuleAdapter({}, {"Grammar": 1}),
     "parsy": ModuleAdapter({}, {"string": 1}),
     "pycparser": ModuleAdapter({}, {"CParser": 0}),
+    "sqlparse": ModuleAdapter({}, {"split": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -804,6 +806,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Grammar(one positional literal str).parse(one positional literal str).text/.start/.end; exact single PEG rule start = "A" / "B" with fixed ASCII spaces and quotes, no newline/other syntax; A,B each 1..64 Unicode scalars, input1..256 scalars, ordinary U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF excluding doublequote/backslash. Native PEG first successful literal prefix (A before B), parse requires full input consumed; reject no match or incomplete first-prefix even if second would fully match. Exact text, start0, end Unicode scalar count. Static/native validation, no stored grammar/node, kwargs, arbitrary rules/regex/quantifiers/callbacks/dynamic input/files/network/execution'} if name == "parsimonious" else {}),
                 **({"required_use": 'immediate string(one positional literal Unicode-scalar str).parse(one positional literal Unicode-scalar str), both 0..256 UTF-8 bytes, exact whole match with no normalization, empty allowed. Static and native bounds/match checks; ordinary str result. No stored parser, parse_partial, dynamic input, kwargs, callbacks, combinators, files/network/execution'} if name == "parsy" else {}),
                 **({"required_use": 'immediate zero-argument CParser().parse(one positional literal ASCII str).ext[0].name, exact single uninitialized int declaration plus semicolon; input1..256 ASCII bytes, WS ASCII SP/TAB/LF only, require WS after int, optional WS elsewhere, name lowercase ASCII [a-z][a-z0-9_]{0,63} minus explicit conservative C keyword list; no comments/preprocessing, pointers/arrays/functions/initializers/other AST projections/options/dynamic/stored parser or AST/files/network/compilation/execution of C'} if name == "pycparser" else {}),
+                **({"required_use": 'sqlparse.split(one positional literal ASCII str), input 1..4096 bytes; 1..16 case-insensitive SELECT statements, SP/TAB/LF/CR whitespace only outside quotes; SELECT requires WS followed by exactly one unsigned 1..16 digit literal or single-quoted payload of 0..128 logical units (printable ASCII except single quote/backslash, doubled single quote counts one); optional whitespace before semicolon; semicolon required between statements, final optional; preserves exact statement spelling and interior spaces/semicolon, trims surrounding whitespace. Native read-only list[str] print/len/integer indexing/iteration/equality of same type. No comments outside quotes, other SQL syntax, dynamic input, kwargs/options, mutation, I/O/database/network/SQL execution'} if name == "sqlparse" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1214,6 +1217,7 @@ class Compiler:
         self.needs_parsimonious = False
         self.needs_parsy = False
         self.needs_pycparser = False
+        self.needs_sqlparse = False
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1801,6 +1805,8 @@ class Compiler:
                 self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bsdiff4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "sqlparse" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"sqlparse imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pycparser" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"pycparser imports need a public ASCII name not shadowing builtins")
             if binding[0] == "parsy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2814,12 +2820,12 @@ class Compiler:
                     self.error(node, "toolz group slices are not supported" if obj.kind == Type.TOOLZ_GROUP else "SortedList slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
-            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
+            if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
                 if isinstance(key, ast.Slice):
                     which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.SQL_ROW: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time", Type.HSV: "tuple"}.get(obj.kind, "list")
                     self.error(node, f"{which} slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
-                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.SYS_ARGV: Type.STR, Type.ZIP_NAMES: Type.STR, Type.TAR_NAMES: Type.STR, Type.TRACEBACK_LINES: Type.STR, Type.PATH_PARTS: Type.STR, Type.HSV: Type.FLOAT}.get(obj.kind, Type.INT)
+                kind = {Type.COUNT_PAIRS: Type.COUNT_PAIR, Type.CSV_ROW: Type.STR, Type.TOKENS: Type.STR, Type.SQLPARSE_NAMES: Type.STR, Type.SYS_ARGV: Type.STR, Type.ZIP_NAMES: Type.STR, Type.TAR_NAMES: Type.STR, Type.TRACEBACK_LINES: Type.STR, Type.PATH_PARTS: Type.STR, Type.HSV: Type.FLOAT}.get(obj.kind, Type.INT)
                 return Value(kind, f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind == Type.DECIMAL_TUPLE:
                 # The record is heterogeneous. Choosing the field at translation
@@ -2928,7 +2934,7 @@ class Compiler:
             return f"({s}).len() != 0"
         if value.kind == Type.YARL_URL:
             return f"{{ let _ = {s}; true }}"
-        if value.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (TomlTableType, AttrMapType, PydanticMapType)):
             return f"({s}).len() != 0"
@@ -3010,7 +3016,7 @@ class Compiler:
             self.error(node, "a whole BytesIO buffer cannot be formatted in this subset")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
-        if value.kind in (Type.BYTES, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.PATH_PARTS):
+        if value.kind in (Type.BYTES, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.PATH_PARTS):
             return f"({value.text}).text()"
         if value.kind == Type.CSV_ROW:
             self.error(node, "a whole CSV row cannot be formatted in this subset; print its fields instead")
@@ -3276,6 +3282,8 @@ class Compiler:
             self.error(node, "bytes support only == and != in this subset")
         if left.kind == Type.SYS_ARGV and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "sys.argv supports only == and != in this subset")
+        if left.kind == Type.SQLPARSE_NAMES and not isinstance(op, (ast.Eq, ast.NotEq)):
+            self.error(node,"sqlparse list supports only == and !=")
         if left.kind == Type.TOKENS and not isinstance(op, (ast.Eq, ast.NotEq)):
             self.error(node, "token lists support only == and != in this subset")
         if left.kind == Type.CSV_ROW and not isinstance(op, (ast.Eq, ast.NotEq)):
@@ -3710,7 +3718,7 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -9010,6 +9018,27 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding == ("sqlparse","split"):
+            invalid="sqlparse.split requires one literal bounded simple SELECT statement sequence"
+            if (len(node.args)!=1 or node.keywords or not isinstance(src:=node.args[0],ast.Constant) or type(src.value) is not str):
+                self.error(node,invalid)
+            s=src.value
+            if not s.isascii() or not 1<=len(s)<=4096:self.error(src,invalid)
+            ws=" \t\r\n";cursor=0;count=0
+            token=re.compile(r"SELECT[ \t\r\n]+(?:[0-9]{1,16}|'(?:''|[ -&(-\[\]-~]){0,128}')[ \t\r\n]*",re.ASCII|re.IGNORECASE)
+            while cursor<len(s):
+                while cursor<len(s) and s[cursor] in ws:cursor+=1
+                if cursor==len(s):break
+                m=token.match(s,cursor)
+                count+=1
+                if m is None or count>16:self.error(src,invalid)
+                cursor=m.end()
+                if cursor<len(s):
+                    if s[cursor]!=";":self.error(src,invalid)
+                    cursor+=1
+            if not count:self.error(src,invalid)
+            self.needs_sqlparse=True
+            return Value(Type.SQLPARSE_NAMES,f"py_sqlparse::split({rust_string(s)}, {self.location(node)})")
         if binding == ("pycparser","CParser"):
             self.error(node,"pycparser requires immediate CParser().parse(literal int declaration).ext[0].name")
         if binding == ("parsy","string"):
@@ -9736,6 +9765,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "sqlparse" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with sqlparse require an unshadowed __annotations__")
             if any(mod == "pycparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with pycparser require an unshadowed __annotations__")
             if any(mod == "parsy" for mod, _ in self.imports.values()):
@@ -10068,6 +10099,10 @@ class Compiler:
               and scope.variables[call.id].kind == Type.TRACEBACK_LINES)):
             iterator = f"({self.expr(call, scope).text}).cells()"
             kind = Type.STR
+        elif (binding == ("sqlparse","split") or (isinstance(call,ast.Name) and call.id in scope.variables
+              and scope.variables[call.id].kind == Type.SQLPARSE_NAMES)):
+            iterator=f"({self.expr(call,scope).text}).cells()"
+            kind=Type.STR
         elif (binding == ("shlex", "split") or (isinstance(call, ast.Name) and call.id in scope.variables
               and scope.variables[call.id].kind == Type.TOKENS)):
             iterator = f"({self.expr(call, scope).text}).cells()"
@@ -11422,6 +11457,7 @@ class Compiler:
                                          (self.needs_parsimonious, "py_parsimonious", "parsimonious.rs"),
                                          (self.needs_parsy, "py_parsy", "parsy.rs"),
                                          (self.needs_pycparser, "py_pycparser", "pycparser.rs"),
+                                         (self.needs_sqlparse, "py_sqlparse", "sqlparse.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

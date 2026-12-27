@@ -5955,6 +5955,17 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## sqlparse: разделение простых строк SELECT (0.6.1)
+
+~~~python
+import sqlparse
+print(sqlparse.split("SELECT 1; SELECT 'a;b'"))
+~~~
+
+Один позиционный литерал ASCII 1..4096 байт, от 1 до 16 простых SELECT (регистр не важен), после SELECT обязателен пробел, TAB, LF или CR. Ровно один операнд: 1..16 десятичных цифр либо одинарные кавычки с 0..128 логическими символами из печатного ASCII, кроме обратной косой черты и одинарной кавычки (две одинарные кавычки подряд считаются одним символом). Точка с запятой обязательна между SELECT, в конце необязательна; лексический сканер не считает её разделителем внутри кавычек. Сохраняются регистр и внутренние пробельные символы, внешние отбрасываются. Результат — список строк только для чтения: печать, len, целочисленная индексация, for, равенство с таким же типом. Никаких комментариев вне кавычек, дополнительных SQL конструкций, динамического ввода, опций, изменения списка, базы, файлов или сети; SQL не исполняется и не проверяется как полный SQL.
+
+Эталон: официальный [sqlparse 0.6.1](https://pypi.org/project/sqlparse/0.6.1/), wheel SHA-256 3be5a72d04c873d690d7c6dedd33d6fae2ef82759881ceec02fc2efd0cba564f. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## pycparser: имя единственного объявления int (3.12)
 
 ~~~python
@@ -7381,6 +7392,7 @@ python3 tests/html2text_conformance.py --reference /path/to/html2text-2025.4.15-
 python3 tests/parsimonious_conformance.py --reference /path/to/pinned-parsimonious-wheels-directory
 python3 tests/parsy_conformance.py --reference /path/to/parsy-2.2-py3-none-any.whl
 python3 tests/pycparser_conformance.py --reference /path/to/pycparser-3.12-py3-none-any.whl
+python3 tests/sqlparse_conformance.py --reference /path/to/sqlparse-0.6.1-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

@@ -1,0 +1,57 @@
+"""Pinned sqlparse.split: bounded SELECT lexical statements, actual native parity."""
+import argparse,hashlib,os,random,subprocess,sys,tempfile,zipfile
+from pathlib import Path
+PIN='3be5a72d04c873d690d7c6dedd33d6fae2ef82759881ceec02fc2efd0cba564f'
+ROOT=Path(__file__).resolve().parents[1]
+HEADER='import sqlparse as Q\nfrom sqlparse import split as S\nfrom sqlparse import split\n'
+FUNS=['Q.split', 'S', 'split']
+REJECTS=["print(Q.split(''))\n", "print(Q.split(' '))\n", "print(Q.split(';'))\n", "print(Q.split('SELECT'))\n", "print(Q.split('SELECT1'))\n", "print(Q.split('SELECT *'))\n", "print(Q.split('SELECT -1'))\n", "print(Q.split('SELECT 1.0'))\n", "print(Q.split('SELECT 1,2'))\n", "print(Q.split('SELECT 1 FROM dual'))\n", "print(Q.split('SELECT x'))\n", 'print(Q.split(\'SELECT "x"\'))\n', 'print(Q.split("SELECT \'unterminated"))\n', 'print(Q.split("SELECT \'x\\\\y\'"))\n', 'print(Q.split("SELECT \'\\t\'"))\n', 'print(Q.split("SELECT \'я\'"))\n', "print(Q.split('SELECT \\x00'))\n", "print(Q.split('SELECT 1 --comment'))\n", "print(Q.split('SELECT 1; /*comment*/'))\n", "print(Q.split('SELECT 1;;'))\n", "print(Q.split('SELECT 1 SELECT 2'))\n", "print(Q.split('SELECT 1; DELETE FROM t'))\n", "print(Q.split('SELECT 1; GO'))\n", "print(Q.split('SELECT 1; BEGIN;'))\n", "print(Q.split('select 11111111111111111'))\n", 'print(Q.split("SELECT \'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\'"))\n', 'print(Q.split("SELECT \'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'\'"))\n', "print(Q.split('SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;SELECT 1;'))\n", "print(Q.split('                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         SELECT 1'))\n", "print(S(b'SELECT 1'))\n", 'print(S())\n', "print(S('SELECT 1',True))\n", "print(S('SELECT 1;',strip_semicolon=True))\n", "print(S(sql='SELECT 1'))\n", "s='SELECT 1'\nprint(S(s))\n", "print(S(open('MUST_NOT_EXIST','w').write('SELECT 1')))\n", "print(Q.parse('SELECT 1'))\n", "print(S('SELECT 1')[:])\n", "items=S('SELECT 1')\nitems.append('SELECT 2')\n", "items=S('SELECT 1')\nitems[0]='x'\n", "print(S('SELECT 1') < S('SELECT 2'))\n", 'from sqlparse import split as print\nprint(1)\n', 'from sqlparse import *\nprint(1)\n', 'from sqlparse import format\nprint(1)\n', "S=1\nprint(S('SELECT 1'))\n", "Q=1\nprint(Q.split('SELECT 1'))\n", "def f(S: str) -> str:\n return S('SELECT 1')[0]\nprint(f('x'))\n", "x: int=1\n__annotations__=1\nprint(S('SELECT 1'))\n"]
+def expr(s,i):return f'{FUNS[i%len(FUNS)]}({s!r})'
+def main():
+ p=argparse.ArgumentParser();p.add_argument("--reference",type=Path,required=True);p.add_argument("--converter",type=Path,default=ROOT/"py2rust.py");p.add_argument("--rustc",default="rustc");a=p.parse_args();wheel=a.reference.resolve()
+ assert hashlib.sha256(wheel.read_bytes()).hexdigest()==PIN
+ converter=a.converter.resolve();env={k:v for k,v in os.environ.items() if not k.startswith("PYTHON")};env.update(PYTHONDONTWRITEBYTECODE="1",PYTHONIOENCODING="utf-8")
+ docs=["SELECT 1"," SELECT 0; \r\n","SELECT 1;"*16," "*4088+"SELECT 1","SELECT '"+("''"*128)+"'","SELECT '"+("a"*128)+"';","SELECT "+("9"*16),"SELECT ''; SELECT 'it''s;'","SELECT '\"'';'; SELECT 2"]
+ r=random.Random(224);ws=['',' ','\t','\n','\r',' \t\r\n']; alphabet=[chr(i) for i in range(32,127) if chr(i) not in "'\\"]+["''"]
+ for i in range(180):
+  parts=[]
+  for j in range(r.randrange(1,17)):
+   key=''.join(c.upper() if r.randrange(2) else c.lower() for c in 'select')
+   value=("'"+''.join(r.choices(alphabet,k=r.randrange(0,40)))+"'") if r.randrange(2) else ''.join(r.choices('0123456789',k=r.randrange(1,17)))
+   parts.append(r.choice(ws)+key+r.choice(ws[1:])+value+r.choice(ws))
+  docs.append(';'.join(parts)+(';' if r.randrange(2) else '')+r.choice(ws))
+ total=bins=atomics=inert=failures=0;digest=hashlib.sha256()
+ with tempfile.TemporaryDirectory(prefix="aor-sqlparse-") as tmp:
+  d=Path(tmp);ref=d/"ref";src=d/"input.py";rust=d/"program.rs";exe=d/"native"
+  with zipfile.ZipFile(wheel) as z:
+   assert all(not Path(n).is_absolute() and ".." not in Path(n).parts for n in z.namelist());z.extractall(ref)
+  refenv=env|{"PYTHONPATH":str(ref)}
+  def run(argv,e=env):return subprocess.run([str(x) for x in argv],cwd=d,env=e,stdin=subprocess.DEVNULL,capture_output=True,timeout=120)
+  def ok(q):assert q.returncode==0,(q.args,q.stdout[-800:],q.stderr[-1800:]);return q
+  ok(run([sys.executable,"-S","-c","import sqlparse,sys,importlib.metadata as m;assert sys.argv[1] in sqlparse.__file__ and m.version('sqlparse')=='0.6.1'",ref],refenv))
+  for i in range(0,len(docs),24):
+   batch=docs[i:i+24];code=HEADER
+   for j,s in enumerate(batch):
+    code+=f"items={expr(s,i+j)}\nprint(items)\nprint(len(items))\nprint(items[-1])\nfor item in items:\n print(item)\n"
+   src.write_text(code,encoding="utf-8")
+   expected=ok(run([sys.executable,"-S",src],refenv)).stdout;ok(run([sys.executable,converter,src,"-o",rust]));assert b"mod py_sqlparse" in rust.read_bytes();src.unlink()
+   for level in ("0","3"):
+    ok(run([a.rustc,"--edition=2021","-Awarnings","-C","opt-level="+level,rust,"-o",exe]));out=ok(run([exe],env|{"PATH":""}));assert out.stdout==expected and not out.stderr;digest.update(out.stdout);total+=len(out.stdout);bins+=1
+  for index in ("2","-3","170141183460469231731687303715884105727"):
+   src.write_text(HEADER+f"print(S('SELECT 1; SELECT 2')[{index}])\n")
+   refq=run([sys.executable,"-S",src],refenv);assert refq.returncode!=0 and not refq.stdout and b"IndexError" in refq.stderr
+   ok(run([sys.executable,converter,src,"-o",rust]));ok(run([a.rustc,"--edition=2021",rust,"-o",exe]));q=run([exe],env|{"PATH":""});assert q.returncode!=0 and not q.stdout and b"IndexError" in q.stderr;failures+=1
+  for s in REJECTS:
+   src.write_text(HEADER+s)
+   for mode in ("stdout","absent","existing"):
+    rust.unlink(missing_ok=True)
+    if mode=="existing":rust.write_bytes(b"UNCHANGED")
+    q=run([sys.executable,converter,src]+([] if mode=="stdout" else ["-o",rust]));assert q.returncode!=0 and not q.stdout and b"error:" in q.stderr and b"Traceback" not in q.stderr
+    if mode=="existing":assert rust.read_bytes()==b"UNCHANGED"
+    else:assert not rust.exists()
+    assert not (d/"MUST_NOT_EXIST").exists();atomics+=1
+  src.write_text("print(1)\n");expected=ok(run([sys.executable,converter,src])).stdout
+  for decl in ("import sqlparse\n","import sqlparse as Q\n","from sqlparse import split\n","from sqlparse import split as S\n"):
+   src.write_text(decl+"print(1)\n");got=ok(run([sys.executable,converter,src])).stdout;assert got==expected and b"mod py_sqlparse" not in got;inert+=1
+ print(f"PASS {len(docs)} pinned docs/{bins} actual debug+opt binaries/{total} exact stdout bytes SHA{digest.hexdigest()}, {failures} runtime IndexError references, {atomics} atomic rejects, {inert} inert")
+if __name__=="__main__":main()
