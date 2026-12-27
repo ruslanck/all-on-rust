@@ -5955,6 +5955,21 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## treelib: ограниченные упорядоченные дети дерева (1.8.0)
+
+~~~python
+from treelib import Tree
+t = Tree()
+r = t.create_node("Root", "R")
+c = t.create_node("Child", "C", parent="R")
+p = t.children("R")
+print(len(t), len(p), p[0].tag, p[0].identifier, p[0] is c)
+~~~
+
+Только Tree() без аргументов (до 16 простых прямых верхнеуровневых присваиваний публичным не-builtin именам); псевдонимы разделяют дерево. До 256 отдельных прямых верхнеуровневых вызовов create_node (самостоятельно или простое присваивание) с двумя позиционными ASCII литералами tag/identifier [A-Za-z][A-Za-z0-9_]{0,31} и необязательным точным parent= (литерал существующего ID или None), максимум 64 узла на дерево, один корень. Повторный ID, второй корень и отсутствующий родитель дают проверенные исключения в эталонном порядке. Нативная смежность с порядком вставки и неизменяемые общие идентичности узлов. Только children(литеральный ID) у именованного дерева, независимый снимок непосредственных детей, неизвестный ID — NodeIDAbsentError; len(дерево) и len(дети), знаковый целочисленный литеральный индекс -64..63 возвращает Node, .tag/.identifier обычные str, is/is not/eq/ne только между Node. Без вывода/правды объектов, сравнения/итерации/срезов/мутации списка детей, перемещения узлов, других методов/атрибутов/опций/данных/callbacks, внешнего runtime, файлов/сети.
+
+Эталон: официальный [treelib 1.8.0](https://pypi.org/project/treelib/1.8.0/) wheel, metadata distribution 1.8.0; зависимость six 1.17.0, CPython 3.12.16 Linux x86_64: treelib-1.8.0-py3-none-any.whl SHA-256 5235d1ebf988c5026f26ce6e5e0cd470007f16d4978185f5c9b3eee8a25aef81, six-1.17.0-py2.py3-none-any.whl SHA-256 4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## anytree: ограниченная неизменяемая цепочка предков (wheel 2.13.0)
 
 ~~~python
@@ -7706,6 +7721,7 @@ python3 tests/networkx_conformance.py --wheel-dir /path/to/verified/wheels --net
 python3 tests/igraph_conformance.py --wheel-dir /path/to/verified/wheels --igraph-reference-dir /path/to/verified/igraph --texttable-reference-dir /path/to/verified/texttable
 python3 tests/rustworkx_conformance.py --wheel-dir /path/to/verified/wheels --rustworkx-reference-dir /path/to/verified/rustworkx --numpy-reference-dir /path/to/verified/numpy
 python3 tests/anytree_conformance.py --wheel-dir /path/to/verified/wheels --anytree-reference-dir /path/to/verified/anytree
+python3 tests/treelib_conformance.py --wheel-dir /path/to/verified/wheels --treelib-reference-dir /path/to/verified/treelib --six-reference-dir /path/to/verified/six
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

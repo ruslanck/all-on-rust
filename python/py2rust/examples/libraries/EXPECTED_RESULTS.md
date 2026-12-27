@@ -2574,3 +2574,13 @@ i32 i32 32
 ```text
 2 Root True
 ```
+
+## 247. treelib
+
+[247_treelib.py](247_treelib.py)
+
+потомки узла по идентификатору
+
+```text
+2 1 Child C True
+```

@@ -5269,5 +5269,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 247,
+    "module": "treelib",
+    "filename": "247_treelib.py",
+    "expected_stdout": "2 1 Child C True\n",
+    "notes": "потомки узла по идентификатору",
+    "fixture_requirements": [],
+    "first_api": "Strict native literal Tree/create_node/children",
+    "distribution": "treelib",
+    "reference_version": "1.8.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 247,
+      "module": "treelib",
+      "source_sha256": "5866281e7758e7eea0e1053033d2891129094ce34fccca6d1fe8930fb7f3c67c",
+      "compiler_sha256": "5182b3e8f04070267d012162b6f8fad3aa41ec16b19afc4602b3135efcfbfe5d",
+      "rust_sha256": "3b4a4cb5bb18293ebdefea8e10b5f4c2295fa69661857df002f864cffeda3403",
+      "stdout_sha256": "71f4354dcfefa48bd8892c0ed4cb75beebb288ea532dfdb87bbb27acd8a79cb2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

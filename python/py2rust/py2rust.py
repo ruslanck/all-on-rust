@@ -155,6 +155,9 @@ class Type(Enum):
     RUSTWORKX_GRAPH = ("rustworkx PyGraph", "py_rustworkx::Graph")
     ANYTREE_NODE = ("anytree Node", "py_anytree::Node")
     ANYTREE_PATH = ("anytree path tuple", "py_anytree::Path")
+    TREELIB_TREE = ("treelib Tree", "py_treelib::Tree")
+    TREELIB_NODE = ("treelib Node", "py_treelib::Node")
+    TREELIB_CHILDREN = ("treelib child snapshot", "py_treelib::Children")
     NETWORKX_NEIGHBORS = ("networkx neighbor snapshot", "py_networkx::Neighbors")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
@@ -665,6 +668,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "igraph": ModuleAdapter({}, {"Graph": 0}),
     "rustworkx": ModuleAdapter({}, {"PyGraph": 0}),
     "anytree": ModuleAdapter({}, {"Node": 1}),
+    "treelib": ModuleAdapter({}, {"Tree": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -879,6 +883,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Graph.Ring(one ordinary positional integer literal 3..256).degree(), zero degree args and no kwargs anywhere, imported igraph module or directly imported Graph and aliases. Default undirected circular cycle only; native degree list by iterating cycle edges and counting both endpoints, fresh ordinary native list[int] with existing supported list operations (print/str/len/bool/index, aliases). No stored graph, dynamic n/bool/float/unary signs, other graph constructors/methods/options, directed/noncircular/mutual rings, external runtime/I/O/network'} if name == "igraph" else {}),
                 **({"required_use": 'PyGraph() zero args, up to 16 direct simple public nonbuiltin module-level assignments; shared named aliases. Up to 512 total direct module-level standalone or simple assigned mutation calls: add_node(one positional literal None or ASCII str [A-Za-z][A-Za-z0-9_]{0,31}), add_edge(two signed i128 integer literals with optional single unary +/- or ordinary named int variables, third positional literal None), no kwargs. Native bounded storage up to 64 nodes/256 edges per graph; stable append indices, default undirected multigraph, duplicate/reversed edges and self-loops retained separately; node and edge indices ordinary int. Endpoint conversion negative/overflow and nonexistent indices pinned x64 errors, graph capacity checked. Named graph num_edges() module-scope no args, ordinary int. No payload inspection, other graph methods/options/constructor, graph truth/format/comparison, arbitrary dynamic expressions/callbacks, runtime Python/rustworkx/NumPy, I/O/network'} if name == "rustworkx" else {}),
                 **({"required_use": 'Node(one positional literal ASCII name [A-Za-z][A-Za-z0-9_]{0,31}, optional exact parent=literal None or already existing named Node), up to 64 direct simple public nonbuiltin module-level assignments. Immutable native shared Node identities with strong parent links, aliases and rebinding preserve older ancestry, distinct nodes with same name remain distinct, no parent/name changes. Node.name ordinary str, Node.path read-only root-to-node tuple snapshot (stored aliases or immediate), len(path), path[signed literal integer -64..63] returns Node, node is/is not/eq/ne another Node only. No raw tuple/node formatting, truth, path comparisons, iteration/slicing, mutation, other tree attributes/methods/options/custom attributes/callbacks, external runtime/I/O/network'} if name == "anytree" else {}),
+                **({"required_use": 'Tree() zero args, up to 16 direct simple public nonbuiltin module-level assignments, shared named aliases. Up to 256 direct module-level standalone or simple assigned create_node(two positional literal ASCII tag/id [A-Za-z][A-Za-z0-9_]{0,31}, optional exact parent=literal existing identifier or None); max64 nodes per tree, one root, duplicate ID/second root/missing parent errors in reference order. Native insertion-ordered child adjacency and stable shared Node identity. Named tree.children(one literal ID), no kwargs, fresh read-only snapshot of immediate children in insertion order, missing node error; len(tree) node count, len(children), children[signed literal integer -64..63] returns Node, Node.tag/identifier ordinary str and Node is/isnot/eq/ne another Node only. No raw object formatting/truth, children comparison/iteration/slicing/mutation, other tree/Node methods/attrs/options/data/callbacks/reparent, external runtime/I/O/network'} if name == "treelib" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1100,6 +1105,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):
+            self.compiler.error(name,"cannot use treelib values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):
             self.compiler.error(name,"cannot use anytree values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.RUSTWORKX_GRAPH:
@@ -1342,6 +1349,10 @@ class Compiler:
         self.needs_igraph = False
         self.needs_rustworkx = False
         self.needs_anytree = False
+        self.needs_treelib = False
+        self.treelib_constructors=set()
+        self.treelib_mutators=set()
+        self.treelib_mutation_count=0
         self.anytree_constructors=set()
         self.rustworkx_constructors=set()
         self.rustworkx_mutators=set()
@@ -1996,6 +2007,8 @@ class Compiler:
                 name="llvmlite"
             if binding==("skimage","<root>") and alias.name=="skimage.color" and not alias.asname:
                 name="skimage"
+            if binding[0] == "treelib" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"treelib imports need a public ASCII name not shadowing builtins")
             if binding[0] == "anytree" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"anytree imports need a public ASCII name not shadowing builtins")
             if binding[0] == "rustworkx" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2841,6 +2854,11 @@ class Compiler:
             return self.read_variable(node, scope)
         if isinstance(node, ast.Attribute):
             obj = self.expr(node.value, scope)
+            if obj.kind==Type.TREELIB_NODE:
+                if node.attr in ("tag","identifier"):return Value(Type.STR,f"({obj.text}).{node.attr}()")
+                self.error(node,"treelib Node exposes only tag and identifier")
+            if obj.kind in (Type.TREELIB_TREE,Type.TREELIB_CHILDREN):
+                self.error(node,"treelib tree/children attributes are outside bounded subset")
             if obj.kind==Type.ANYTREE_NODE:
                 if node.attr=="name":return Value(Type.STR,f"({obj.text}).name()")
                 if node.attr=="path":return Value(Type.ANYTREE_PATH,f"({obj.text}).path()")
@@ -3141,6 +3159,9 @@ class Compiler:
             if obj.kind in (Type.IMMUTABLE_MAP, Type.RPDS_MAP):
                 idx = self.require(self.expr(key, scope), Type.STR, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind==Type.TREELIB_CHILDREN:
+                idx=self.cssselect2_index(key,-64,63,"treelib child snapshot")
+                return Value(Type.TREELIB_NODE,f"({obj.text}).at({idx}_i128, {self.location(node)})")
             if obj.kind==Type.ANYTREE_PATH:
                 idx=self.cssselect2_index(key,-64,63,"anytree path")
                 return Value(Type.ANYTREE_NODE,f"({obj.text}).at({idx}_i128, {self.location(node)})")
@@ -3271,6 +3292,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):self.error(node,"treelib object truth is outside bounded subset")
         if value.kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):self.error(node,"anytree object truth is outside bounded subset")
         if value.kind==Type.RUSTWORKX_GRAPH:self.error(node,"rustworkx graph truth is outside bounded subset")
         if value.kind in (Type.NETWORKX_GRAPH,Type.NETWORKX_NEIGHBORS):self.error(node,"networkx object truth is outside bounded subset")
@@ -3363,6 +3385,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):self.error(node,"treelib object formatting is unsupported")
         if value.kind in (Type.ANYTREE_NODE,Type.ANYTREE_PATH):self.error(node,"anytree object formatting is unsupported")
         if value.kind==Type.RUSTWORKX_GRAPH:self.error(node,"rustworkx graph formatting is unsupported")
         if value.kind==Type.NETWORKX_GRAPH:self.error(node,"networkx Graph formatting is unsupported")
@@ -3582,6 +3605,13 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if any(v.kind in (Type.TREELIB_TREE,Type.TREELIB_CHILDREN) for v in (left,right)):
+            self.error(node,"treelib Tree/children comparison and identity are unsupported")
+        if Type.TREELIB_NODE in (left.kind,right.kind):
+            if (left.kind!=right.kind or not isinstance(op,(ast.Is,ast.IsNot,ast.Eq,ast.NotEq))):
+                self.error(node,"treelib supports Node identity/equality with another Node only")
+            test=f"({left.text}).same(&({right.text}))"
+            return Value(Type.BOOL,f"!({test})" if isinstance(op,(ast.IsNot,ast.NotEq)) else test)
         if Type.ANYTREE_PATH in (left.kind,right.kind):self.error(node,"anytree path comparison and identity are unsupported")
         if Type.ANYTREE_NODE in (left.kind,right.kind):
             if (left.kind!=right.kind or not isinstance(op,(ast.Is,ast.IsNot,ast.Eq,ast.NotEq))):
@@ -4164,6 +4194,7 @@ class Compiler:
     def single_builtin(self, name: str, node: ast.Call, arg: Value) -> Value:
         loc = self.location(node)
         if name == "len":
+            if arg.kind in (Type.TREELIB_TREE,Type.TREELIB_CHILDREN):return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind==Type.ANYTREE_PATH:return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.NETWORKX_GRAPH,Type.NETWORKX_NEIGHBORS):return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.DUCKDB_ROWS,Type.DUCKDB_ROW):return Value(Type.INT,f"({arg.text}).len()")
@@ -8085,6 +8116,13 @@ class Compiler:
         self.needs_icalendar=True
         return Value(Type.STR,f"py_icalendar::summary({rust_string(wire)}, {self.location(node)})")
 
+    def treelib_tree(self,node:ast.AST,scope:Scope)->bool:
+        return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.TREELIB_TREE
+    def treelib_literal(self,node:ast.AST)->str:
+        if not isinstance(node,ast.Constant) or type(node.value) is not str or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}",node.value) is None:
+            self.error(node,"treelib requires an ASCII literal tag/identifier [A-Za-z][A-Za-z0-9_]{0,31}")
+        return rust_string(node.value)
+
     def rustworkx_graph(self,node:ast.AST,scope:Scope)->bool:
         return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.RUSTWORKX_GRAPH
     def rustworkx_payload(self,node:ast.AST)->str:
@@ -8347,6 +8385,25 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if isinstance(node.func,ast.Attribute) and self.treelib_tree(node.func.value,scope):
+            method=node.func.attr
+            if scope.signature is not None:self.error(node,"treelib named tree calls require module scope")
+            obj=self.require(self.expr(node.func.value,scope),Type.TREELIB_TREE,node.func.value)
+            if method=="children" and len(node.args)==1 and not node.keywords:
+                arg=self.treelib_literal(node.args[0])
+                return Value(Type.TREELIB_CHILDREN,f"({obj}).children({arg}, {self.location(node)})")
+            if (method!="create_node" or node not in self.treelib_mutators or len(node.args)!=2 or len(node.keywords)>1):
+                self.error(node,"treelib requires direct top-level create_node or children(literal identifier)")
+            self.treelib_mutation_count+=1
+            if self.treelib_mutation_count>256:self.error(node,"treelib allows at most 256 create_node calls")
+            tag,ident=(self.treelib_literal(n) for n in node.args)
+            parent="None"
+            if node.keywords:
+                kw=node.keywords[0]
+                if kw.arg!="parent":self.error(kw,"treelib accepts only parent=literal identifier or None")
+                if not (isinstance(kw.value,ast.Constant) and kw.value.value is None):
+                    parent=f"Some({self.treelib_literal(kw.value)})"
+            return Value(Type.TREELIB_NODE,f"({obj}).create_node({tag}, {ident}, {parent}, {self.location(node)})")
         if isinstance(node.func,ast.Attribute) and self.rustworkx_graph(node.func.value,scope):
             method=node.func.attr
             if scope.signature is not None or node.keywords:
@@ -9906,6 +9963,11 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("treelib","Tree"):
+            if node not in self.treelib_constructors or scope.signature is not None or node.args or node.keywords:
+                self.error(node,"treelib Tree() requires direct top-level assignment and no arguments")
+            self.needs_treelib=True
+            return Value(Type.TREELIB_TREE,"py_treelib::Tree::new()")
         if binding==("anytree","Node"):
             invalid="anytree requires direct top-level Node(literal name[, parent=existing named Node or None])"
             if node not in self.anytree_constructors or scope.signature is not None or len(node.args)!=1 or len(node.keywords)>1:
@@ -10974,6 +11036,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "treelib" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with treelib require unshadowed __annotations__")
             if any(mod == "anytree" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with anytree require unshadowed __annotations__")
             if any(mod == "rustworkx" for mod, _ in self.imports.values()):
@@ -12613,6 +12677,18 @@ class Compiler:
                         if alias.name == "StringIO":
                             self.error(alias, "unsupported io member 'StringIO'")
         self.main_builtin_stores = self.builtin_stores(main_nodes)
+        if any(mod=="treelib" for mod,_ in self.imports.values()):
+            constructors=[];mutators=[]
+            for n in main_nodes:
+                assigned=(isinstance(n,ast.Assign) and len(n.targets)==1 and isinstance(n.targets[0],ast.Name)
+                          and self.public_record_name(n.targets[0].id) and n.targets[0].id not in vars(builtins))
+                if not (assigned or isinstance(n,ast.Expr)) or not isinstance(c:=n.value,ast.Call):continue
+                if assigned and self.module_member(c.func)==("treelib","Tree"):constructors.append(c)
+                if isinstance(c.func,ast.Attribute) and c.func.attr=="create_node":mutators.append(c)
+            if constructors and (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores):
+                self.error(constructors[0],"treelib requires unshadowed module builtins")
+            if len(constructors)>16:self.error(constructors[16],"treelib allows at most 16 Tree constructors")
+            self.treelib_constructors=set(constructors);self.treelib_mutators=set(mutators)
         if any(mod=="anytree" for mod,_ in self.imports.values()):
             constructors=[n.value for n in main_nodes if isinstance(n,ast.Assign) and len(n.targets)==1
                           and isinstance(n.targets[0],ast.Name) and self.public_record_name(n.targets[0].id)
@@ -12826,6 +12902,7 @@ class Compiler:
                                          (self.needs_igraph, "py_igraph", "igraph.rs"),
                                          (self.needs_rustworkx, "py_rustworkx", "rustworkx.rs"),
                                          (self.needs_anytree, "py_anytree", "anytree.rs"),
+                                         (self.needs_treelib, "py_treelib", "treelib.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
