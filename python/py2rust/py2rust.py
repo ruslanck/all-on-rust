@@ -128,6 +128,7 @@ class Type(Enum):
     SYS_ARGV = ("sys.argv list[str]", "py_sys::Arguments")
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
+    DOTENV_MAP = ("dotenv OrderedDict[str, str]", "py_dotenv::Map")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
     COUNT_PAIRS = ("list[tuple[int, int]]", "py_rt::CountPairs")
@@ -616,6 +617,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "pycparser": ModuleAdapter({}, {"CParser": 0}),
     "sqlparse": ModuleAdapter({}, {"split": 1}),
     "sqlglot": ModuleAdapter({}, {"parse_one": 1}),
+    "dotenv": ModuleAdapter({}, {"dotenv_values": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -809,6 +811,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate zero-argument CParser().parse(one positional literal ASCII str).ext[0].name, exact single uninitialized int declaration plus semicolon; input1..256 ASCII bytes, WS ASCII SP/TAB/LF only, require WS after int, optional WS elsewhere, name lowercase ASCII [a-z][a-z0-9_]{0,63} minus explicit conservative C keyword list; no comments/preprocessing, pointers/arrays/functions/initializers/other AST projections/options/dynamic/stored parser or AST/files/network/compilation/execution of C'} if name == "pycparser" else {}),
                 **({"required_use": 'sqlparse.split(one positional literal ASCII str), input 1..4096 bytes; 1..16 case-insensitive SELECT statements, SP/TAB/LF/CR whitespace only outside quotes; SELECT requires WS followed by exactly one unsigned 1..16 digit literal or single-quoted payload of 0..128 logical units (printable ASCII except single quote/backslash, doubled single quote counts one); optional whitespace before semicolon; semicolon required between statements, final optional; preserves exact statement spelling and interior spaces/semicolon, trims surrounding whitespace. Native read-only list[str] print/len/integer indexing/iteration/equality of same type. No comments outside quotes, other SQL syntax, dynamic input, kwargs/options, mutation, I/O/database/network/SQL execution'} if name == "sqlparse" else {}),
                 **({"required_use": 'immediate sqlglot.parse_one(one positional literal ASCII str).sql() with default dialect and no options, input 1..512 bytes. Exactly SELECT column FROM table with case-insensitive keywords, WS SP/TAB/LF/CR only, require WS between tokens, optional one trailing semicolon and surrounding WS. Column one ASCII letter or col_ followed by 1..28 ASCII letters/digits/underscores or id/name/age/price; table one ASCII letter or tbl_ followed by 1..28 ASCII letters/digits/underscores or users/customers/orders/items; identifier rules ASCII case-insensitive, exact identifier case preserved. Canonical string SELECT <column> FROM <table>, no semicolon. No stored AST, other dialects/options, additional grammar, dynamic input, files/network/database/SQL execution'} if name == "sqlglot" else {}),
+                **({"required_use": 'dotenv_values(stream=io.StringIO(one positional literal ASCII str), interpolate=False) exactly these two keywords, either order, zero positional arguments; imported io module or module alias only for immediate StringIO, no stored stream. Input 0..4096 bytes, 0..32 assignment lines, LF/CRLF, optional final EOL, no blank lines except empty entire input; key [A-Z][A-Z0-9_]{0,31}, value [A-Za-z0-9_.:/@+\\-]{0,64}; exact key/value strings, duplicates last value wins retaining first insertion position. Native read-only OrderedDict print matching CPython 3.12.16 pin, len/truth, literal key lookup (same grammar), iteration in insertion order. No mutation/equality/get, blank lines/comments/quotes/interpolation, environment reads or changes, files/network/database/external execution/dynamic source'} if name == "dotenv" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1221,6 +1224,7 @@ class Compiler:
         self.needs_pycparser = False
         self.needs_sqlparse = False
         self.needs_sqlglot = False
+        self.needs_dotenv = False
         self.needs_pyparsing = False
         self.needs_lark = False
         self.needs_markdownify = False
@@ -1808,6 +1812,8 @@ class Compiler:
                 self.error(alias,"html2text imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bsdiff4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bsdiff4 imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "dotenv" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"dotenv imports need a public ASCII name not shadowing builtins")
             if binding[0] == "sqlglot" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"sqlglot imports need a public ASCII name not shadowing builtins")
             if binding[0] == "sqlparse" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2804,6 +2810,10 @@ class Compiler:
             if obj.kind in (Type.IMMUTABLE_MAP, Type.RPDS_MAP):
                 idx = self.require(self.expr(key, scope), Type.STR, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind == Type.DOTENV_MAP:
+                if not isinstance(key,ast.Constant) or type(key.value) is not str or re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}",key.value) is None:
+                    self.error(node,"dotenv lookup requires one literal bounded uppercase key")
+                return Value(Type.STR,f"({obj.text}).at({rust_string(key.value)}, {self.location(node)})")
             if obj.kind == Type.BIDICT:
                 idx = self.require(self.expr(key, scope), Type.STR, key)
                 return Value(Type.STR, f"({obj.text}).at({idx}, {self.location(node)})")
@@ -2939,7 +2949,7 @@ class Compiler:
             return f"({s}).len() != 0"
         if value.kind == Type.YARL_URL:
             return f"{{ let _ = {s}; true }}"
-        if value.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
+        if value.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.DOTENV_MAP, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
             return f"({s}).len() != 0"
         if isinstance(value.kind, (TomlTableType, AttrMapType, PydanticMapType)):
             return f"({s}).len() != 0"
@@ -2973,6 +2983,8 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind == Type.DOTENV_MAP:
+            return f"({value.text}).text()"
         if value.kind == Type.BIDICT:
             self.error(node, "bidict object formatting is unsupported")
         if value.kind == Type.FROZEN_LIST:
@@ -3170,6 +3182,8 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if Type.DOTENV_MAP in (left.kind,right.kind):
+            self.error(node,"dotenv comparison and membership are unsupported")
         if Type.BIDICT in (left.kind, right.kind):
             self.error(node, "bidict comparison and membership are unsupported")
         if Type.PVECTOR in (left.kind, right.kind):
@@ -3723,7 +3737,7 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
-            if arg.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
+            if arg.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.DOTENV_MAP, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
             return Value(Type.INT, f"({value}).chars().count() as i128")
@@ -9035,6 +9049,30 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding == ("dotenv","dotenv_values"):
+            invalid="dotenv requires dotenv_values(stream=io.StringIO(literal assignments), interpolate=False)"
+            if node.args or len(node.keywords)!=2 or {kw.arg for kw in node.keywords}!={"stream","interpolate"}:
+                self.error(node,invalid)
+            options={kw.arg:kw.value for kw in node.keywords}
+            stream,flag=options["stream"],options["interpolate"]
+            if (not isinstance(flag,ast.Constant) or flag.value is not False
+                    or not isinstance(stream,ast.Call) or not isinstance(stream.func,ast.Attribute)
+                    or self.module_member(stream.func)!=("io","StringIO")
+                    or len(stream.args)!=1 or stream.keywords
+                    or not isinstance(src:=stream.args[0],ast.Constant) or type(src.value) is not str):
+                self.error(node,invalid)
+            s=src.value
+            if not s.isascii() or len(s)>4096:self.error(src,invalid)
+            if s:
+                lines=s.split("\n")
+                if lines[-1]=="":lines.pop()
+                if not 1<=len(lines)<=32:self.error(src,invalid)
+                for i,line in enumerate(lines):
+                    if line.endswith("\r") and (i+1<len(lines) or s.endswith("\n")):line=line[:-1]
+                    if re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}=[A-Za-z0-9_.:/@+\-]{0,64}",line) is None:
+                        self.error(src,invalid)
+            self.needs_dotenv=True
+            return Value(Type.DOTENV_MAP,f"py_dotenv::values({rust_string(s)}, {self.location(node)})")
         if binding == ("sqlglot","parse_one"):
             self.error(node,"sqlglot requires immediate parse_one(literal simple SELECT column FROM table).sql()")
         if binding == ("sqlparse","split"):
@@ -9784,6 +9822,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "dotenv" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with dotenv require an unshadowed __annotations__")
             if any(mod == "sqlglot" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with sqlglot require an unshadowed __annotations__")
             if any(mod == "sqlparse" for mod, _ in self.imports.values()):
@@ -10120,6 +10160,10 @@ class Compiler:
               and scope.variables[call.id].kind == Type.TRACEBACK_LINES)):
             iterator = f"({self.expr(call, scope).text}).cells()"
             kind = Type.STR
+        elif (binding == ("dotenv","dotenv_values") or (isinstance(call,ast.Name) and call.id in scope.variables
+              and scope.variables[call.id].kind == Type.DOTENV_MAP)):
+            iterator=f"({self.expr(call,scope).text}).keys()"
+            kind=Type.STR
         elif (binding == ("sqlparse","split") or (isinstance(call,ast.Name) and call.id in scope.variables
               and scope.variables[call.id].kind == Type.SQLPARSE_NAMES)):
             iterator=f"({self.expr(call,scope).text}).cells()"
@@ -11480,6 +11524,7 @@ class Compiler:
                                          (self.needs_pycparser, "py_pycparser", "pycparser.rs"),
                                          (self.needs_sqlparse, "py_sqlparse", "sqlparse.rs"),
                                          (self.needs_sqlglot, "py_sqlglot", "sqlglot.rs"),
+                                         (self.needs_dotenv, "py_dotenv", "dotenv.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

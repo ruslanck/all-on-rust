@@ -5955,6 +5955,18 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## python-dotenv: синтетические строки переменных (1.2.5)
+
+~~~python
+import io
+from dotenv import dotenv_values
+print(dotenv_values(stream=io.StringIO("A=one\nB=two\nA=three"), interpolate=False))
+~~~
+
+Только два явных ключевых аргумента stream=io.StringIO(один позиционный литерал) и interpolate=False (порядок произвольный); импорт модуля io, в том числе с псевдонимом. Нет сохранённого потока или его самостоятельного использования. 0..4096 байт ASCII, 0..32 строки KEY=value с LF или CRLF, последний перевод строки необязателен. Ключ [A-Z][A-Z0-9_]{0,31}; значение 0..64 латинских букв, цифр, подчёркиваний, точек, двоеточий, косых черт, @, +, -. Нет пробелов, пустых строк кроме полностью пустого ввода, комментариев/кавычек/подстановок. Дубликат сохраняет первое место ключа и последнее значение. Read-only OrderedDict: печать в формате эталонной CPython 3.12.16, len/bool, доступ по литеральному ключу и порядок обхода ключей. Нет мутаций, get/сравнений, динамического ввода, файлов, сети, чтения или изменения окружения, внешнего исполнения. Только синтетические строки.
+
+Эталон: официальный [python-dotenv 1.2.5](https://pypi.org/project/python-dotenv/1.2.5/), wheel SHA-256 073c49d7fb901a4825ab4a42bb8c4b18e1a13b7b920344888a6f40dc1f9ae300. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## sqlglot: канонизация простого SELECT (30.41.0)
 
 ~~~python
@@ -7405,6 +7417,7 @@ python3 tests/parsy_conformance.py --reference /path/to/parsy-2.2-py3-none-any.w
 python3 tests/pycparser_conformance.py --reference /path/to/pycparser-3.12-py3-none-any.whl
 python3 tests/sqlparse_conformance.py --reference /path/to/sqlparse-0.6.1-py3-none-any.whl
 python3 tests/sqlglot_conformance.py --reference /path/to/sqlglot-30.41.0-py3-none-any.whl
+python3 tests/dotenv_conformance.py --reference /path/to/python_dotenv-1.2.5-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
