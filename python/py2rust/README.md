@@ -5955,6 +5955,17 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## parsy: точное полное совпадение литералов (2.2)
+
+~~~python
+from parsy import string
+print(string("Привет😀").parse("Привет😀"))
+~~~
+
+Только непосредственный `string(literal str).parse(literal str)`: ровно по одному позиционному литералу, оба 0..256 UTF-8 bytes без Unicode surrogate. Пустая строка допустима; точное полное совпадение без нормализации, нативная проверка и точный результат str. Модульный или прямой импорт с публичным ASCII alias. Неполное/другое совпадение и выход за границы отвергаются до генерации, Rust повторно проверяет. Нет `parse_partial`, сохранённых parser, kwargs, динамики, иных combinators, callbacks, файлов или сети; не заявляется полная библиотека.
+
+Эталон: официальный [parsy 2.2](https://pypi.org/project/parsy/2.2/), wheel SHA-256 `5e981613d9d2d8b68012d1dd0afe928967bea2e4eefdb76c2f545af0dd02a9e7`. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## six: Python 3, ограниченные iteritems и string_types
 
 ~~~python
@@ -7357,6 +7368,7 @@ python3 tests/frontmatter_conformance.py --reference /path/to/pinned-frontmatter
 python3 tests/feedparser_conformance.py --reference /path/to/pinned-feedparser-wheels-directory
 python3 tests/html2text_conformance.py --reference /path/to/html2text-2025.4.15-py3-none-any.whl
 python3 tests/parsimonious_conformance.py --reference /path/to/pinned-parsimonious-wheels-directory
+python3 tests/parsy_conformance.py --reference /path/to/parsy-2.2-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
