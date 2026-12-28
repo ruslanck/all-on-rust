@@ -326,6 +326,7 @@ def main():
                 "kiwisolver": ([], ["Variable", "Solver"]),
                 "palettable": (["Set1_3"], []),
                 "mizani": ([], ["rescale"]),
+                "shapely": ([], ["Point"]),
                 "pyproj": ([], ["Transformer"]),
                 "patsy": ([], ["dmatrix"]),
                 "plotnine": ([], ["aes"]),
@@ -647,6 +648,8 @@ def main():
                     expected["required_use"] = 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'
                 if name == "mizani":
                     expected["required_use"] = 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'
+                if name == "shapely":
+                    expected["required_use"] = 'Strict Shapely geometry.Point(x,y) with two positional ordinary signed finite literal int/float coordinates within +/-1000000; immutable native module-scope points and named aliases; distance(one supported planar Point) scalar only, binary64 sqrt(dx*dx+dy*dy), exact positive zero including square underflow, nonzero rel_tol=1e-12 abs_tol=0.0; no general geometries, dynamic or Z coordinates, arrays, other attributes/methods, formatting/truth/comparison/identity, GEOS/Python runtime, FFI, filesystem or network'
                 if name == "pyproj":
                     expected["required_use"] = 'Strict fixed pyproj Transformer.from_crs(4326,3857,always_xy=True) or exact EPSG strings; native module-scope immutable transformer and aliases; immediate .transform(literal longitude, literal latitude) unpacked into two distinct names, finite ordinary signed int/float literals, longitude +/-180, latitude +/-85.0511287798066, positive output zeros. Numeric tolerance absolute 1e-8 m or relative 1e-12; no general CRS, poles/wrapping, dynamic coordinates, bool, arrays, NaN/Inf, options, stored result tuple, other object APIs or Python/PROJ runtime/network/grid access'
                 if name == "patsy":
@@ -10069,6 +10072,27 @@ print(p({"x":1},[{"op":"add","path":"/x","value":None}])["x"])
             path.write_text('import kiwisolver as K\nfrom kiwisolver import Variable as V, Solver as S\n'+"print(1)\n");b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_kiwisolver" not in b.stdout
         check("kiwisolver: unused imports do not change output",kiwisolver_inert)
+        def shapely_native():
+            import math
+            folder,path=case('from shapely.geometry import Point as P\nimport shapely.geometry as geo\nfrom shapely import geometry as g\nimport shapely.geometry\nfrom shapely import Point as Q\na=P(0,0)\nb=geo.Point(3,4)\nalias=a\na=g.Point(1000000,-1000000)\nprint(alias.distance(b))\nprint(a.distance(shapely.geometry.Point(-1000000,1000000)))\nprint(Q(-0.0,0.0).distance(P(0,0)))\nprint(P(0,0).distance(P(1e-160,1e-160)))\nprint(P(0,0).distance(P(1e-200,1e-200)))\nprint(shapely.Point(1,1).distance(b))\n')
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            out=run([sys.executable,converter,path,"-o",rust],folder);assert out.returncode==0,desc(out)
+            assert b"mod py_shapely" in rust.read_bytes()
+            comp=run([rustc,"--edition=2021",rust,"-o",binary],folder);assert comp.returncode==0,desc(comp)
+            elapsed["native"]+=1;path.unlink();got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and got.stderr==b"",desc(got)
+            rows=[float(line) for line in got.stdout.decode().splitlines()]
+            expected=[5.0, 2828427.12474619, 0.0, 1.4142056902605667e-160, 0.0, 3.605551275463989];assert len(rows)==len(expected)
+            assert all(math.isclose(a,b,abs_tol=0.,rel_tol=1e-12) and (b!=0.0 or math.copysign(1,a)==1.) for a,b in zip(rows,expected)),(rows,expected)
+        check("shapely: bounded native planar point distance",shapely_native)
+        shapely_head='from shapely.geometry import Point as P\n'
+        for i,(statement,line) in enumerate([('p=P()', 1), ('p=P([0,1])', 1), ('p=P(0,1,2)', 1), ('p=P(x=0,y=1)', 1), ('p=P(True,0)', 1), ('p=P(1000001,0)', 1), ('p=P(-1000000.1,0)', 1), ('p=P(1e309,0)', 1), ('p=P(-(-1),0)', 1), ('x=0\np=P(x,1)', 2), ("p=P(open('MUST_NOT_EXIST','w'),0)", 1), ('p=P(0,0)\np.distance(1)', 2), ('p=P(0,0)\np.distance(other=P(1,1))', 2), ('p=P(0,0)\np.distance(P(1,1),P(2,2))', 2), ("p=P(0,0)\np.distance(open('MUST_NOT_EXIST','w'))", 2), ('p=P(0,0)\nprint(p.buffer(1))', 2), ('p=P(0,0)\nprint(p.x)', 2), ('p=P(0,0)\nprint(p)', 2), ('p=P(0,0)\nprint(bool(p))', 2), ('p=P(0,0)\nprint(p==p)', 2), ('p=P(0,0)\nprint(p is p)', 2), ('p=P(0,0)\np.x=1', 2), ('p=P(0,0)\nprint(len(p))', 2), ('p=P(0,0)\nprint(p[0])', 2), ('from shapely.geometry import Polygon', 1), ('from shapely import distance', 1), ('import shapely.geometry as print', 1), ('import shapely.ops', 1), ('from shapely.geometry import *', 1), ('P=1', 1), ('print=P(0,0)', 1), ('__builtins__=P(0,0)', 1), ('_private=P(0,0)', 1), ('def f() -> float:\n    return P(0,0).distance(P(1,1))', 2)]):
+            check("shapely: atomic reject "+str(i),rejection,shapely_head+statement+"\n",line=line+1,marker="MUST_NOT_EXIST")
+        def shapely_inert():
+            folder,path=case("print(1)\n");a=run([sys.executable,converter,path],folder)
+            path.write_text(shapely_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_shapely" not in b.stdout
+        check("shapely: unused imports do not change output",shapely_inert)
         def pyproj_native():
             import math
             folder,path=case("from pyproj import Transformer as T\nimport pyproj as P\nimport pyproj\nt=T.from_crs(4326,3857,always_xy=True)\na=t\nt=P.Transformer.from_crs('EPSG:4326','EPSG:3857',always_xy=True)\nx,y=a.transform(180,0)\nprint(x,y)\nx,y=t.transform(0,85.0511287798066)\nprint(x,y)\n[x,y]=pyproj.Transformer.from_crs(4326,'EPSG:3857',always_xy=True).transform(-0.0,-0.0)\nprint(x,y)\nx,y=a.transform(-180,-85)\nprint(x,y)\n")

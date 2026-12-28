@@ -129,6 +129,7 @@ class Type(Enum):
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
+    SHAPELY_POINT = ("Shapely planar point", "py_shapely::Point")
     PYPROJ_TRANSFORMER = ("pyproj fixed transformer", "py_pyproj::Transformer")
     PATSY_MATRIX = ("patsy readonly design matrix", "py_patsy::Matrix")
     PLOTNINE_MAPPING = ("plotnine readonly aes mapping", "py_plotnine::Mapping")
@@ -708,6 +709,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "kiwisolver": ModuleAdapter({}, {"Variable": 1, "Solver": 0}),
     "palettable": ModuleAdapter({"Set1_3": Value(Type.NONE, "()")}, {}),
     "mizani": ModuleAdapter({}, {"rescale": 3}),
+    "shapely": ModuleAdapter({}, {"Point": 2}),
     "pyproj": ModuleAdapter({}, {"Transformer": 2}),
     "patsy": ModuleAdapter({}, {"dmatrix": 2}),
     "plotnine": ModuleAdapter({}, {"aes": 2}),
@@ -946,6 +948,7 @@ def capabilities() -> dict:
                 **({"required_use": '1..16 independent top-level workflows with only kiwisolver imports: named Variable(one literal ASCII identifier 1..64 bytes, starting ASCII letter) and named default Solver(); optional print(v.value()) before addConstraint and before updateVariables; one standalone s.addConstraint(v == ordinary nonbool signed int or integral finite float literal -1000000..1000000), standalone s.updateVariables(), required print(v.value()). Distinct public nonbuiltin names within each workflow; may reuse names in later groups. Native shared Variable state, initial +0.0, solved value visible only after updateVariables, preserves literal float negative zero. No dynamic values, aliases of objects, extra equations, strengths, edits, repeated updates, other uses or APIs.'} if name == "kiwisolver" else {}),
                 **({"required_use": 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'} if name == "palettable" else {}),
                 **({"required_use": 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'} if name == "mizani" else {}),
+                **({"required_use": 'Strict Shapely geometry.Point(x,y) with two positional ordinary signed finite literal int/float coordinates within +/-1000000; immutable native module-scope points and named aliases; distance(one supported planar Point) scalar only, binary64 sqrt(dx*dx+dy*dy), exact positive zero including square underflow, nonzero rel_tol=1e-12 abs_tol=0.0; no general geometries, dynamic or Z coordinates, arrays, other attributes/methods, formatting/truth/comparison/identity, GEOS/Python runtime, FFI, filesystem or network'} if name == "shapely" else {}),
                 **({"required_use": 'Strict fixed pyproj Transformer.from_crs(4326,3857,always_xy=True) or exact EPSG strings; native module-scope immutable transformer and aliases; immediate .transform(literal longitude, literal latitude) unpacked into two distinct names, finite ordinary signed int/float literals, longitude +/-180, latitude +/-85.0511287798066, positive output zeros. Numeric tolerance absolute 1e-8 m or relative 1e-12; no general CRS, poles/wrapping, dynamic coordinates, bool, arrays, NaN/Inf, options, stored result tuple, other object APIs or Python/PROJ runtime/network/grid access'} if name == "pyproj" else {}),
                 **({"required_use": "Strict patsy.dmatrix('1 + x', {'x':literal list}) or dmatrix('1 + x',data={'x':literal list}); exact formula literal, single x key, 0..256 flat ordinary signed int or finite float64 literals within +/-1000000, fractional/subnormal and signed zero preserved, no bool. Module scope, native readonly DesignMatrix subset and aliases, len(matrix), shape[signed literal i64 axis], float(matrix[signed literal i64 row,col]); [1.0,x] rows in input order and empty shape (0,2). No other formulas/options, dynamic/array input, categories, NaN/Inf, design_info, mutation, formatting/truth/identity/comparison of matrix, slices, other APIs or Python/Patsy/NumPy runtime"} if name == "patsy" else {}),
                 **({"required_use": 'Strict plotnine.aes(x=literal,y=literal): both keyword args in either order; ASCII identifier strings [A-Za-z_][A-Za-z0-9_]{0,63}. Module scope, read-only mapping and aliases, immediate or stored print/str/len/bool and literal x/y subscript. No positional/default/extra arguments, dynamic or nonidentifier values, mutation, iteration, unknown keys, comparisons/identity, rendering, other plotnine APIs or Python runtime'} if name == "plotnine" else {}),
@@ -1174,6 +1177,8 @@ class Scope:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.DASK_TASK:
             self.compiler.error(name,"cannot use dask values as special module state")
+        if kind==Type.SHAPELY_POINT and (self.signature is not None or not self.compiler.public_record_name(name.id) or name.id in vars(builtins)):
+            self.compiler.error(name,"Shapely Point requires main-scope public ASCII nonbuiltin variable name")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.PYPROJ_TRANSFORMER:
             self.compiler.error(name,"cannot use pyproj transformer as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.PATSY_MATRIX:
@@ -1462,6 +1467,7 @@ class Compiler:
         self.needs_kiwisolver = False
         self.needs_palettable = False
         self.needs_mizani = False
+        self.needs_shapely = False
         self.needs_pyproj = False
         self.needs_patsy = False
         self.needs_plotnine = False
@@ -1768,6 +1774,9 @@ class Compiler:
                     self.error(alias,"import the explicit mizani.bounds module")
                 if alias.name=="skimage":
                     self.error(alias,"import explicit skimage.color module")
+                if alias.name=="shapely.geometry":
+                    bindings.append((alias,("shapely","<geometry>" if alias.asname else None)))
+                    continue
                 if alias.name=="skimage.color":
                     bindings.append((alias,("skimage","<color>" if alias.asname else "<root>")))
                     continue
@@ -1858,6 +1867,11 @@ class Compiler:
                 for alias in node.names:
                     if alias.name!=expected:self.error(alias,"odf requires explicit OpenDocumentText or P submodule import")
                     bindings.append((alias,("odf",alias.name)))
+            elif module in ("shapely","shapely.geometry"):
+                for alias in node.names:
+                    if alias.name=="Point":bindings.append((alias,("shapely","Point")))
+                    elif module=="shapely" and alias.name=="geometry":bindings.append((alias,("shapely","<geometry>")))
+                    else:self.error(alias,"Shapely exposes only geometry.Point or top-level Point")
             elif module in ("skimage","skimage.color"):
                 for alias in node.names:
                     if module=="skimage" and alias.name=="color":bindings.append((alias,("skimage","<color>")))
@@ -2122,6 +2136,10 @@ class Compiler:
                 name="mizani"
             if binding[0] == "mizani" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"mizani imports need a public ASCII name not shadowing builtins")
+            if binding[0]=="shapely":
+                if alias.name=="shapely.geometry" and alias.asname is None:name="shapely"
+                if not self.public_record_name(name) or name in vars(builtins):
+                    self.error(alias,"Shapely imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pyproj" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"pyproj imports need a public ASCII name not shadowing builtins")
             if binding[0] == "patsy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2653,6 +2671,8 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("shapely","<geometry>") and node.attr=="Point":
+                    return "shapely","Point"
                 if binding==("skimage","<color>") and node.attr=="rgb2gray":
                     return "skimage","rgb2gray"
                 if binding==("statsmodels","<weightstats>") and node.attr=="DescrStatsW":
@@ -2679,6 +2699,10 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="geometry"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("shapely",None) and node.attr=="Point"):
+                return "shapely","Point"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="color"
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==("skimage","<root>")
@@ -3618,6 +3642,7 @@ class Compiler:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
         if value.kind==Type.DASK_TASK:self.error(node,"dask task truth is outside bounded subset")
+        if value.kind==Type.SHAPELY_POINT:self.error(node,"Shapely Point truth is unsupported")
         if value.kind==Type.PYPROJ_TRANSFORMER:self.error(node,"pyproj transformer truth is unsupported")
         if value.kind==Type.PATSY_MATRIX:self.error(node,"patsy matrix truth is unsupported")
         if value.kind==Type.MIZANI_ARRAY:self.error(node,"mizani array truth is unsupported")
@@ -3727,6 +3752,7 @@ class Compiler:
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
         if value.kind==Type.DASK_TASK:self.error(node,"dask task formatting is unsupported")
+        if value.kind==Type.SHAPELY_POINT:self.error(node,"Shapely Point formatting is unsupported")
         if value.kind==Type.PYPROJ_TRANSFORMER:self.error(node,"pyproj transformer formatting is unsupported")
         if value.kind==Type.PATSY_MATRIX:self.error(node,"patsy matrix formatting is unsupported")
         if value.kind==Type.MIZANI_ARRAY:self.error(node,"mizani array formatting is unsupported")
@@ -3967,6 +3993,7 @@ class Compiler:
         if any(v.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW) for v in (left,right)):self.error(node,"palettable list comparison and identity are unsupported")
         if any(v.kind in (Type.CYCLER,Type.CYCLER_ROW) for v in (left,right)):self.error(node,"cycler/row comparison and identity are unsupported")
         if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
+        if Type.SHAPELY_POINT in (left.kind,right.kind):self.error(node,"Shapely Point comparison and identity are unsupported")
         if Type.PYPROJ_TRANSFORMER in (left.kind,right.kind):self.error(node,"pyproj transformer comparison and identity are unsupported")
         if Type.PATSY_MATRIX in (left.kind,right.kind):self.error(node,"patsy matrix comparison and identity are unsupported")
         if Type.MIZANI_ARRAY in (left.kind,right.kind):self.error(node,"mizani array comparison and identity are unsupported")
@@ -9134,6 +9161,47 @@ class Compiler:
                 or self.shadowed_builtin(name,scope) or self.declared(name)):
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
+    def shapely_point_constructor(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("shapely","Point")
+
+    def shapely_point_expr(self,node:ast.AST,scope:Scope)->bool:
+        return self.shapely_point_constructor(node) or (isinstance(node,ast.Name)
+            and node.id in scope.variables and scope.variables[node.id].kind==Type.SHAPELY_POINT)
+
+    def shapely_guard(self,node:ast.AST,scope:Scope)->None:
+        if scope.signature is not None:self.error(node,"Shapely Point supports module scope only")
+        for name in ("print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"Shapely Point requires unshadowed print and __builtins__")
+
+    def shapely_literal(self,node:ast.AST)->str:
+        import struct
+        invalid="Shapely Point requires two finite ordinary signed int/float literals within +/-1000000"
+        literal=node;sign=1
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+            sign=-1 if isinstance(node.op,ast.USub) else 1;literal=node.operand
+        if not isinstance(literal,ast.Constant) or type(literal.value) not in (int,float):self.error(node,invalid)
+        n=literal.value if sign==1 else -literal.value
+        if not -1e6<=n<=1e6 or (type(n) is float and not math.isfinite(n)):self.error(node,invalid)
+        bits=int.from_bytes(struct.pack(">d",float(n)),"big")
+        return f"f64::from_bits(0x{bits:016x}_u64)"
+
+    def shapely_create(self,node:ast.Call,scope:Scope)->Value:
+        self.shapely_guard(node,scope)
+        if len(node.args)!=2 or node.keywords:
+            self.error(node,"Shapely Point requires two positional finite coordinate literals")
+        values=[self.shapely_literal(x) for x in node.args]
+        self.needs_shapely=True
+        return Value(Type.SHAPELY_POINT,f"py_shapely::Point::new({', '.join(values)}, {self.location(node)})")
+
+    def shapely_distance(self,node:ast.Call,scope:Scope)->Value:
+        self.shapely_guard(node,scope)
+        if node.func.attr!="distance" or len(node.args)!=1 or node.keywords or not self.shapely_point_expr(node.args[0],scope):
+            self.error(node,"Shapely Point supports only distance(one supported planar Point) with no options")
+        lhs=self.require(self.expr(node.func.value,scope),Type.SHAPELY_POINT,node.func.value)
+        rhs=self.require(self.expr(node.args[0],scope),Type.SHAPELY_POINT,node.args[0])
+        return Value(Type.FLOAT,f"({lhs}).distance({rhs})")
+
     def pyproj_constructor(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
                 and node.func.attr=="from_crs" and self.module_member(node.func.value)==("pyproj","Transformer"))
@@ -9309,6 +9377,9 @@ class Compiler:
         if self.module_member(node.func) == ("numcodecs", "Zlib"):
             self.error(node, "numcodecs Zlib requires immediate encode/decode, no stored codec")
         if self.module_member(node.func)==("plotnine","aes"):return self.plotnine_mapping(node,scope)
+        if self.shapely_point_constructor(node):return self.shapely_create(node,scope)
+        if isinstance(node.func,ast.Attribute) and self.shapely_point_expr(node.func.value,scope):
+            return self.shapely_distance(node,scope)
         if self.pyproj_constructor(node):return self.pyproj_create(node,scope)
         if self.pyproj_transform_call(node,scope):
             self.error(node,"pyproj transform must be immediately unpacked into two distinct names")
@@ -12200,6 +12271,8 @@ class Compiler:
                 self.error(node,"module annotations with contourpy require unshadowed __annotations__")
             if any(mod == "altair" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with altair require unshadowed __annotations__")
+            if any(mod == "shapely" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with Shapely require unshadowed __annotations__")
             if any(mod == "pyproj" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with pyproj require unshadowed __annotations__")
             if any(mod == "patsy" for mod, _ in self.imports.values()):
@@ -14676,6 +14749,7 @@ class Compiler:
                                          (self.needs_kiwisolver, "py_kiwisolver", "kiwisolver.rs"),
                                          (self.needs_palettable, "py_palettable", "palettable.rs"),
                                          (self.needs_mizani, "py_mizani", "mizani.rs"),
+                                         (self.needs_shapely, "py_shapely", "shapely.rs"),
                                          (self.needs_pyproj, "py_pyproj", "pyproj.rs"),
                                          (self.needs_patsy, "py_patsy", "patsy.rs"),
                                          (self.needs_plotnine, "py_plotnine", "plotnine.rs"),
