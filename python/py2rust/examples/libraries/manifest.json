@@ -5863,5 +5863,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 274,
+    "module": "geographiclib",
+    "filename": "274_geographiclib.py",
+    "expected_stdout": "0.0\n111319.49079327357\n",
+    "notes": "Только непосредственное поле s12 для ограниченных точек WGS84 на одном меридиане или экваторе; расстояние в метрах, без общего геодезического решателя.",
+    "fixture_requirements": [],
+    "first_api": "Bounded Geodesic.WGS84.Inverse(...)[s12] for meridian/equator",
+    "distribution": "geographiclib",
+    "reference_version": "2.1",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 274,
+      "module": "geographiclib",
+      "source_sha256": "27164e2bc4c854e85bf164d7f868b32c9e7bc6343c990b6e2efe5effccd71b25",
+      "compiler_sha256": "e7ec2cdcdf3abb57e88b5da41db278ba0c4ba295941b2fcda9ad8c62629087ff",
+      "rust_sha256": "00ca1aa02e07c6b9d940f338bab875fd8108c648663377c6aec2bfe3af665fcc",
+      "stdout_sha256": "637169d7ad0c8159a32c61f1425bd0dbb4ec6d8c57fb798fcfb8316e49572ad6",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

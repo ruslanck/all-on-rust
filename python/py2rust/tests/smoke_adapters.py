@@ -328,6 +328,7 @@ def main():
                 "mizani": ([], ["rescale"]),
                 "shapely": ([], ["Point"]),
                 "affine": ([], ["Affine"]),
+                "geographiclib": ([], ["Geodesic"]),
                 "pyproj": ([], ["Transformer"]),
                 "patsy": ([], ["dmatrix"]),
                 "plotnine": ([], ["aes"]),
@@ -653,6 +654,8 @@ def main():
                     expected["required_use"] = 'Strict Shapely geometry.Point(x,y) with two positional ordinary signed finite literal int/float coordinates within +/-1000000; immutable native module-scope points and named aliases; distance(one supported planar Point) scalar only, binary64 sqrt(dx*dx+dy*dy), exact positive zero including square underflow, nonzero rel_tol=1e-12 abs_tol=0.0; no general geometries, dynamic or Z coordinates, arrays, other attributes/methods, formatting/truth/comparison/identity, GEOS/Python runtime, FFI, filesystem or network'
                 if name == "affine":
                     expected["required_use"] = 'Strict fixed Affine.translation(two positional finite ordinary int/float literals +/-1e6); module-scope immutable native translation and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic including signed zeros. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, Python runtime/network'
+                if name == "geographiclib":
+                    expected["required_use"] = "Strict direct from geographiclib.geodesic import Geodesic (optional public alias), module scope; immediate Geodesic.WGS84.Inverse(four ordinary finite int/float literals lat1,lon1,lat2,lon2)['s12'], no kwargs. Coordinates lat +/-80, lon +/-180; same numeric longitude meridional WGS84 arc or both latitude zero with absolute longitude difference <=170 deg equatorial arc. Native Simpson 1024 intervals compensated meridional integration or A*delta_rad; distance m, abs_tol 1e-6 m or rel_tol 1e-12, coincident +0.0. No other geodesic pairs/wrapping/poles/antipodes, dynamic inputs, bool, NaN/Inf, stored dict, other keys/options/methods, Python runtime/external geodesic library/network"
                 if name == "pyproj":
                     expected["required_use"] = 'Strict fixed pyproj Transformer.from_crs(4326,3857,always_xy=True) or exact EPSG strings; native module-scope immutable transformer and aliases; immediate .transform(literal longitude, literal latitude) unpacked into two distinct names, finite ordinary signed int/float literals, longitude +/-180, latitude +/-85.0511287798066, positive output zeros. Numeric tolerance absolute 1e-8 m or relative 1e-12; no general CRS, poles/wrapping, dynamic coordinates, bool, arrays, NaN/Inf, options, stored result tuple, other object APIs or Python/PROJ runtime/network/grid access'
                 if name == "patsy":
@@ -10119,6 +10122,27 @@ print(p({"x":1},[{"op":"add","path":"/x","value":None}])["x"])
             path.write_text(affine_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_affine" not in b.stdout
         check("affine: unused imports do not change output",affine_inert)
+        def geographiclib_native():
+            import math
+            folder,path=case("from geographiclib.geodesic import Geodesic as G\nsame=G.WGS84.Inverse(-0.0,0,0,-0.0)['s12']\nprint(same)\nprint(G.WGS84.Inverse(0,0,0,1)['s12'])\nprint(G.WGS84.Inverse(-80,10,80,10)['s12'])\nprint(G.WGS84.Inverse(-30,-10,40,-10)['s12'])\nprint(G.WGS84.Inverse(0,-85,0,85)['s12'])\n")
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            out=run([sys.executable,converter,path,"-o",rust],folder);assert out.returncode==0,desc(out)
+            assert b"mod py_geographiclib" in rust.read_bytes()
+            comp=run([rustc,"--edition=2021",rust,"-o",binary],folder);assert comp.returncode==0,desc(comp)
+            elapsed["native"]+=1;path.unlink();got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and got.stderr==b"",desc(got)
+            vals=[float(v) for v in got.stdout.splitlines()]
+            expected=[0.0, 111319.49079327357, 17770279.74387375, 7749642.428290899, 18924313.434856508]
+            assert len(vals)==len(expected) and all(math.isclose(x,y,abs_tol=1e-6,rel_tol=1e-12) and (y!=0 or (x==0 and math.copysign(1,x)==1)) for x,y in zip(vals,expected)),vals
+        check("geographiclib: bounded WGS84 native distance",geographiclib_native)
+        geo_head='from geographiclib.geodesic import Geodesic as G\n'
+        for i,(statement,line) in enumerate([("x=G.WGS84.Inverse(0,0,1,1)['s12']", 1), ("x=G.WGS84.Inverse(0,-86,0,85)['s12']", 1), ("x=G.WGS84.Inverse(0,-180,0,180)['s12']", 1), ("x=G.WGS84.Inverse(-81,0,0,0)['s12']", 1), ("x=G.WGS84.Inverse(0,0,81,0)['s12']", 1), ("x=G.WGS84.Inverse(0,181,0,181)['s12']", 1), ("x=G.WGS84.Inverse(0,0,0,1e999)['s12']", 1), ("x=G.WGS84.Inverse(0,True,0,1)['s12']", 1), ("x=G.WGS84.Inverse(0,[0],0,1)['s12']", 1), ("x=G.WGS84.Inverse(0,0,0,1,1024)['s12']", 1), ("x=G.WGS84.Inverse(0,0,0,1,outmask=1024)['s12']", 1), ("x=G.WGS84.Inverse(0,0,0,1)['azi1']", 1), ('x=G.WGS84.Inverse(0,0,0,1)', 1), ('print(G.WGS84.Inverse(0,0,0,1))', 1), ("x=G.WGS84.Direct(0,0,0,1)['s12']", 1), ("x=G.WGS84.Inverse(0,0,0,open('MUST_NOT_EXIST','w'))['s12']", 1), ("v=0\nx=G.WGS84.Inverse(0,v,0,1)['s12']", 2), ("x=G.WGS84.Inverse(0,-(-1),0,1)['s12']", 1), ('x=G.WGS84.Inverse(0,0,0,1)[:]', 1), ("x=G.WGS84.Inverse(0,0,0,1).get('s12')", 1), ('from geographiclib import Geodesic', 1), ('import geographiclib.geodesic', 1), ('from geographiclib.geodesic import Geodesic as print', 1), ('from geographiclib.geodesic import *', 1), ('from geographiclib.geodesic import GeodesicLine', 1), ('x=G(6378137,0)', 1)]):
+            check("geographiclib: atomic reject "+str(i),rejection,geo_head+statement+"\n",line=line+1,marker="MUST_NOT_EXIST")
+        def geographiclib_inert():
+            folder,path=case("print(1)\n");a=run([sys.executable,converter,path],folder)
+            path.write_text(geo_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_geographiclib" not in b.stdout
+        check("geographiclib: unused imports do not change output",geographiclib_inert)
         def pyproj_native():
             import math
             folder,path=case("from pyproj import Transformer as T\nimport pyproj as P\nimport pyproj\nt=T.from_crs(4326,3857,always_xy=True)\na=t\nt=P.Transformer.from_crs('EPSG:4326','EPSG:3857',always_xy=True)\nx,y=a.transform(180,0)\nprint(x,y)\nx,y=t.transform(0,85.0511287798066)\nprint(x,y)\n[x,y]=pyproj.Transformer.from_crs(4326,'EPSG:3857',always_xy=True).transform(-0.0,-0.0)\nprint(x,y)\nx,y=a.transform(-180,-85)\nprint(x,y)\n")
