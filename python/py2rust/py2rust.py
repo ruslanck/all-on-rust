@@ -636,6 +636,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "odf": ModuleAdapter({}, {"OpenDocumentText": 0, "P": 0}),
     "xlwt": ModuleAdapter({}, {"Workbook": 0}),
     "h5netcdf": ModuleAdapter({}, {"File": 2}),
+    "netCDF4": ModuleAdapter({}, {"Dataset": 2}),
     "h5py": ModuleAdapter({}, {"File": 2}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
     "xlrd": ModuleAdapter({}, {"open_workbook": 1}),
@@ -869,6 +870,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: d=Document(); p=d.add_paragraph(literal str); print(p.text); b=io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text0..256 XML-compatible scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, no ASCII controls/DEL/C1 or surrogate/FFFE/FFFF. Empty paragraph zero runs, nonempty one run, exact Unicode text/space preservation/XML escaping. Genuine canonical DOCX stored ZIP32 3 OPC parts and fixed default section, exact CRC/offsets; print paragraph text and Base64 semantic document/paragraph/run parity not byte/style/metadata identity. No arbitrary DOCX loading/state/markup/other formatting/macros/hyperlinks/resources/files/network"} if name == "docx" else {}),
                 **({"required_use": "1..16 complete top-level nine-statement sequences only: b=io.BytesIO(); f=h5py.File(b,'w',libver='earliest'); d=f.create_dataset('data',data=literal list of 0..256 signed int32, dtype='<i4',track_times=False); print(d[:].tolist()); f.close(); print(len(b.getvalue())) or print(base64.b64encode(b.getvalue()).decode('ascii')); f=h5py.File(b,'r',libver='earliest'); print(f['data'][:].tolist()); f.close(). Distinct public ASCII nonbuiltin nonimport names, direct/module imported aliases, no other statements or imports except h5py/io/base64. True canonical HDF5 v0, one contiguous fixed-size little-endian int32 dataset, real encoded bytes and strict canonical readback. No paths, arbitrary input HDF5, dynamic data, aliases of file/dataset/buffer objects, other names/dtypes, chunking/compression, multiple datasets, external links, other API, I/O or runtime dependencies."} if name == "h5py" else {}),
+                **({"required_use": "1..16 complete top-level twelve-statement sequences: f=Dataset('data.nc','w',format='NETCDF4',memory=0); f.createDimension('x',n) fixed ordinary int literal n1..256; v=f.createVariable('x','i4',('x',)); v[:]=literal flat list of n signed int32; v.set_auto_mask(False); print(v[:].tolist()); blob=f.close(); f=Dataset('data.nc','r',memory=blob); v=f['x']; v.set_auto_mask(False); print(v[:].tolist()); f.close(). Distinct simple public ASCII nonbuiltin nonimport names; direct/module import aliases, only netCDF4 imports. Genuine canonical NetCDF4/HDF5 v0 with fixed coordinate dimension/variable x, true encoded bytes and strict canonical readback. Semantic projections only, not physical byte identity to libnetcdf; no byte/length/Base64 projection, arbitrary files, filesystem I/O, dynamic data/length, zero/unlimited dimensions, aliases of dataset/variable/blob, other variables/dtypes, masking, compression or other API and no Python/FFI/runtime dependency."} if name == "netCDF4" else {}),
                 **({"required_use": "1..16 complete top-level ten-statement sequences: b=io.BytesIO(); f=h5netcdf.File(b,'w',libver='earliest',track_order=False); f.dimensions['x']=literal n 1..256; d=f.create_variable('x',('x',),data=literal list of exactly n signed int32, dtype='<i4',track_times=False); print(d[:].tolist()); f.close(); print(len(b.getvalue())) or print(base64.b64encode(b.getvalue()).decode('ascii')); f=h5netcdf.File(b,'r',libver='earliest',track_order=False); print(f['x'][:].tolist()); f.close(). Distinct public ASCII nonbuiltin nonimport names; direct/module import aliases; only h5netcdf/io/base64 imports. Genuine canonical NetCDF4/HDF5 v0 with fixed coordinate dimension/variable x, true encoded bytes and strict canonical readback. No paths, arbitrary input files, dynamic lengths/data, zero/unlimited dimensions, aliases of file/dataset/buffer objects, other variables/dtypes, chunking/compression, multiple datasets, external links, other API, I/O or runtime dependencies."} if name == "h5netcdf" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: w=Workbook(); sh=w.add_sheet('Sheet1'); sh.write(0,0,ordinary signed int literal); b=io.BytesIO(); w.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Exact literal 0 row/column, Sheet1, one unary sign permitted on value magnitude<=999999999999999, no bool/floats. Genuine canonical CFB v3 5632 bytes, one directory sector, 4096-byte BIFF8 Workbook regular stream and one FAT sector; exact global/sheet BOF/BOUNDSHEET/DIMENSIONS/ROW/NUMBER/EOF plus fixed metadata records and offsets, Base64 semantics Sheet1/A1 numeric type/value not byte/metadata identity. No arbitrary XLS input/parser, state, formulas, other cells/sheets/options/macros/external resources/files/network"} if name == "xlwt" else {}),
                 **({"required_use": "whole top-level 1..16 complete five-statement sequences only: w=Workbook(); w.active['A1']= literal str or signed int; b=io.BytesIO(); w.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text1..256 scalars U+0020..007E/U+00A0..00FF/U+0400..04FF, no initial '=' or exact seven spreadsheet error tokens. Ordinary signed integer literal including one unary sign, magnitude<=999999999999999, no bool. Canonical real one-sheet one-cell XLSX stored ZIP32 and OOXML, exact CRC/offsets and XML escaping, Base64 semantics Sheet/A1 type/value not byte/metadata identity. No arbitrary load_workbook, state, formulas, other cells/sheets/options/markup/macros/resources/files/network"} if name == "openpyxl" else {}),
@@ -1378,6 +1380,7 @@ class Compiler:
         self.needs_docx = False
         self.needs_xlwt = False
         self.needs_h5netcdf = False
+        self.needs_netcdf4 = False
         self.needs_h5py = False
         self.needs_openpyxl = False
         self.needs_fpdf = False
@@ -2298,6 +2301,8 @@ class Compiler:
                 self.error(alias,"docx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "h5py" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"h5py imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "netCDF4" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"netCDF4 imports need a public ASCII name not shadowing builtins")
             if binding[0] == "h5netcdf" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"h5netcdf imports need a public ASCII name not shadowing builtins")
             if binding[0] == "xlwt" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -10852,6 +10857,8 @@ class Compiler:
             self.error(node,"docx Document requires complete top-level DOCX output sequence")
         if binding == ("h5py","File"):
             self.error(node,"h5py File requires complete top-level canonical HDF5 output sequence")
+        if binding == ("netCDF4","Dataset"):
+            self.error(node,"netCDF4 Dataset requires complete top-level canonical output sequence")
         if binding == ("h5netcdf","File"):
             self.error(node,"h5netcdf File requires complete top-level canonical HDF5 output sequence")
         if binding == ("xlwt","Workbook"):
@@ -13509,6 +13516,97 @@ class Compiler:
         self.needs_h5py=True
         return out
 
+    def netcdf4_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and self.module_member(n.func)==("netCDF4","Dataset")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod!="netCDF4" for mod,_ in self.imports.values())):
+            self.error(calls[0],"netCDF4 requires only complete top-level Dataset output sequences and netCDF4 imports")
+        if not 12<=len(main_nodes)<=192 or len(main_nodes)%12:
+            self.error(calls[0],"netCDF4 requires 1..16 complete twelve-statement Dataset sequences")
+        for builtin in ("print","__builtins__"):
+            if self.declared(builtin) or self.shadowed_builtin(builtin,scope) or builtin in self.main_builtin_stores:
+                self.error(calls[0],"netCDF4 requires unshadowed print and builtins")
+        def assignment(node):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1
+                    or not isinstance(target:=node.targets[0],ast.Name)
+                    or not self.public_record_name(target.id) or target.id in vars(builtins)
+                    or self.declared(target.id)):
+                self.error(node,"netCDF4 requires a simple public nonbuiltin nonimport assignment")
+            return target.id,node.value
+        def call(node):
+            if not isinstance(node,ast.Expr) or not isinstance(node.value,ast.Call):
+                self.error(node,"netCDF4 requires exact standalone call sequence")
+            return node.value
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def literal(node,expected):return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        def named_method(node,name,member,n):
+            return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr==member and
+                    isname(node.func.value,name) and len(node.args)==n and not node.keywords)
+        def ctor_ok(node,mode,blob=None):
+            if not isinstance(node,ast.Call) or self.module_member(node.func)!=("netCDF4","Dataset") or len(node.args)!=2 or not literal(node.args[0],"data.nc") or not literal(node.args[1],mode):return False
+            kw={k.arg:k.value for k in node.keywords}
+            if mode=="w":return len(node.keywords)==2 and set(kw)=={"format","memory"} and literal(kw["format"],"NETCDF4") and literal(kw["memory"],0)
+            return len(node.keywords)==1 and set(kw)=={"memory"} and isname(kw["memory"],blob)
+        def full_slice(node,name):
+            return (isinstance(node,ast.Subscript) and isname(node.value,name) and isinstance(s:=node.slice,ast.Slice)
+                    and s.lower is None and s.upper is None and s.step is None)
+        def printed(node,name):
+            pr=call(node)
+            if not isname(pr.func,"print") or len(pr.args)!=1 or pr.keywords:
+                self.error(node,"netCDF4 requires exact one-argument print")
+            expr=pr.args[0]
+            if not (isinstance(expr,ast.Call) and not expr.args and not expr.keywords and isinstance(expr.func,ast.Attribute)
+                    and expr.func.attr=="tolist" and full_slice(expr.func.value,name)):
+                self.error(node,"netCDF4 requires print(variable[:].tolist())")
+        def mask_off(node,name):
+            c=call(node)
+            if not named_method(c,name,"set_auto_mask",1) or not literal(c.args[0],False):
+                self.error(node,"netCDF4 requires set_auto_mask(False) before reading int32 values")
+        out=[]
+        for start in range(0,len(main_nodes),12):
+            new_file,dim,new_var,write,mask1,first,close1,reopen,get_var,mask2,last,close2=main_nodes[start:start+12]
+            name,ctor=assignment(new_file)
+            if not ctor_ok(ctor,"w"):
+                self.error(new_file,"netCDF4 requires Dataset('data.nc','w',format='NETCDF4',memory=0)")
+            c=call(dim)
+            if (not named_method(c,name,"createDimension",2) or not literal(c.args[0],"x")
+                    or not isinstance(size:=c.args[1],ast.Constant) or type(size.value) is not int or not 1<=size.value<=256):
+                self.error(dim,"netCDF4 requires one fixed dimension x with ordinary integer literal length 1..256")
+            var,ctor=assignment(new_var)
+            if (var==name or not named_method(ctor,name,"createVariable",3) or not literal(ctor.args[0],"x")
+                    or not literal(ctor.args[1],"i4") or not isinstance(dims:=ctor.args[2],ast.Tuple) or len(dims.elts)!=1 or not literal(dims.elts[0],"x")):
+                self.error(new_var,"netCDF4 requires createVariable('x','i4',('x',)) in distinct name")
+            if (not isinstance(write,ast.Assign) or len(write.targets)!=1 or not full_slice(write.targets[0],var)
+                    or not isinstance(ls:=write.value,ast.List) or len(ls.elts)!=size.value):
+                self.error(write,"netCDF4 requires variable[:]=literal list matching dimension length")
+            values=[]
+            for v in ls.elts:
+                sign=1
+                if isinstance(v,ast.UnaryOp) and isinstance(v.op,(ast.UAdd,ast.USub)):
+                    sign=-1 if isinstance(v.op,ast.USub) else 1;v=v.operand
+                if not isinstance(v,ast.Constant) or type(v.value) is not int or not -(1<<31)<=sign*v.value<(1<<31):
+                    self.error(write,"netCDF4 requires ordinary signed int32 literals")
+                values.append(str(sign*v.value)+"i128")
+            mask_off(mask1,var);printed(first,var)
+            blob,close=assignment(close1)
+            if blob in (name,var) or not named_method(close,name,"close",0):self.error(close1,"netCDF4 requires distinct blob=file.close()")
+            name2,ctor=assignment(reopen)
+            if name2!=name or not ctor_ok(ctor,"r",blob):self.error(reopen,"netCDF4 requires reopening Dataset('data.nc','r',memory=blob) with same file name")
+            var2,sel=assignment(get_var)
+            if var2!=var or not isinstance(sel,ast.Subscript) or not isname(sel.value,name) or not literal(sel.slice,"x"):
+                self.error(get_var,"netCDF4 requires same variable name = file['x']")
+            mask_off(mask2,var);printed(last,var)
+            if not named_method(call(close2),name,"close",0):self.error(close2,"netCDF4 requires final file.close()")
+            out.append(f'{{ let wire=py_netcdf4::encode(&[{",".join(values)}],{self.location(write)}); '
+                       f'let first=py_netcdf4::decode(&wire,{self.location(first)}); '
+                       f'py_rt::print(&[py_netcdf4::list_text(&first)]," ","\\n"); '
+                       f'let reopened=py_netcdf4::decode(&wire,{self.location(last)}); '
+                       f'py_rt::print(&[py_netcdf4::list_text(&reopened)]," ","\\n"); }}')
+        self.needs_netcdf4=True
+        self.needs_h5netcdf=True
+        return out
+
     def h5netcdf_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
                and self.module_member(n.func)==("h5netcdf","File")]
@@ -14119,12 +14217,13 @@ class Compiler:
         xlsxwriter_body = self.xlsxwriter_main(tree,main_nodes,scope)
         xlwt_body = self.xlwt_main(tree,main_nodes,scope)
         h5netcdf_body = self.h5netcdf_main(tree,main_nodes,scope)
+        netcdf4_body = self.netcdf4_main(tree,main_nodes,scope)
         h5py_body = self.h5py_main(tree,main_nodes,scope)
         docx_body = self.docx_main(tree,main_nodes,scope)
         pptx_body = self.pptx_main(tree,main_nodes,scope)
         odf_body = self.odf_main(tree,main_nodes,scope)
         kiwisolver_body = self.kiwisolver_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -14211,6 +14310,7 @@ class Compiler:
                                          (self.needs_openpyxl, "py_openpyxl", "openpyxl.rs"),
                                          (self.needs_xlwt, "py_xlwt", "xlwt.rs"),
                                          (self.needs_h5netcdf, "py_h5netcdf", "h5netcdf.rs"),
+                                         (self.needs_netcdf4, "py_netcdf4", "netcdf4.rs"),
                                          (self.needs_h5py, "py_h5py", "h5py.rs"),
                                          (self.needs_docx, "py_docx", "docx.rs"),
                                          (self.needs_pptx, "py_pptx", "pptx.rs"),

@@ -6132,6 +6132,29 @@ f.close()
 
 Сверка с официальным [h5py 3.16.0](https://pypi.org/project/h5py/3.16.0/) wheel Linux x86_64 CPython 3.12 SHA256 `dfc21898ff025f1e8e67e194965a95a8d4754f452f83454538f98f8a3fcb207e`, HDF5 2.0.0 и NumPy 2.5.5 wheel SHA256 `704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507`: `python3 tests/h5py_conformance.py --wheel-dir /path/to/verified/wheels --rustc /path/to/rustc`. Сравниваются все байты канонического файла, реальные значения после открытия эталонной библиотекой, результаты строгого декодера, debug/optimized Rust и атомарные отказы. Windows не проверен.
 
+## netCDF4: ограниченный настоящий NetCDF4 в памяти
+
+Поддерживается строго фиксированный профиль `Dataset('data.nc', 'w', format='NETCDF4', memory=0)` с одной размерностью `x` от 1 до 256, одной координатной переменной `x` типа int32 (`'i4'`), полным присваиванием списка соответствующей длины, явным `set_auto_mask(False)` перед обоими чтениями, затем закрытием с получением буфера и повторным открытием того же буфера в режиме `r`. Пример:
+
+```python
+from netCDF4 import Dataset
+f = Dataset('data.nc', 'w', format='NETCDF4', memory=0)
+f.createDimension('x', 3)
+v = f.createVariable('x', 'i4', ('x',))
+v[:] = [-2147483648, -2147483647, 2147483647]
+v.set_auto_mask(False)
+print(v[:].tolist())
+blob = f.close()
+f = Dataset('data.nc', 'r', memory=blob)
+v = f['x']
+v.set_auto_mask(False)
+print(v[:].tolist())
+f.close()
+```
+
+Ожидается список `[-2147483648, -2147483647, 2147483647]` дважды. Явное выключение маски необходимо: стандартное заполняющее значение `-2147483647` иначе превращается в `None`. Нативный Rust строит **настоящий** канонический NetCDF4/HDF5 v0 через ранее независимо проверенный структурный кодек h5netcdf, с правдивой меткой `_NCProperties` Py2Rust; строгий декодер повторно читает байты. Файлы, созданные нативным кодом, действительно открываются в netCDF4 1.7.6 (libnetcdf 4.10.1, HDF5 2.2.0), h5netcdf 1.9.0 и h5py 3.16.0. Это семантическая эквивалентность поддерживаемых выводов, **не побитовое совпадение** физического файла/размера, создаваемого оригинальной libnetcdf. Длина, Base64 и произвольная проекция буфера не поддерживаются, имя `data.nc` — только параметр in-memory API, на диск ничего не пишется. Не поддерживаются нулевая/unlimited размерность, прочие имена, типы, переменные, атрибуты, сжатие, маскирование, произвольные NetCDF/HDF5 файлы, внешние пути, другие API или динамические аргументы. Python/netCDF4/FFI не требуются при выполнении Rust. См. [официальный API](https://unidata.github.io/netcdf4-python/) и [формат NetCDF4](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html).
+
+
 ## h5netcdf: ограниченный настоящий NetCDF4
 
 Нативный Rust поддерживает один строго фиксированный профиль: один размер `x` от 1 до 256, одна одноимённая координатная переменная `x` с явно заданными целыми int32, little-endian `dtype='<i4'`, без компрессии, в `io.BytesIO`. `File(..., 'w', libver='earliest', track_order=False)`, `dimensions['x']=n`, затем `create_variable('x', ('x',), data=[...], dtype='<i4', track_times=False)`, чтение полного среза `.tolist()`, `close()`, длина bytes или Base64 и повторное открытие того же буфера в режиме `r` с теми же параметрами. Пример:

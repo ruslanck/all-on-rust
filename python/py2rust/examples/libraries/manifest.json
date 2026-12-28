@@ -5709,5 +5709,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 267,
+    "module": "netCDF4",
+    "filename": "267_netcdf4.py",
+    "expected_stdout": "[-2147483648, -2147483647, 0, 7, 2147483647]\n[-2147483648, -2147483647, 0, 7, 2147483647]\n",
+    "notes": "Настоящий компактный NetCDF4 в локальной памяти, фиксированная координата x и int32 без сжатия, маскирование отключено. Совпадает смысл значений, не физические байты libnetcdf.",
+    "fixture_requirements": [],
+    "first_api": "Bounded in-memory NETCDF4 Dataset/createDimension/createVariable int32 coordinate x, explicit no-mask roundtrip",
+    "distribution": "netCDF4",
+    "reference_version": "1.7.6",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 267,
+      "module": "netCDF4",
+      "source_sha256": "0d1d8a80170ba899df7b1d5aec9e2fe138c84717cdc65078c06a71152b67c7db",
+      "compiler_sha256": "0dac3eb516c677228ee9b89b14e97de4b4a649cd1e6fac23531e3314ec4206b0",
+      "rust_sha256": "fd3dfb5f57ec7a12b6ad31c6d8b9f6f1943d1a745f97f14d767b53d653af0e73",
+      "stdout_sha256": "2e117f8ee4a7f3e9bcf7c5fddc4f63ccf785c26b875832cec6cf4bd7ceb15e99",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
