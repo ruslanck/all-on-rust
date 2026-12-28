@@ -5955,6 +5955,20 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## joblib: ограниченный последовательный массив задач (1.5.3)
+
+~~~python
+from joblib import Parallel, delayed
+def inc(x: int) -> int:
+    return x + 1
+values = Parallel(n_jobs=1)(delayed(inc)(x) for x in [1,2,3])
+print(values)
+~~~
+
+Только непосредственная форма Parallel(n_jobs=1)(delayed(непосредственно именованная обычная верхнеуровневая типизированная функция)(target) for target in литеральный плоский список длины 0..256) на уровне модуля; ровно один генератор без фильтров/async, публичный target не затеняет импортированные/объявленные имена или встроенные функции. Функция имеет один обязательный обычный публичный параметр с точной аннотацией int и возврат int, единственный return параметр + знаковый целочисленный литерал от -1000000 до 1000000. Значения входа — такие же обычные целочисленные литералы с одним необязательным унарным +/−. Без декораторов/defaults/posonly/kwonly/varargs/generics/async, других операций/инструкций, bool/выражений/динамических аргументов/псевдонимов callable и иных kwargs. Нативный ограниченный массив задач и последовательное вычисление в порядке входа, свежий обычный нативный list[int] и уже реализованные операции со списками (print/str/len/bool/индексы/псевдонимы). Без сохранения Parallel/delayed, произвольных callbacks, динамического исполнения Python, joblib runtime/процессов/scheduler, сериализации/файлов/сети.
+
+Эталон: официальный [joblib 1.5.3](https://pypi.org/project/joblib/1.5.3/) wheel, CPython 3.12.16 Linux x86_64: joblib-1.5.3-py3-none-any.whl SHA-256 5fc3c5039fc5ca8c0276333a188bbd59d6b7ab37fe6632daa76bc7f9ec18e713. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## Dask: ограниченная отложенная операция сложения (2026.11.0)
 
 ~~~python
@@ -7792,6 +7806,7 @@ python3 tests/einops_conformance.py --wheel-dir /path/to/verified/wheels --einop
 python3 tests/opt_einsum_conformance.py --wheel-dir /path/to/verified/wheels --opt-einsum-reference-dir /path/to/verified/opt_einsum --numpy-reference-dir /path/to/verified/numpy
 python3 tests/sparse_conformance.py --wheel-dir /path/to/verified/wheels --sparse-reference-dir /path/to/verified/sparse --numpy-reference-dir /path/to/verified/numpy --numba-reference-dir /path/to/verified/numba --llvmlite-reference-dir /path/to/verified/llvmlite
 python3 tests/dask_conformance.py --wheel-dir /path/to/verified/wheels --dask-reference-dir /path/to/verified/dask --click-reference-dir /path/to/verified/click --cloudpickle-reference-dir /path/to/verified/cloudpickle --fsspec-reference-dir /path/to/verified/fsspec --packaging-reference-dir /path/to/verified/packaging --partd-reference-dir /path/to/verified/partd --pyyaml-reference-dir /path/to/verified/pyyaml --toolz-reference-dir /path/to/verified/toolz --locket-reference-dir /path/to/verified/locket
+python3 tests/joblib_conformance.py --wheel-dir /path/to/verified/wheels --joblib-reference-dir /path/to/verified/joblib
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

@@ -5401,5 +5401,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 253,
+    "module": "joblib",
+    "filename": "253_joblib.py",
+    "expected_stdout": "[2, 3, 4]\n",
+    "notes": "Только ограниченная статическая арифметика с n_jobs=1; не полноценная параллельность joblib.",
+    "fixture_requirements": [],
+    "first_api": "Strict native immediate Parallel(n_jobs=1)(delayed(typed integer add)(x) for x in literal list)",
+    "distribution": "joblib",
+    "reference_version": "1.5.3",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 253,
+      "module": "joblib",
+      "source_sha256": "080b0366833c539e6396f46c4af2c7e737393b7980640b18170ea43e8a8995bb",
+      "compiler_sha256": "4ee2f01ad548ff69801350178a40934a571ecf7c68376b4054d938ee726440a8",
+      "rust_sha256": "3640b3e7028e3a357f8e179ad183e2f45f20fb02727411ba86dd6b68158ca46f",
+      "stdout_sha256": "d897f2d87522fa75f7e227d73d19e8d661a58def5991388484d28b73e292149f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
