@@ -5955,6 +5955,38 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## kiwisolver: одно точное равенство (1.4.9)
+
+~~~python
+from kiwisolver import Variable, Solver
+# Публичное значение переменной изначально равно 0.0.
+x = Variable("position")
+solver = Solver()
+print(x.value())  # 0.0
+# Решатель запоминает единственное обязательное равенство.
+solver.addConstraint(x == -7)
+print(x.value())  # 0.0, значение ещё не обновлено
+solver.updateVariables()
+print(x.value())  # -7.0
+~~~
+
+На уровне модуля 1–16 независимых полных последовательностей только с
+импортами kiwisolver: именованные Variable с одним литеральным ASCII
+идентификатором 1–64 байта (первый символ — буква) и Solver без аргументов;
+необязательный print(v.value()) перед addConstraint и перед updateVariables;
+одно обязательное равенство вида v == целый либо целочисленный конечный float
+литерал от -1000000 до 1000000 (не bool, допустим один знак + или -);
+standalone updateVariables и обязательный финальный print(v.value()).
+Имена объектов различны в каждой последовательности и не встроенные;
+в следующей последовательности допускается повторное использование имён.
+Решатель хранит ограничение, переменная получает точное решение только при
+updateVariables; начальный +0.0 и знак литерала -0.0 сохраняются.
+Не общий симплекс или Cassowary: несколько ограничений, неравенства,
+переопределения, динамические/constants expressions, strength, edit/suggest,
+псевдонимы объектов и прочие API вне подмножества. Нет Python runtime.
+Эталон: официальный Linux CPython 3.12.16 wheel kiwisolver-1.4.9-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl, SHA-256
+f6008a4919fdbc0b0097089f67a1eb55d950ed7e90ce2cc3e640abadd2757a04. Windows не проверен.
+
 ## cycler: конечный перебор одного свойства (0.12.1)
 
 ~~~python
@@ -7979,6 +8011,7 @@ python3 tests/plotly_conformance.py --wheel-dir /path/to/verified/wheels
 python3 tests/bokeh_conformance.py --reference-dir /path/to/verified/reference --narwhals-wheel /path/to/narwhals-2.31.0-py3-none-any.whl
 python3 tests/altair_conformance.py --wheel-dir /path/to/verified/wheels --altair-reference-dir /path/to/verified/merged-reference
 python3 tests/contourpy_conformance.py --wheel-dir /path/to/verified/wheels
+python3 tests/kiwisolver_conformance.py --reference /path/to/kiwisolver-1.4.9-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl --extracted /path/to/extracted-wheel
 python3 tests/cycler_conformance.py --reference /path/to/cycler-0.12.1-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory

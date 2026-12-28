@@ -693,6 +693,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "bokeh": ModuleAdapter({}, {"ColumnDataSource": 1}),
     "altair": ModuleAdapter({}, {"Chart": 1}),
     "contourpy": ModuleAdapter({}, {"contour_generator": 0}),
+    "kiwisolver": ModuleAdapter({}, {"Variable": 1, "Solver": 0}),
     "cycler": ModuleAdapter({}, {"cycler": 2}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
@@ -920,6 +921,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate models.ColumnDataSource(one positional inline literal dict).column_names or .data[literal existing key], module scope only. 0..64 distinct literal ASCII printable keys 0..128 bytes, equal-length flat inline integer lists, total <=4096 cells, ordinary signed i128 integer literals with optional single unary +/-, nonbool. Names retain insertion order, read-only snapshot supports print/str/len/bool/index; column projection is a fresh ordinary list[int]. No dynamic data/keys, duplicate names, tuples, kwargs, unequal lengths, stored source/dict, source mutation, comparison of names, other attributes/options, rendering/serialization/files/network'} if name == "bokeh" else {}),
                 **({"required_use": 'Chart(one positional inline literal dict with exact distinct keys "name","values").mark_point().to_dict(), default zero args to both methods, module scope. Explicit ASCII identifier name [A-Za-z_][A-Za-z0-9_]{0,31}, 0..64 inline literal rows, each exact distinct x/y integer fields, ordinary signed literal -1000000..1000000 with optional single unary +/-, nonbool. Named inline data unchanged (no default unnamed dataset consolidation); readonly stored spec/aliases or immediate, scalar literal paths ["$schema"], ["mark"]["type"], ["config"]["view"]["continuousWidth"/"continuousHeight"], ["data"]["name"], ["data"]["values"][signed literal index -64..63]["x"/"y"], len(spec), len(spec["data"]["values"]) with unshadowed len. Native bounded point specification with Vega-Lite6.4.1 versions/defaults and Python index errors. No generic dict/row formatting, whole spec formatting/truth/comparison/identity, dynamic data/keys, other chart methods/options/marks/encoding, unnamed data, generic schema/serialization/render/browser/I/O/network'} if name == "altair" else {}),
                 **({"required_use": 'immediate contour_generator(z=literal 2x2 integer list).lines(one positional literal int/float level), default serial Separate/implicit unit coordinates, module scope. Ordinary nonbool signed integer z values -1000000..1000000 with optional single unary +/-, level same range exact half-step, all four abs(2*z-2*level) equal positive; no equality or diagonal saddle. Native CCW marching-square midpoint crossings oriented high-z on left, exact binary64 coordinates 0/0.5/1, zero or one (2,2) contour. Readonly stored lines/aliases or immediate, len(lines), len(lines[signed literal line index]), float(lines[signed literal line index][signed literal row,col]) only, each index -16..15, unshadowed len/float, exact supported Python list/NumPy axis bounds. No whole result/ndarray formatting/truth/comparison/identity, dynamic grid/level/indices, masks, x/y, other options/levels/filled methods/rendering/I/O/network or general contouring'} if name == "contourpy" else {}),
+                **({"required_use": '1..16 independent top-level workflows with only kiwisolver imports: named Variable(one literal ASCII identifier 1..64 bytes, starting ASCII letter) and named default Solver(); optional print(v.value()) before addConstraint and before updateVariables; one standalone s.addConstraint(v == ordinary nonbool signed int or integral finite float literal -1000000..1000000), standalone s.updateVariables(), required print(v.value()). Distinct public nonbuiltin names within each workflow; may reuse names in later groups. Native shared Variable state, initial +0.0, solved value visible only after updateVariables, preserves literal float negative zero. No dynamic values, aliases of objects, extra equations, strengths, edits, repeated updates, other uses or APIs.'} if name == "kiwisolver" else {}),
                 **({"required_use": 'cycler(two positional arguments: literal printable ASCII key 0..128 bytes, inline list of 0..4096 literal printable ASCII strings 0..128 bytes each), module scope only. Native immutable snapshot, ordered values including duplicates, immediate or stored aliases, each direct for with a single ordinary name gets a fresh finite iterator and readonly one-key row snapshots. Cycler and rows support print/str, len/bool; row[literal printable ASCII key] returns str or KeyError. No dynamic input, tuple/kwargs/copy, slices/indices of Cycler, mutation, comparison/identity, iter/next/list conversion, multiple keys, arithmetic or other APIs'} if name == "cycler" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
@@ -1414,6 +1416,7 @@ class Compiler:
         self.needs_bokeh = False
         self.needs_altair = False
         self.needs_contourpy = False
+        self.needs_kiwisolver = False
         self.needs_cycler = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
@@ -2026,6 +2029,8 @@ class Compiler:
             name = binding[0] if binding in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding == BOKEH_PACKAGE:
                 name = "bokeh"
+            if binding[0] == "kiwisolver" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"kiwisolver imports need a public ASCII name not shadowing builtins")
             if binding[0] == "cycler" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"cycler imports need a public ASCII name not shadowing builtins")
             if binding[0] == "contourpy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -10679,6 +10684,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding in (("kiwisolver","Variable"),("kiwisolver","Solver")):
+            self.error(node,"kiwisolver constructors require the exact module-scope one-equation workflow")
         if binding==("cycler","cycler"):
             return self.cycler_construct(node,scope)
         if binding==("contourpy","contour_generator"):
@@ -13404,6 +13411,76 @@ class Compiler:
         self.used_byte_codecs.add("base64")
         return out
 
+    def kiwisolver_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and
+               self.module_member(n.func) in (("kiwisolver","Variable"),("kiwisolver","Solver"))]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod!="kiwisolver" for mod,_ in self.imports.values())):
+            self.error(calls[0],"kiwisolver requires only its own imports and complete module-scope workflows")
+        if self.declared("print") or self.shadowed_builtin("print",scope) or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores:
+            self.error(calls[0],"kiwisolver requires unshadowed print")
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def method(node,name,member):return isinstance(node,ast.Attribute) and node.attr==member and isname(node.value,name)
+        def assignment(node,member):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1
+                    or not isinstance(target:=node.targets[0],ast.Name)
+                    or not self.public_record_name(target.id) or target.id in vars(builtins)
+                    or self.declared(target.id) or target.id in INTRINSICS
+                    or not isinstance(c:=node.value,ast.Call) or self.module_member(c.func)!=("kiwisolver",member)):
+                self.error(node,"kiwisolver requires simple named assignment to "+member)
+            return target.id,c
+        def call(node,name,member,n):
+            if (not isinstance(node,ast.Expr) or not isinstance(c:=node.value,ast.Call)
+                    or not method(c.func,name,member) or len(c.args)!=n or c.keywords):
+                self.error(node,"kiwisolver requires standalone "+member+" with exact arguments")
+            return c
+        def is_value_print(node,name):
+            return (isinstance(node,ast.Expr) and isinstance(c:=node.value,ast.Call)
+                    and isname(c.func,"print") and len(c.args)==1 and not c.keywords
+                    and isinstance(v:=c.args[0],ast.Call) and method(v.func,name,"value") and not v.args and not v.keywords)
+        def number(node):
+            lit=node;negative=False
+            if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+                lit=node.operand;negative=isinstance(node.op,ast.USub)
+            if (not isinstance(lit,ast.Constant) or type(lit.value) not in (int,float)
+                    or (type(lit.value) is float and (not math.isfinite(lit.value) or not lit.value.is_integer()))
+                    or abs(lit.value)>1000000):
+                self.error(node,"kiwisolver equality requires a signed nonbool integral finite literal within +/-1000000")
+            value=-lit.value if negative else lit.value
+            return f"{float(value)!r}_f64"
+        i=0;groups=0;out=[]
+        def take():
+            nonlocal i
+            if i>=len(main_nodes):self.error(main_nodes[-1] if main_nodes else calls[0],"kiwisolver incomplete one-equation workflow")
+            node=main_nodes[i];i+=1;return node
+        while i<len(main_nodes):
+            start=take();groups+=1
+            if groups>16:self.error(start,"kiwisolver allows at most 16 complete one-equation workflows")
+            v,ctor=assignment(start,"Variable")
+            if (len(ctor.args)!=1 or ctor.keywords or not isinstance(label:=ctor.args[0],ast.Constant)
+                    or type(label.value) is not str or len(label.value)>64 or not self.public_ascii_name(label.value)):
+                self.error(start,"kiwisolver Variable requires one literal ASCII identifier of 1..64 bytes starting with a letter")
+            solver_node=take();s,solver=assignment(solver_node,"Solver")
+            if s==v or solver.args or solver.keywords:self.error(solver_node,"kiwisolver requires distinct variable and default Solver() names")
+            out.extend(["{", f"let py_kiwi_v=py_kiwisolver::Variable::new({rust_string(label.value)}, {self.location(ctor)});",
+                        "let mut py_kiwi_s=py_kiwisolver::Solver::new();"])
+            show='py_rt::print(&[py_rt::fstr(py_kiwi_v.value())], " ", "\\n");'
+            if i<len(main_nodes) and is_value_print(main_nodes[i],v):take();out.append(show)
+            add=take();c=call(add,s,"addConstraint",1);eq=c.args[0]
+            if (not isinstance(eq,ast.Compare) or not isname(eq.left,v) or len(eq.ops)!=1
+                    or not isinstance(eq.ops[0],ast.Eq) or len(eq.comparators)!=1):
+                self.error(add,"kiwisolver requires one equality named_variable == bounded literal")
+            out.append(f"py_kiwi_s.add_constraint(&py_kiwi_v, {number(eq.comparators[0])}, {self.location(c)});")
+            if i<len(main_nodes) and is_value_print(main_nodes[i],v):take();out.append(show)
+            upd=take();u=call(upd,s,"updateVariables",0)
+            out.append(f"py_kiwi_s.update_variables({self.location(u)});")
+            final=take()
+            if not is_value_print(final,v):self.error(final,"kiwisolver requires final print(named_variable.value())")
+            out.extend([show,"}"])
+        self.needs_kiwisolver=True
+        return out
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
         main_nodes: list[ast.stmt] = []
         entries = self.strip_docstring(tree.body)
@@ -13546,7 +13623,8 @@ class Compiler:
         docx_body = self.docx_main(tree,main_nodes,scope)
         pptx_body = self.pptx_main(tree,main_nodes,scope)
         odf_body = self.odf_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and docx_body is None and pptx_body is None and odf_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,docx_body,pptx_body,odf_body) if body is not None)
+        kiwisolver_body = self.kiwisolver_main(tree,main_nodes,scope)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -13692,6 +13770,7 @@ class Compiler:
                                          (self.needs_bokeh, "py_bokeh", "bokeh.rs"),
                                          (self.needs_altair, "py_altair", "altair.rs"),
                                          (self.needs_contourpy, "py_contourpy", "contourpy.rs"),
+                                         (self.needs_kiwisolver, "py_kiwisolver", "kiwisolver.rs"),
                                          (self.needs_cycler, "py_cycler", "cycler.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),

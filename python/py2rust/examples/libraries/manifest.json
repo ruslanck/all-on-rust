@@ -5555,5 +5555,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 260,
+    "module": "kiwisolver",
+    "filename": "260_kiwisolver.py",
+    "expected_stdout": "0.0\n0.0\n-7.0\n",
+    "notes": "Одно равенство с целочисленной константой, без алиасов и других ограничений; значение обновляется только после updateVariables().",
+    "fixture_requirements": [],
+    "first_api": "Strict native Variable/Solver/addConstraint/updateVariables/value for a single required literal equality",
+    "distribution": "kiwisolver",
+    "reference_version": "1.4.9",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 260,
+      "module": "kiwisolver",
+      "source_sha256": "d3c445a2cbe0451b1ed80cef29e1f9826ca26652c0907b4922b62a34df1acfd8",
+      "compiler_sha256": "b1114f4259e32cdf10aaa75e7ed50819d81eeca4fca8cf1425a625fc0ff30912",
+      "rust_sha256": "cafcd6519f21c889b9a3d723301a30c67300fc0d8508cfb37503260d772908ff",
+      "stdout_sha256": "257265aa35168d3c6564c482a5d3f32c5724f7a0a5f524ea202d20413383596d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

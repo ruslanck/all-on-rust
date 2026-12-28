@@ -2715,3 +2715,15 @@ point https://vega.github.io/schema/vega-lite/v6.4.1.json
 {'color': 'g'}
 {'color': 'r'}
 ```
+
+## 260. kiwisolver
+
+[260_kiwisolver.py](260_kiwisolver.py)
+
+Одно равенство с целочисленной константой, без алиасов и других ограничений; значение обновляется только после updateVariables().
+
+```text
+0.0
+0.0
+-7.0
+```
