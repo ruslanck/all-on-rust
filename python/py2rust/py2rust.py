@@ -129,6 +129,8 @@ class Type(Enum):
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
+    CYCLER = ("cycler single-property cycle", "py_cycler::Cycle")
+    CYCLER_ROW = ("cycler single-property dict row", "py_cycler::Row")
     ALTAIR_SPEC = ("altair point spec", "py_altair::Spec")
     CONTOURPY_LINES = ("contourpy midpoint lines", "py_contourpy::Lines")
     DOTENV_MAP = ("dotenv OrderedDict[str, str]", "py_dotenv::Map")
@@ -691,6 +693,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "bokeh": ModuleAdapter({}, {"ColumnDataSource": 1}),
     "altair": ModuleAdapter({}, {"Chart": 1}),
     "contourpy": ModuleAdapter({}, {"contour_generator": 0}),
+    "cycler": ModuleAdapter({}, {"cycler": 2}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -917,6 +920,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate models.ColumnDataSource(one positional inline literal dict).column_names or .data[literal existing key], module scope only. 0..64 distinct literal ASCII printable keys 0..128 bytes, equal-length flat inline integer lists, total <=4096 cells, ordinary signed i128 integer literals with optional single unary +/-, nonbool. Names retain insertion order, read-only snapshot supports print/str/len/bool/index; column projection is a fresh ordinary list[int]. No dynamic data/keys, duplicate names, tuples, kwargs, unequal lengths, stored source/dict, source mutation, comparison of names, other attributes/options, rendering/serialization/files/network'} if name == "bokeh" else {}),
                 **({"required_use": 'Chart(one positional inline literal dict with exact distinct keys "name","values").mark_point().to_dict(), default zero args to both methods, module scope. Explicit ASCII identifier name [A-Za-z_][A-Za-z0-9_]{0,31}, 0..64 inline literal rows, each exact distinct x/y integer fields, ordinary signed literal -1000000..1000000 with optional single unary +/-, nonbool. Named inline data unchanged (no default unnamed dataset consolidation); readonly stored spec/aliases or immediate, scalar literal paths ["$schema"], ["mark"]["type"], ["config"]["view"]["continuousWidth"/"continuousHeight"], ["data"]["name"], ["data"]["values"][signed literal index -64..63]["x"/"y"], len(spec), len(spec["data"]["values"]) with unshadowed len. Native bounded point specification with Vega-Lite6.4.1 versions/defaults and Python index errors. No generic dict/row formatting, whole spec formatting/truth/comparison/identity, dynamic data/keys, other chart methods/options/marks/encoding, unnamed data, generic schema/serialization/render/browser/I/O/network'} if name == "altair" else {}),
                 **({"required_use": 'immediate contour_generator(z=literal 2x2 integer list).lines(one positional literal int/float level), default serial Separate/implicit unit coordinates, module scope. Ordinary nonbool signed integer z values -1000000..1000000 with optional single unary +/-, level same range exact half-step, all four abs(2*z-2*level) equal positive; no equality or diagonal saddle. Native CCW marching-square midpoint crossings oriented high-z on left, exact binary64 coordinates 0/0.5/1, zero or one (2,2) contour. Readonly stored lines/aliases or immediate, len(lines), len(lines[signed literal line index]), float(lines[signed literal line index][signed literal row,col]) only, each index -16..15, unshadowed len/float, exact supported Python list/NumPy axis bounds. No whole result/ndarray formatting/truth/comparison/identity, dynamic grid/level/indices, masks, x/y, other options/levels/filled methods/rendering/I/O/network or general contouring'} if name == "contourpy" else {}),
+                **({"required_use": 'cycler(two positional arguments: literal printable ASCII key 0..128 bytes, inline list of 0..4096 literal printable ASCII strings 0..128 bytes each), module scope only. Native immutable snapshot, ordered values including duplicates, immediate or stored aliases, each direct for with a single ordinary name gets a fresh finite iterator and readonly one-key row snapshots. Cycler and rows support print/str, len/bool; row[literal printable ASCII key] returns str or KeyError. No dynamic input, tuple/kwargs/copy, slices/indices of Cycler, mutation, comparison/identity, iter/next/list conversion, multiple keys, arithmetic or other APIs'} if name == "cycler" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1144,6 +1148,8 @@ class Scope:
             self.compiler.error(name,"cannot use contourpy lines as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.ALTAIR_SPEC:
             self.compiler.error(name,"cannot use altair values as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.CYCLER,Type.CYCLER_ROW):
+            self.compiler.error(name,"cannot use cycler values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.BOKEH_NAMES:
             self.compiler.error(name,"cannot use bokeh names as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.SEABORN_PALETTE:
@@ -1408,6 +1414,7 @@ class Compiler:
         self.needs_bokeh = False
         self.needs_altair = False
         self.needs_contourpy = False
+        self.needs_cycler = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
         self.treelib_mutation_count=0
@@ -2019,6 +2026,8 @@ class Compiler:
             name = binding[0] if binding in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding == BOKEH_PACKAGE:
                 name = "bokeh"
+            if binding[0] == "cycler" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"cycler imports need a public ASCII name not shadowing builtins")
             if binding[0] == "contourpy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"contourpy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "altair" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3365,6 +3374,11 @@ class Compiler:
                     self.error(node, "toolz group slices are not supported" if obj.kind == Type.TOOLZ_GROUP else "SortedList slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind==Type.CYCLER_ROW:
+                label=self.cycler_literal(key)
+                return Value(Type.STR,f"({obj.text}).at({label}, {self.location(node)})")
+            if obj.kind==Type.CYCLER:
+                self.error(node,"cycler object indexing and slices are outside subset")
             if obj.kind==Type.BOKEH_NAMES:
                 if isinstance(key,ast.Slice):self.error(node,"bokeh column name slices are unsupported")
                 idx=self.require(self.expr(key,scope),Type.INT,key)
@@ -3510,6 +3524,8 @@ class Compiler:
             return f"!({s}).is_empty()"
         if value.kind == Type.FROZEN_LIST:
             return f"({s}).len() != 0"
+        if value.kind in (Type.CYCLER,Type.CYCLER_ROW):
+            return f"({s}).len() != 0"
         if value.kind == Type.BOKEH_NAMES:
             return f"({s}).len() != 0"
         if value.kind == Type.YARL_URL:
@@ -3625,6 +3641,8 @@ class Compiler:
             self.error(node, "a whole BytesIO buffer cannot be formatted in this subset")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
+        if value.kind in (Type.CYCLER,Type.CYCLER_ROW):
+            return f"({value.text}).text()"
         if value.kind == Type.BOKEH_NAMES:
             return f"({value.text}).text()"
         if value.kind in (Type.BYTES, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.PATH_PARTS):
@@ -3777,6 +3795,7 @@ class Compiler:
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
         if Type.DASK_TASK in (left.kind,right.kind):self.error(node,"dask task comparison and identity are unsupported")
+        if any(v.kind in (Type.CYCLER,Type.CYCLER_ROW) for v in (left,right)):self.error(node,"cycler/row comparison and identity are unsupported")
         if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
         if Type.CONTOURPY_LINES in (left.kind,right.kind):self.error(node,"contourpy lines comparison and identity are unsupported")
         if Type.ALTAIR_SPEC in (left.kind,right.kind):self.error(node,"altair spec comparison and identity are unsupported")
@@ -4392,6 +4411,8 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
+            if arg.kind in (Type.CYCLER,Type.CYCLER_ROW):
+                return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind == Type.BOKEH_NAMES:
                 return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.DOTENV_MAP, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
@@ -8324,6 +8345,21 @@ class Compiler:
     def networkx_graph(self,node:ast.AST,scope:Scope)->bool:
         return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.NETWORKX_GRAPH
 
+    def cycler_literal(self,node:ast.AST)->str:
+        if (not isinstance(node,ast.Constant) or type(node.value) is not str
+                or len(node.value)>128 or any(not 32<=ord(c)<=126 for c in node.value)):
+            self.error(node,"cycler requires printable ASCII string literal of 0..128 bytes")
+        return rust_string(node.value)
+
+    def cycler_construct(self,node:ast.Call,scope:Scope)->Value:
+        if (scope.signature is not None or len(node.args)!=2 or node.keywords
+                or not isinstance(node.args[1],ast.List) or len(node.args[1].elts)>4096):
+            self.error(node,"cycler requires two positional arguments: literal key and inline list of 0..4096 literal strings, at module scope")
+        label=self.cycler_literal(node.args[0])
+        values=[self.cycler_literal(v) for v in node.args[1].elts]
+        self.needs_cycler=True
+        return Value(Type.CYCLER,f"py_cycler::Cycle::new({label}, &[{', '.join(values)}], {self.location(node)})")
+
     def contourpy_chain(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
                 and isinstance(ctor:=node.func.value,ast.Call)
@@ -10643,6 +10679,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("cycler","cycler"):
+            return self.cycler_construct(node,scope)
         if binding==("contourpy","contour_generator"):
             self.error(node,"contourpy requires immediate contour_generator(z=literal grid).lines(literal level)")
         if binding==("altair","Chart"):
@@ -12176,6 +12214,11 @@ class Compiler:
             values=self.require(self.expr(call,scope),Type.POLARS_LIST,call)
             iterator=f"({values}).cells()"
             kind=Type.POLARS_CELL
+        elif (binding == ("cycler","cycler") or (isinstance(call,ast.Name) and call.id in scope.variables
+              and scope.variables[call.id].kind == Type.CYCLER)):
+            value=self.require(self.expr(call,scope),Type.CYCLER,call)
+            iterator=f"({value}).cells()"
+            kind=Type.CYCLER_ROW
         elif (binding == ("dotenv","dotenv_values") or (isinstance(call,ast.Name) and call.id in scope.variables
               and scope.variables[call.id].kind == Type.DOTENV_MAP)):
             iterator=f"({self.expr(call,scope).text}).keys()"
@@ -13649,6 +13692,7 @@ class Compiler:
                                          (self.needs_bokeh, "py_bokeh", "bokeh.rs"),
                                          (self.needs_altair, "py_altair", "altair.rs"),
                                          (self.needs_contourpy, "py_contourpy", "contourpy.rs"),
+                                         (self.needs_cycler, "py_cycler", "cycler.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

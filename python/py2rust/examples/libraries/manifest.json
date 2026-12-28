@@ -5533,5 +5533,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 259,
+    "module": "cycler",
+    "filename": "259_cycler.py",
+    "expected_stdout": "Цвет: r\nЦвет: g\nЦвет: r\n{'color': 'r'}\n{'color': 'g'}\n{'color': 'r'}\n",
+    "notes": "Один литеральный строковый ключ, неизменяемая последовательность строковых значений и независимые проходы с чтением полей; без изменения словарей и комбинирования циклов.",
+    "fixture_requirements": [],
+    "first_api": "Strict native single-key literal str cycler and readonly row iteration",
+    "distribution": "cycler",
+    "reference_version": "0.12.1",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 259,
+      "module": "cycler",
+      "source_sha256": "258f172f22f77e204b77c1a84e6774cfbef646930352c0d610f9c34416b93e19",
+      "compiler_sha256": "80e7cf4b834ce30a3959dd61eccd6836bb310d0ee19d03bc8644a20e63747c6b",
+      "rust_sha256": "db4f3cc10538eea1c21ae317b47e7744ed7d21b3bb52b5072dafc4589f7a4120",
+      "stdout_sha256": "dbda1df0338607317e131a917832c519d45b47bb364e14e5d6661b7517f8a055",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

@@ -5955,6 +5955,41 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## cycler: конечный перебор одного свойства (0.12.1)
+
+~~~python
+from cycler import cycler
+# Перебираем исходные цвета один раз, повторы сохраняются.
+colors = cycler("color", ["r", "g", "r"])
+for item in colors:
+    print(item["color"])  # r, затем g, затем r
+# Новый цикл начинается сначала.
+for item in colors:
+    print(item)
+~~~
+
+На уровне модуля: ровно два позиционных аргумента, литеральный ключ
+печатного ASCII 0–128 байт и inline список 0–4096 литеральных строк
+печатного ASCII 0–128 байт каждая. Нативный неизменяемый снимок
+значений, порядок и дубликаты сохраняются. Допустим непосредственный
+cycler(...) или сохранённый результат и псевдонимы, каждый прямой for
+с одним именем получает новый конечный итератор и независимые
+неизменяемые снимки одноключевых строковых словарей. Поддерживаются
+print/str, len/bool цикла и строки-снимка, row[литеральный ключ]
+(строка или KeyError). Снимки не моделируют изменяемые словари Python.
+Индексирование самого цикла/срезы, изменение ключа/значений/снимка,
+динамические данные, tuple, копирование Cycler, kwargs, сложение/
+умножение циклов, сравнение/identity, iter/next/list и остальные API
+явно отклоняются как границы подмножества.
+Пустой список допустим, len=0, bool=False; строка-снимок всегда
+имеет один элемент, включая пустой ключ или значение.
+
+Эталон: официальный cycler 0.12.1 pure wheel, SHA-256
+85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30,
+CPython 3.12.16 Linux x86_64; без дополнительных зависимостей.
+Независимый нативный Rust, Python при запуске бинарника не нужен.
+Windows не проверен.
+
 ## contourpy: симметричная изолиния одной ячейки (1.3.3)
 
 ~~~python
@@ -7944,6 +7979,7 @@ python3 tests/plotly_conformance.py --wheel-dir /path/to/verified/wheels
 python3 tests/bokeh_conformance.py --reference-dir /path/to/verified/reference --narwhals-wheel /path/to/narwhals-2.31.0-py3-none-any.whl
 python3 tests/altair_conformance.py --wheel-dir /path/to/verified/wheels --altair-reference-dir /path/to/verified/merged-reference
 python3 tests/contourpy_conformance.py --wheel-dir /path/to/verified/wheels
+python3 tests/cycler_conformance.py --reference /path/to/cycler-0.12.1-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
