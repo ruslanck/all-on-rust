@@ -130,6 +130,7 @@ class Type(Enum):
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
     SHAPELY_POINT = ("Shapely planar point", "py_shapely::Point")
+    AFFINE_TRANSLATION = ("affine immutable translation", "py_affine::Translation")
     PYPROJ_TRANSFORMER = ("pyproj fixed transformer", "py_pyproj::Transformer")
     PATSY_MATRIX = ("patsy readonly design matrix", "py_patsy::Matrix")
     PLOTNINE_MAPPING = ("plotnine readonly aes mapping", "py_plotnine::Mapping")
@@ -710,6 +711,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "palettable": ModuleAdapter({"Set1_3": Value(Type.NONE, "()")}, {}),
     "mizani": ModuleAdapter({}, {"rescale": 3}),
     "shapely": ModuleAdapter({}, {"Point": 2}),
+    "affine": ModuleAdapter({}, {"Affine": 2}),
     "pyproj": ModuleAdapter({}, {"Transformer": 2}),
     "patsy": ModuleAdapter({}, {"dmatrix": 2}),
     "plotnine": ModuleAdapter({}, {"aes": 2}),
@@ -949,6 +951,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'} if name == "palettable" else {}),
                 **({"required_use": 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'} if name == "mizani" else {}),
                 **({"required_use": 'Strict Shapely geometry.Point(x,y) with two positional ordinary signed finite literal int/float coordinates within +/-1000000; immutable native module-scope points and named aliases; distance(one supported planar Point) scalar only, binary64 sqrt(dx*dx+dy*dy), exact positive zero including square underflow, nonzero rel_tol=1e-12 abs_tol=0.0; no general geometries, dynamic or Z coordinates, arrays, other attributes/methods, formatting/truth/comparison/identity, GEOS/Python runtime, FFI, filesystem or network'} if name == "shapely" else {}),
+                **({"required_use": 'Strict fixed Affine.translation(two positional finite ordinary int/float literals +/-1e6); module-scope immutable native translation and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic including signed zeros. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, Python runtime/network'} if name == "affine" else {}),
                 **({"required_use": 'Strict fixed pyproj Transformer.from_crs(4326,3857,always_xy=True) or exact EPSG strings; native module-scope immutable transformer and aliases; immediate .transform(literal longitude, literal latitude) unpacked into two distinct names, finite ordinary signed int/float literals, longitude +/-180, latitude +/-85.0511287798066, positive output zeros. Numeric tolerance absolute 1e-8 m or relative 1e-12; no general CRS, poles/wrapping, dynamic coordinates, bool, arrays, NaN/Inf, options, stored result tuple, other object APIs or Python/PROJ runtime/network/grid access'} if name == "pyproj" else {}),
                 **({"required_use": "Strict patsy.dmatrix('1 + x', {'x':literal list}) or dmatrix('1 + x',data={'x':literal list}); exact formula literal, single x key, 0..256 flat ordinary signed int or finite float64 literals within +/-1000000, fractional/subnormal and signed zero preserved, no bool. Module scope, native readonly DesignMatrix subset and aliases, len(matrix), shape[signed literal i64 axis], float(matrix[signed literal i64 row,col]); [1.0,x] rows in input order and empty shape (0,2). No other formulas/options, dynamic/array input, categories, NaN/Inf, design_info, mutation, formatting/truth/identity/comparison of matrix, slices, other APIs or Python/Patsy/NumPy runtime"} if name == "patsy" else {}),
                 **({"required_use": 'Strict plotnine.aes(x=literal,y=literal): both keyword args in either order; ASCII identifier strings [A-Za-z_][A-Za-z0-9_]{0,63}. Module scope, read-only mapping and aliases, immediate or stored print/str/len/bool and literal x/y subscript. No positional/default/extra arguments, dynamic or nonidentifier values, mutation, iteration, unknown keys, comparisons/identity, rendering, other plotnine APIs or Python runtime'} if name == "plotnine" else {}),
@@ -1179,6 +1182,8 @@ class Scope:
             self.compiler.error(name,"cannot use dask values as special module state")
         if kind==Type.SHAPELY_POINT and (self.signature is not None or not self.compiler.public_record_name(name.id) or name.id in vars(builtins)):
             self.compiler.error(name,"Shapely Point requires main-scope public ASCII nonbuiltin variable name")
+        if kind==Type.AFFINE_TRANSLATION and (self.signature is not None or not self.compiler.public_record_name(name.id) or name.id in vars(builtins)):
+            self.compiler.error(name,"affine translation requires a public unshadowed module-scope name")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.PYPROJ_TRANSFORMER:
             self.compiler.error(name,"cannot use pyproj transformer as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.PATSY_MATRIX:
@@ -1468,6 +1473,7 @@ class Compiler:
         self.needs_palettable = False
         self.needs_mizani = False
         self.needs_shapely = False
+        self.needs_affine = False
         self.needs_pyproj = False
         self.needs_patsy = False
         self.needs_plotnine = False
@@ -2140,6 +2146,8 @@ class Compiler:
                 if alias.name=="shapely.geometry" and alias.asname is None:name="shapely"
                 if not self.public_record_name(name) or name in vars(builtins):
                     self.error(alias,"Shapely imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "affine" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"affine imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pyproj" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"pyproj imports need a public ASCII name not shadowing builtins")
             if binding[0] == "patsy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3596,6 +3604,7 @@ class Compiler:
                 return Value(Type.BOOL, f"!({self.re_test(node.operand, scope)})")
             return self.unary(node.op, self.expr(node.operand, scope), node)
         if isinstance(node, ast.BinOp):
+            if self.affine_application(node,scope):self.error(node,"affine result must be immediately unpacked into two distinct names")
             if isinstance(node.op, ast.Pow) and isinstance(node.right, ast.UnaryOp):
                 exp = node.right
                 if (
@@ -3643,6 +3652,7 @@ class Compiler:
         s = value.text
         if value.kind==Type.DASK_TASK:self.error(node,"dask task truth is outside bounded subset")
         if value.kind==Type.SHAPELY_POINT:self.error(node,"Shapely Point truth is unsupported")
+        if value.kind==Type.AFFINE_TRANSLATION:self.error(node,"affine translation truth is unsupported")
         if value.kind==Type.PYPROJ_TRANSFORMER:self.error(node,"pyproj transformer truth is unsupported")
         if value.kind==Type.PATSY_MATRIX:self.error(node,"patsy matrix truth is unsupported")
         if value.kind==Type.MIZANI_ARRAY:self.error(node,"mizani array truth is unsupported")
@@ -3753,6 +3763,7 @@ class Compiler:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
         if value.kind==Type.DASK_TASK:self.error(node,"dask task formatting is unsupported")
         if value.kind==Type.SHAPELY_POINT:self.error(node,"Shapely Point formatting is unsupported")
+        if value.kind==Type.AFFINE_TRANSLATION:self.error(node,"affine translation formatting is unsupported")
         if value.kind==Type.PYPROJ_TRANSFORMER:self.error(node,"pyproj transformer formatting is unsupported")
         if value.kind==Type.PATSY_MATRIX:self.error(node,"patsy matrix formatting is unsupported")
         if value.kind==Type.MIZANI_ARRAY:self.error(node,"mizani array formatting is unsupported")
@@ -3994,6 +4005,7 @@ class Compiler:
         if any(v.kind in (Type.CYCLER,Type.CYCLER_ROW) for v in (left,right)):self.error(node,"cycler/row comparison and identity are unsupported")
         if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
         if Type.SHAPELY_POINT in (left.kind,right.kind):self.error(node,"Shapely Point comparison and identity are unsupported")
+        if Type.AFFINE_TRANSLATION in (left.kind,right.kind):self.error(node,"affine translation comparison and identity are unsupported")
         if Type.PYPROJ_TRANSFORMER in (left.kind,right.kind):self.error(node,"pyproj transformer comparison and identity are unsupported")
         if Type.PATSY_MATRIX in (left.kind,right.kind):self.error(node,"patsy matrix comparison and identity are unsupported")
         if Type.MIZANI_ARRAY in (left.kind,right.kind):self.error(node,"mizani array comparison and identity are unsupported")
@@ -9202,6 +9214,51 @@ class Compiler:
         rhs=self.require(self.expr(node.args[0],scope),Type.SHAPELY_POINT,node.args[0])
         return Value(Type.FLOAT,f"({lhs}).distance({rhs})")
 
+    def affine_constructor(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
+                and node.func.attr=="translation" and self.module_member(node.func.value)==("affine","Affine"))
+
+    def affine_guard(self,node:ast.AST,scope:Scope)->None:
+        if scope.signature is not None:self.error(node,"affine supports module scope only")
+        for name in ("print","__builtins__","__warningregistry__","__name__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"affine requires unshadowed print and module state")
+
+    def affine_literal(self,item:ast.AST)->str:
+        import struct
+        invalid="affine requires finite ordinary signed int/float literals within +/-1e6"
+        literal=item;sign=1
+        if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+            sign=-1 if isinstance(item.op,ast.USub) else 1;literal=item.operand
+        if not isinstance(literal,ast.Constant) or type(literal.value) not in (int,float):self.error(item,invalid)
+        n=literal.value if sign==1 else -literal.value
+        if not -1_000_000<=n<=1_000_000 or (type(n) is float and not math.isfinite(n)):self.error(item,invalid)
+        bits=int.from_bytes(struct.pack(">d",float(n)),"big")
+        return f"f64::from_bits(0x{bits:016x}_u64)"
+
+    def affine_create(self,node:ast.Call,scope:Scope)->Value:
+        self.affine_guard(node,scope)
+        if len(node.args)!=2 or node.keywords:
+            self.error(node,"affine requires Affine.translation(two positional finite numeric literals)")
+        values=[self.affine_literal(x) for x in node.args]
+        self.needs_affine=True
+        return Value(Type.AFFINE_TRANSLATION,f"py_affine::Translation::new({', '.join(values)}, {self.location(node)})")
+
+    def affine_application(self,node:ast.AST,scope:Scope)->bool:
+        if not isinstance(node,ast.BinOp):return False
+        recv=node.left
+        return self.affine_constructor(recv) or (isinstance(recv,ast.Name) and recv.id in scope.variables
+                                                 and scope.variables[recv.id].kind==Type.AFFINE_TRANSLATION)
+
+    def affine_apply(self,node:ast.BinOp,scope:Scope)->str:
+        self.affine_guard(node,scope)
+        if (not isinstance(node.op,(ast.Mult,ast.MatMult)) or not isinstance(node.right,(ast.Tuple,ast.List))
+                or len(node.right.elts)!=2):
+            self.error(node,"affine requires translation * or @ a literal pair (x,y)")
+        values=[self.affine_literal(x) for x in node.right.elts]
+        obj=self.require(self.expr(node.left,scope),Type.AFFINE_TRANSLATION,node.left)
+        return f"({obj}).apply({', '.join(values)}, {self.location(node)})"
+
     def pyproj_constructor(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
                 and node.func.attr=="from_crs" and self.module_member(node.func.value)==("pyproj","Transformer"))
@@ -9380,6 +9437,9 @@ class Compiler:
         if self.shapely_point_constructor(node):return self.shapely_create(node,scope)
         if isinstance(node.func,ast.Attribute) and self.shapely_point_expr(node.func.value,scope):
             return self.shapely_distance(node,scope)
+        if self.affine_constructor(node):return self.affine_create(node,scope)
+        if self.module_member(node.func)==("affine","Affine"):
+            self.error(node,"affine requires explicit Affine.translation")
         if self.pyproj_constructor(node):return self.pyproj_create(node,scope)
         if self.pyproj_transform_call(node,scope):
             self.error(node,"pyproj transform must be immediately unpacked into two distinct names")
@@ -12087,6 +12147,18 @@ class Compiler:
         raise AssertionError("unreachable")
 
     def assignment(self, node: ast.Assign, scope: Scope) -> list[str]:
+        if self.affine_application(node.value,scope):
+            if (len(node.targets)!=1 or not isinstance(node.targets[0],(ast.Tuple,ast.List))
+                    or len(node.targets[0].elts)!=2 or not all(isinstance(t,ast.Name) for t in node.targets[0].elts)
+                    or node.targets[0].elts[0].id==node.targets[0].elts[1].id):
+                self.error(node,"affine result must be immediately unpacked into two distinct names")
+            targets=node.targets[0].elts
+            if any(not self.public_record_name(t.id) or t.id in vars(builtins) for t in targets):
+                self.error(node,"affine output requires public names not shadowing builtins")
+            rhs=self.affine_apply(node.value,scope)
+            variables=[scope.bind(target,Type.FLOAT) for target in targets]
+            tmp=self.ident("affine_pair")
+            return [f"let {tmp} = {rhs};",*[f"{v.rust_name} = Some({tmp}.{i});" for i,v in enumerate(variables)]]
         if self.pyproj_transform_call(node.value,scope):
             if (len(node.targets)!=1 or not isinstance(node.targets[0],(ast.Tuple,ast.List))
                     or len(node.targets[0].elts)!=2 or not all(isinstance(t,ast.Name) for t in node.targets[0].elts)
@@ -12273,6 +12345,8 @@ class Compiler:
                 self.error(node,"module annotations with altair require unshadowed __annotations__")
             if any(mod == "shapely" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with Shapely require unshadowed __annotations__")
+            if any(mod == "affine" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with affine require unshadowed __annotations__")
             if any(mod == "pyproj" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with pyproj require unshadowed __annotations__")
             if any(mod == "patsy" for mod, _ in self.imports.values()):
@@ -14750,6 +14824,7 @@ class Compiler:
                                          (self.needs_palettable, "py_palettable", "palettable.rs"),
                                          (self.needs_mizani, "py_mizani", "mizani.rs"),
                                          (self.needs_shapely, "py_shapely", "shapely.rs"),
+                                         (self.needs_affine, "py_affine", "affine.rs"),
                                          (self.needs_pyproj, "py_pyproj", "pyproj.rs"),
                                          (self.needs_patsy, "py_patsy", "patsy.rs"),
                                          (self.needs_plotnine, "py_plotnine", "plotnine.rs"),

@@ -327,6 +327,7 @@ def main():
                 "palettable": (["Set1_3"], []),
                 "mizani": ([], ["rescale"]),
                 "shapely": ([], ["Point"]),
+                "affine": ([], ["Affine"]),
                 "pyproj": ([], ["Transformer"]),
                 "patsy": ([], ["dmatrix"]),
                 "plotnine": ([], ["aes"]),
@@ -650,6 +651,8 @@ def main():
                     expected["required_use"] = 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'
                 if name == "shapely":
                     expected["required_use"] = 'Strict Shapely geometry.Point(x,y) with two positional ordinary signed finite literal int/float coordinates within +/-1000000; immutable native module-scope points and named aliases; distance(one supported planar Point) scalar only, binary64 sqrt(dx*dx+dy*dy), exact positive zero including square underflow, nonzero rel_tol=1e-12 abs_tol=0.0; no general geometries, dynamic or Z coordinates, arrays, other attributes/methods, formatting/truth/comparison/identity, GEOS/Python runtime, FFI, filesystem or network'
+                if name == "affine":
+                    expected["required_use"] = 'Strict fixed Affine.translation(two positional finite ordinary int/float literals +/-1e6); module-scope immutable native translation and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic including signed zeros. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, Python runtime/network'
                 if name == "pyproj":
                     expected["required_use"] = 'Strict fixed pyproj Transformer.from_crs(4326,3857,always_xy=True) or exact EPSG strings; native module-scope immutable transformer and aliases; immediate .transform(literal longitude, literal latitude) unpacked into two distinct names, finite ordinary signed int/float literals, longitude +/-180, latitude +/-85.0511287798066, positive output zeros. Numeric tolerance absolute 1e-8 m or relative 1e-12; no general CRS, poles/wrapping, dynamic coordinates, bool, arrays, NaN/Inf, options, stored result tuple, other object APIs or Python/PROJ runtime/network/grid access'
                 if name == "patsy":
@@ -10093,6 +10096,29 @@ print(p({"x":1},[{"op":"add","path":"/x","value":None}])["x"])
             path.write_text(shapely_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_shapely" not in b.stdout
         check("shapely: unused imports do not change output",shapely_inert)
+        def affine_native():
+            import struct
+            folder,path=case('from affine import Affine as A\nimport affine as F\nimport affine\nt=A.translation(3,-2)\nalias=t\nt=F.Affine.translation(-4,7)\nx,y=alias*(1,5)\nprint(x,y)\n[x,y]=t@[2,-3]\nprint(x,y)\nx,y=affine.Affine.translation(-0.0,-0.0)*(-0.0,-0.0)\nprint(x,y)\nx,y=alias@(0,0)\nprint(x,y)\n')
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            out=run([sys.executable,converter,path,"-o",rust],folder);assert out.returncode==0,desc(out)
+            assert b"mod py_affine" in rust.read_bytes() and b"py_affine::Translation::new" in rust.read_bytes()
+            comp=run([rustc,"--edition=2021",rust,"-o",binary],folder);assert comp.returncode==0,desc(comp)
+            elapsed["native"]+=1;path.unlink();got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and got.stderr==b"",desc(got)
+            rows=[tuple(map(float,line.split())) for line in got.stdout.decode().splitlines()]
+            expected=[(4.0, 3.0), (-2.0, 4.0), (-0.0, -0.0), (3.0, -2.0)]
+            assert len(rows)==len(expected)
+            for a,b in zip(rows,expected):
+                assert len(a)==2 and all(struct.pack(">d",x)==struct.pack(">d",y) for x,y in zip(a,b)),(a,b)
+        check("affine: bounded native translation",affine_native)
+        affine_head='from affine import Affine as A\n'
+        for i,(statement,line) in enumerate([('t=A.translation(1)', 1), ('t=A.translation(1,2,3)', 1), ('t=A.translation(xoff=1,yoff=2)', 1), ('t=A.translation(True,0)', 1), ('t=A.translation(1e999,0)', 1), ('t=A.translation(1000000.1,0)', 1), ('t=A.translation(0,-1000001)', 1), ('z=2\nt=A.translation(z,0)', 2), ('t=A.translation(-(-1),0)', 1), ("t=A.translation(open('MUST_NOT_EXIST','w'),0)", 1), ('t=A.scale(2)', 1), ('t=A(1,0,1,0,1,2)', 1), ('t=A.identity()', 1), ('t=A.translation(1,-2)\nx,y=t*(1,)', 2), ('t=A.translation(1,-2)\nx,y=t*(1,2,3)', 2), ('t=A.translation(1,-2)\nx,y=t*(True,1)', 2), ('t=A.translation(1,-2)\nx,y=t*(1e999,0)', 2), ('t=A.translation(1,-2)\nx,y=t*(-1000001,0)', 2), ('t=A.translation(1,-2)\nx,y=t+(1,2)', 2), ("t=A.translation(1,-2)\nx,y=t*open('MUST_NOT_EXIST','w')", 2), ('t=A.translation(1,-2)\nz=1\nx,y=t*(z,2)', 3), ('t=A.translation(1,-2)\nv=t*(1,2)', 2), ('t=A.translation(1,-2)\nprint(t*(1,2))', 2), ('t=A.translation(1,-2)\nx,x=t*(1,2)', 2), ('t=A.translation(1,-2)\nx,print=t*(1,2)', 2), ('t=A.translation(1,-2)\nx,y=(1,2)*t', 2), ('t=A.translation(1,-2)\nx,y=t*t', 2), ('t=A.translation(1,-2)\nx,y=t@t', 2), ('t=A.translation(1,-2)\nprint(t)', 2), ('t=A.translation(1,-2)\nprint(t==t)', 2), ('t=A.translation(1,-2)\nprint(bool(t))', 2), ('t=A.translation(1,-2)\nprint(t.c)', 2), ('t=A.translation(1,-2)\nt.c=2', 2), ('t=A.translation(1,-2)\nt*=2', 2), ('from affine import AffineError', 1), ('import affine as print', 1), ('from affine import *', 1), ('A=1', 1), ('__builtins__=A.translation(0,0)', 1)]):
+            check("affine: atomic reject "+str(i),rejection,affine_head+statement+"\n",line=line+1,marker="MUST_NOT_EXIST")
+        def affine_inert():
+            folder,path=case("print(1)\n");a=run([sys.executable,converter,path],folder)
+            path.write_text(affine_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_affine" not in b.stdout
+        check("affine: unused imports do not change output",affine_inert)
         def pyproj_native():
             import math
             folder,path=case("from pyproj import Transformer as T\nimport pyproj as P\nimport pyproj\nt=T.from_crs(4326,3857,always_xy=True)\na=t\nt=P.Transformer.from_crs('EPSG:4326','EPSG:3857',always_xy=True)\nx,y=a.transform(180,0)\nprint(x,y)\nx,y=t.transform(0,85.0511287798066)\nprint(x,y)\n[x,y]=pyproj.Transformer.from_crs(4326,'EPSG:3857',always_xy=True).transform(-0.0,-0.0)\nprint(x,y)\nx,y=a.transform(-180,-85)\nprint(x,y)\n")

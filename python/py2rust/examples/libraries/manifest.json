@@ -5841,5 +5841,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 273,
+    "module": "affine",
+    "filename": "273_affine.py",
+    "expected_stdout": "4.0 3.0\n0.0 0.0\n",
+    "notes": "Только нативный перенос Affine.translation и умножение на ограниченную литеральную пару (* либо @); не полная библиотека.",
+    "fixture_requirements": [],
+    "first_api": "Explicit Affine.translation and bounded literal planar pair multiplication with immediate unpack",
+    "distribution": "affine",
+    "reference_version": "3.0.1",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 273,
+      "module": "affine",
+      "source_sha256": "64ef72c1957c29435f73f5ec99e3049a72f5bf4a7dfc7e9a132c5adea9c0d7ea",
+      "compiler_sha256": "0e2f92c8e91e683c8992b29eae7c321cb523eefdda463ab153623eaa92051fa7",
+      "rust_sha256": "5b2c19804d9ce6ee20921d53cc39ed7ee45fa68c0bcc9425cbef4731337e734d",
+      "stdout_sha256": "8e179963f9680fef61d01fd42c23d4bf344e3cece68bf199096260d72b2c6022",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
