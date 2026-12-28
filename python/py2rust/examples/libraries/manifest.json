@@ -5687,5 +5687,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 266,
+    "module": "h5netcdf",
+    "filename": "266_h5netcdf.py",
+    "expected_stdout": "[-2147483648, 0, 2147483647]\n1668\n[-2147483648, 0, 2147483647]\n",
+    "notes": "Настоящий NetCDF4 в памяти, одна фиксированная координата x, int32 без сжатия, только заданный HDF5 v0 профиль.",
+    "fixture_requirements": [],
+    "first_api": "Bounded canonical NetCDF4/HDF5 v0 in-memory File dimension and create_variable x int32 reopen",
+    "distribution": "h5netcdf",
+    "reference_version": "1.9.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 266,
+      "module": "h5netcdf",
+      "source_sha256": "af5d5a6b58277c3e1d515809095b09855d6f64cef14b42de6ef248adcda72421",
+      "compiler_sha256": "482bca4b5c3571aa8cab2b9f2688def489ffe6a8c78cdb15b6483290046e16a0",
+      "rust_sha256": "fd17b40d3ecd01ef0262803d39ef9987f763dee382dad8104afdc53bde8a97a5",
+      "stdout_sha256": "600899e75d5f32d511c0ef8f6a27899f2037c82f956337d33216359d2af85f4a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

@@ -6132,6 +6132,28 @@ f.close()
 
 Сверка с официальным [h5py 3.16.0](https://pypi.org/project/h5py/3.16.0/) wheel Linux x86_64 CPython 3.12 SHA256 `dfc21898ff025f1e8e67e194965a95a8d4754f452f83454538f98f8a3fcb207e`, HDF5 2.0.0 и NumPy 2.5.5 wheel SHA256 `704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507`: `python3 tests/h5py_conformance.py --wheel-dir /path/to/verified/wheels --rustc /path/to/rustc`. Сравниваются все байты канонического файла, реальные значения после открытия эталонной библиотекой, результаты строгого декодера, debug/optimized Rust и атомарные отказы. Windows не проверен.
 
+## h5netcdf: ограниченный настоящий NetCDF4
+
+Нативный Rust поддерживает один строго фиксированный профиль: один размер `x` от 1 до 256, одна одноимённая координатная переменная `x` с явно заданными целыми int32, little-endian `dtype='<i4'`, без компрессии, в `io.BytesIO`. `File(..., 'w', libver='earliest', track_order=False)`, `dimensions['x']=n`, затем `create_variable('x', ('x',), data=[...], dtype='<i4', track_times=False)`, чтение полного среза `.tolist()`, `close()`, длина bytes или Base64 и повторное открытие того же буфера в режиме `r` с теми же параметрами. Пример:
+
+```python
+from io import BytesIO
+from h5netcdf import File
+b = BytesIO()
+f = File(b, 'w', libver='earliest', track_order=False)
+f.dimensions['x'] = 3
+v = f.create_variable('x', ('x',), data=[-1, 0, 7], dtype='<i4', track_times=False)
+print(v[:].tolist())
+f.close()
+print(len(b.getvalue()))
+f = File(b, 'r', libver='earliest', track_order=False)
+print(f['x'][:].tolist())
+f.close()
+```
+
+Вывод: `[-1, 0, 7]`, `1668`, `[-1, 0, 7]` (на отдельных строках). Двоичный файл строится нативными структурными полями HDF5 v0, с метаданными dimension scale (`CLASS`, `NAME`, `_Netcdf4Coordinates`, `_Netcdf4Dimid`), континуированными заголовками и `_NCProperties` зафиксированного профиля; это **не логическая имитация файла**. Тестируется побитовое совпадение с h5netcdf 1.9.0, h5py 3.16.0, HDF5 2.0.0, NumPy 2.5.5, packaging 26.2; настоящая h5netcdf повторно открывает сформированные Rust-байты. Парсер принимает только канонические метаданные профиля и никогда не следует по недоверенным смещениям. Не поддерживаются пути, произвольные NetCDF/HDF5 входы, нулевой или unlimited dimension, иные имена, переменные, атрибуты, типы, chunking, сжатие, обычная запись/чтение через файлы или иные API; Python/h5py/FFI/runtime не требуются при выполнении Rust. Спецификации: [HDF5 format](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html), [NetCDF4 format](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html).
+
+
 ## plotnine: ограниченное чтение aesthetic mapping (0.15.9)
 
 ```python

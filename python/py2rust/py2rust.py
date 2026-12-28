@@ -635,6 +635,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "icalendar": ModuleAdapter({}, {"Calendar": 0}),
     "odf": ModuleAdapter({}, {"OpenDocumentText": 0, "P": 0}),
     "xlwt": ModuleAdapter({}, {"Workbook": 0}),
+    "h5netcdf": ModuleAdapter({}, {"File": 2}),
     "h5py": ModuleAdapter({}, {"File": 2}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
     "xlrd": ModuleAdapter({}, {"open_workbook": 1}),
@@ -868,6 +869,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: d=Document(); p=d.add_paragraph(literal str); print(p.text); b=io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text0..256 XML-compatible scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, no ASCII controls/DEL/C1 or surrogate/FFFE/FFFF. Empty paragraph zero runs, nonempty one run, exact Unicode text/space preservation/XML escaping. Genuine canonical DOCX stored ZIP32 3 OPC parts and fixed default section, exact CRC/offsets; print paragraph text and Base64 semantic document/paragraph/run parity not byte/style/metadata identity. No arbitrary DOCX loading/state/markup/other formatting/macros/hyperlinks/resources/files/network"} if name == "docx" else {}),
                 **({"required_use": "1..16 complete top-level nine-statement sequences only: b=io.BytesIO(); f=h5py.File(b,'w',libver='earliest'); d=f.create_dataset('data',data=literal list of 0..256 signed int32, dtype='<i4',track_times=False); print(d[:].tolist()); f.close(); print(len(b.getvalue())) or print(base64.b64encode(b.getvalue()).decode('ascii')); f=h5py.File(b,'r',libver='earliest'); print(f['data'][:].tolist()); f.close(). Distinct public ASCII nonbuiltin nonimport names, direct/module imported aliases, no other statements or imports except h5py/io/base64. True canonical HDF5 v0, one contiguous fixed-size little-endian int32 dataset, real encoded bytes and strict canonical readback. No paths, arbitrary input HDF5, dynamic data, aliases of file/dataset/buffer objects, other names/dtypes, chunking/compression, multiple datasets, external links, other API, I/O or runtime dependencies."} if name == "h5py" else {}),
+                **({"required_use": "1..16 complete top-level ten-statement sequences: b=io.BytesIO(); f=h5netcdf.File(b,'w',libver='earliest',track_order=False); f.dimensions['x']=literal n 1..256; d=f.create_variable('x',('x',),data=literal list of exactly n signed int32, dtype='<i4',track_times=False); print(d[:].tolist()); f.close(); print(len(b.getvalue())) or print(base64.b64encode(b.getvalue()).decode('ascii')); f=h5netcdf.File(b,'r',libver='earliest',track_order=False); print(f['x'][:].tolist()); f.close(). Distinct public ASCII nonbuiltin nonimport names; direct/module import aliases; only h5netcdf/io/base64 imports. Genuine canonical NetCDF4/HDF5 v0 with fixed coordinate dimension/variable x, true encoded bytes and strict canonical readback. No paths, arbitrary input files, dynamic lengths/data, zero/unlimited dimensions, aliases of file/dataset/buffer objects, other variables/dtypes, chunking/compression, multiple datasets, external links, other API, I/O or runtime dependencies."} if name == "h5netcdf" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: w=Workbook(); sh=w.add_sheet('Sheet1'); sh.write(0,0,ordinary signed int literal); b=io.BytesIO(); w.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Exact literal 0 row/column, Sheet1, one unary sign permitted on value magnitude<=999999999999999, no bool/floats. Genuine canonical CFB v3 5632 bytes, one directory sector, 4096-byte BIFF8 Workbook regular stream and one FAT sector; exact global/sheet BOF/BOUNDSHEET/DIMENSIONS/ROW/NUMBER/EOF plus fixed metadata records and offsets, Base64 semantics Sheet1/A1 numeric type/value not byte/metadata identity. No arbitrary XLS input/parser, state, formulas, other cells/sheets/options/macros/external resources/files/network"} if name == "xlwt" else {}),
                 **({"required_use": "whole top-level 1..16 complete five-statement sequences only: w=Workbook(); w.active['A1']= literal str or signed int; b=io.BytesIO(); w.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text1..256 scalars U+0020..007E/U+00A0..00FF/U+0400..04FF, no initial '=' or exact seven spreadsheet error tokens. Ordinary signed integer literal including one unary sign, magnitude<=999999999999999, no bool. Canonical real one-sheet one-cell XLSX stored ZIP32 and OOXML, exact CRC/offsets and XML escaping, Base64 semantics Sheet/A1 type/value not byte/metadata identity. No arbitrary load_workbook, state, formulas, other cells/sheets/options/markup/macros/resources/files/network"} if name == "openpyxl" else {}),
                 **({"required_use": "whole top-level 1..16 complete five-statement sequences only: p=FPDF(unit='pt',format='Letter'); p.add_page(); p.set_font('Helvetica',size=12); p.cell(w=0,h=12,text=literal str); print(base64.b64encode(p.output()).decode('ascii')). Public ASCII nonbuiltin nonimport names; rebind across complete groups; exact literal kwargs, text1..256 scalars U+0020..007E or U+00A0..00FF including literal parentheses/backslash. Native one-page PDF1.4 Helvetica12 WinAnsi canonical xref/stream, MediaBox612x792 text at31.18,754.05; Base64 emitted semantic page/text/font/coords, not byte/metadata identity. No arbitrary FPDF state, stored results, byte introspection, other geometry/fonts/options/markup/actions/formats/resources/files/network"} if name == "fpdf" else {}),
@@ -1375,6 +1377,7 @@ class Compiler:
         self.needs_pptx = False
         self.needs_docx = False
         self.needs_xlwt = False
+        self.needs_h5netcdf = False
         self.needs_h5py = False
         self.needs_openpyxl = False
         self.needs_fpdf = False
@@ -2295,6 +2298,8 @@ class Compiler:
                 self.error(alias,"docx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "h5py" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"h5py imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "h5netcdf" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"h5netcdf imports need a public ASCII name not shadowing builtins")
             if binding[0] == "xlwt" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"xlwt imports need a public ASCII name not shadowing builtins")
             if binding[0] == "openpyxl" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -10847,6 +10852,8 @@ class Compiler:
             self.error(node,"docx Document requires complete top-level DOCX output sequence")
         if binding == ("h5py","File"):
             self.error(node,"h5py File requires complete top-level canonical HDF5 output sequence")
+        if binding == ("h5netcdf","File"):
+            self.error(node,"h5netcdf File requires complete top-level canonical HDF5 output sequence")
         if binding == ("xlwt","Workbook"):
             self.error(node,"xlwt Workbook requires complete top-level XLS output sequence")
         if binding == ("openpyxl","Workbook"):
@@ -13502,6 +13509,116 @@ class Compiler:
         self.needs_h5py=True
         return out
 
+    def h5netcdf_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func)==("h5netcdf","File")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod not in ("h5netcdf","io","base64") for mod,_ in self.imports.values())):
+            self.error(calls[0],"h5netcdf requires only complete top-level File output sequences and the h5netcdf/io/base64 imports")
+        if not 10<=len(main_nodes)<=160 or len(main_nodes)%10:
+            self.error(calls[0],"h5netcdf requires 1..16 complete ten-statement File sequences")
+        for builtin in ("print","len","__builtins__"):
+            if self.declared(builtin) or self.shadowed_builtin(builtin,scope) or builtin in self.main_builtin_stores:
+                self.error(calls[0],"h5netcdf requires unshadowed print, len and builtins")
+        def assignment(node):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1
+                    or not isinstance(target:=node.targets[0],ast.Name)
+                    or not self.public_record_name(target.id) or target.id in vars(builtins)
+                    or self.declared(target.id) or not isinstance(ctor:=node.value,ast.Call)):
+                self.error(node,"h5netcdf requires a simple public nonbuiltin assignment to constructor")
+            return target.id,ctor
+        def call(node):
+            if not isinstance(node,ast.Expr) or not isinstance(node.value,ast.Call):
+                self.error(node,"h5netcdf requires exact standalone call sequence")
+            return node.value
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def literal(node,expected):return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        def named_method(node,name,member,n):
+            return (isinstance(node.func,ast.Attribute) and node.func.attr==member and
+                    isname(node.func.value,name) and len(node.args)==n and not node.keywords)
+        def accept_file(ctor,buf,mode):
+            return (self.module_member(ctor.func)==("h5netcdf","File") and len(ctor.args)==2
+                    and isname(ctor.args[0],buf) and literal(ctor.args[1],mode)
+                    and len(ctor.keywords)==2 and {k.arg for k in ctor.keywords}=={"libver","track_order"}
+                    and literal({k.arg:k.value for k in ctor.keywords}["libver"],"earliest")
+                    and literal({k.arg:k.value for k in ctor.keywords}["track_order"],False))
+        def full_slice_tolist(node):
+            if (isinstance(node,ast.Call) and not node.args and not node.keywords
+                    and isinstance(node.func,ast.Attribute) and node.func.attr=="tolist"
+                    and isinstance(sel:=node.func.value,ast.Subscript) and isinstance(sl:=sel.slice,ast.Slice)
+                    and sl.lower is None and sl.upper is None and sl.step is None):return sel.value
+            return None
+        def printed(node):
+            pr=call(node)
+            if not isname(pr.func,"print") or len(pr.args)!=1 or pr.keywords:
+                self.error(node,"h5netcdf requires exact one-argument print")
+            return pr.args[0]
+        def buffer_get(node,buf):
+            return isinstance(node,ast.Call) and named_method(node,buf,"getvalue",0)
+        out=[]
+        for start in range(0,len(main_nodes),10):
+            new_buffer,new_file,dim,new_data,first,close1,middle,reopen,last,close2=main_nodes[start:start+10]
+            buf,ctor=assignment(new_buffer)
+            if self.module_member(ctor.func)!=("io","BytesIO") or ctor.args or ctor.keywords:
+                self.error(new_buffer,"h5netcdf requires an empty io.BytesIO()")
+            name,ctor=assignment(new_file)
+            if name==buf or not accept_file(ctor,buf,"w"):
+                self.error(new_file,"h5netcdf requires File(buffer,'w',libver='earliest',track_order=False)")
+            if (not isinstance(dim,ast.Assign) or len(dim.targets)!=1
+                    or not isinstance(sub:=dim.targets[0],ast.Subscript)
+                    or not isinstance(a:=sub.value,ast.Attribute) or a.attr!="dimensions"
+                    or not isname(a.value,name) or not literal(sub.slice,"x")
+                    or not isinstance(size:=dim.value,ast.Constant) or type(size.value) is not int
+                    or not 1<=size.value<=256):
+                self.error(dim,"h5netcdf requires one fixed dimension x with ordinary integer literal length 1..256")
+            dataset,ctor=assignment(new_data)
+            if (dataset in (buf,name) or not isinstance(ctor.func,ast.Attribute) or ctor.func.attr!="create_variable"
+                    or not isname(ctor.func.value,name) or len(ctor.args)!=2 or not literal(ctor.args[0],"x")
+                    or not isinstance(dims:=ctor.args[1],ast.Tuple) or len(dims.elts)!=1 or not literal(dims.elts[0],"x")
+                    or len(ctor.keywords)!=3 or {k.arg for k in ctor.keywords}!={"data","dtype","track_times"}):
+                self.error(new_data,"h5netcdf requires one coordinate variable x on dimension x with literal data/dtype/track_times keywords")
+            kw={k.arg:k.value for k in ctor.keywords};ls=kw["data"]
+            if not literal(kw["dtype"],"<i4") or not literal(kw["track_times"],False) or not isinstance(ls,ast.List) or len(ls.elts)!=size.value:
+                self.error(new_data,"h5netcdf requires dtype '<i4', track_times=False, literal list matching dimension length")
+            values=[]
+            for v in ls.elts:
+                sign=1
+                if isinstance(v,ast.UnaryOp) and isinstance(v.op,(ast.UAdd,ast.USub)):
+                    sign=-1 if isinstance(v.op,ast.USub) else 1;v=v.operand
+                if not isinstance(v,ast.Constant) or type(v.value) is not int or not -(1<<31)<=sign*v.value<(1<<31):
+                    self.error(new_data,"h5netcdf requires ordinary signed int32 literals")
+                values.append(str(sign*v.value)+"i128")
+            if not isname(full_slice_tolist(printed(first)),dataset):
+                self.error(first,"h5netcdf requires print(dataset[:].tolist())")
+            if not named_method(call(close1),name,"close",0):self.error(close1,"h5netcdf requires file.close() before reading bytes")
+            expr=printed(middle)
+            if (isinstance(expr,ast.Call) and isname(expr.func,"len") and len(expr.args)==1 and not expr.keywords
+                    and buffer_get(expr.args[0],buf)):
+                projector='wire.len().to_string()'
+            elif (isinstance(expr,ast.Call) and isinstance(expr.func,ast.Attribute) and expr.func.attr=="decode"
+                    and len(expr.args)==1 and not expr.keywords and literal(expr.args[0],"ascii")
+                    and isinstance(enc:=expr.func.value,ast.Call) and self.module_member(enc.func)==("base64","b64encode")
+                    and len(enc.args)==1 and not enc.keywords and buffer_get(enc.args[0],buf)):
+                projector='String::from_utf8(py_base64::encode(&wire)).expect("base64 ASCII")'
+                self.needs_bytes=True;self.used_byte_codecs.add("base64")
+            else:self.error(middle,"h5netcdf requires print(len(buffer.getvalue())) or explicit Base64 ASCII output")
+            name2,ctor=assignment(reopen)
+            if name2!=name or not accept_file(ctor,buf,"r"):
+                self.error(reopen,"h5netcdf requires reopening same buffer in same file name with mode 'r'")
+            sel=full_slice_tolist(printed(last))
+            if not isinstance(sel,ast.Subscript) or not isname(sel.value,name) or not literal(sel.slice,"x"):
+                self.error(last,"h5netcdf requires print(file['x'][:].tolist())")
+            if not named_method(call(close2),name,"close",0):self.error(close2,"h5netcdf requires final file.close()")
+            out.append(f'{{ let wire=py_h5netcdf::encode(&[{",".join(values)}],{self.location(new_data)}); '
+                       f'let first=py_h5netcdf::decode(&wire,{self.location(first)}); '
+                       f'py_rt::print(&[py_h5netcdf::list_text(&first)]," ","\\n"); '
+                       f'py_rt::print(&[{projector}]," ","\\n"); '
+                       f'let reopened=py_h5netcdf::decode(&wire,{self.location(last)}); '
+                       f'py_rt::print(&[py_h5netcdf::list_text(&reopened)]," ","\\n"); }}')
+        self.needs_h5netcdf=True
+        return out
+
     def xlwt_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
                and self.module_member(n.func)==("xlwt","Workbook")]
@@ -14001,12 +14118,13 @@ class Compiler:
         openpyxl_body = self.openpyxl_main(tree,main_nodes,scope)
         xlsxwriter_body = self.xlsxwriter_main(tree,main_nodes,scope)
         xlwt_body = self.xlwt_main(tree,main_nodes,scope)
+        h5netcdf_body = self.h5netcdf_main(tree,main_nodes,scope)
         h5py_body = self.h5py_main(tree,main_nodes,scope)
         docx_body = self.docx_main(tree,main_nodes,scope)
         pptx_body = self.pptx_main(tree,main_nodes,scope)
         odf_body = self.odf_main(tree,main_nodes,scope)
         kiwisolver_body = self.kiwisolver_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -14092,6 +14210,7 @@ class Compiler:
                                          (self.needs_fpdf, "py_fpdf", "fpdf.rs"),
                                          (self.needs_openpyxl, "py_openpyxl", "openpyxl.rs"),
                                          (self.needs_xlwt, "py_xlwt", "xlwt.rs"),
+                                         (self.needs_h5netcdf, "py_h5netcdf", "h5netcdf.rs"),
                                          (self.needs_h5py, "py_h5py", "h5py.rs"),
                                          (self.needs_docx, "py_docx", "docx.rs"),
                                          (self.needs_pptx, "py_pptx", "pptx.rs"),
