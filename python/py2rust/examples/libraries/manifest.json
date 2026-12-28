@@ -5665,5 +5665,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 265,
+    "module": "h5py",
+    "filename": "265_h5py.py",
+    "expected_stdout": "[-2147483648, 0, 2147483647]\n1412\n[-2147483648, 0, 2147483647]\n",
+    "notes": "Настоящий HDF5 в памяти: строго один набор data, int32 без сжатия, заданный профиль v0; произвольные файлы и другие функции не поддерживаются.",
+    "fixture_requirements": [],
+    "first_api": "Bounded canonical HDF5 v0 in-memory File.create_dataset and reopen int32 readback",
+    "distribution": "h5py",
+    "reference_version": "3.16.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 265,
+      "module": "h5py",
+      "source_sha256": "875dc624714c7f128faf93ed7aa173a7bd72b096819071d332e23c3886195953",
+      "compiler_sha256": "fdecd1168a9d6569815042b44906805b952cd522ba63a9c88329abec9d342a14",
+      "rust_sha256": "6d15459db4fc3837756f27c9736522ae3dd2124006d06aa7ad9e70f2b73921c7",
+      "stdout_sha256": "2ac4e49acfe3a305b28c42b938c9d7f154bb4dd963eaec04b2e8b744a57486fd",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

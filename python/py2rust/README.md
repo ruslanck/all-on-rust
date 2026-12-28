@@ -6110,6 +6110,28 @@ NumPy 2.5.5, Packaging 26.2, CPython 3.12.16 Linux x86_64; Windows отдель�
 не проверен.
 
 
+## h5py: один непрерывный int32-набор в HDF5
+
+Первый ограниченный фрагмент `h5py==3.16.0` создаёт настоящий HDF5 v0 в памяти, без сторонних библиотек в готовой Rust-программе. Поддерживаются только полные последовательности из девяти верхнеуровневых выражений/присваиваний (до 16 независимых последовательностей, без других инструкций):
+
+~~~python
+from io import BytesIO
+from h5py import File
+buffer = BytesIO()
+f = File(buffer, 'w', libver='earliest')
+dataset = f.create_dataset('data', data=[-2147483648, 0, 2147483647], dtype='<i4', track_times=False)
+print(dataset[:].tolist())
+f.close()
+print(len(buffer.getvalue()))
+f = File(buffer, 'r', libver='earliest')
+print(f['data'][:].tolist())
+f.close()
+~~~
+
+Вывод: `[-2147483648, 0, 2147483647]`, `1412`, `[-2147483648, 0, 2147483647]` (на отдельных строках). Для выгрузки самих байтов вместо `print(len(buffer.getvalue()))` можно использовать `print(base64.b64encode(buffer.getvalue()).decode('ascii'))` (добавить `import base64`). Файл формируется в Rust во время выполнения из 0..256 литералов signed int32 (одинарный знак, без bool/float), с явно указанным little-endian dtype `<i4`, именем `data`, `track_times=False` и `libver='earliest'`. Настоящие метаданные HDF5 (superblock v0, group B-tree, heap, symbol node, object header, dataspace, datatype/fill/contiguous layout) записываются непосредственно по [официальной спецификации HDF5](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html), а данные из сериализованных байтов читаются строгим ограниченным декодером. Размер 1400+4*n байт; пустой набор имеет неопределённый адрес raw data и размер данных 0. Не используются заранее скопированные файлы, Python, HDF5 FFI, диск или сеть. Разрешены прямые импорты и псевдонимы File, BytesIO, b64encode; имена buffer/f/d — различные обычные ASCII-идентификаторы, не затеняющие импорты/встроенные функции. Остальные режимы, динамические данные, произвольные HDF5, доступ к файлам, сжатие, chunking, другие типы/имена/метаданные/операции не поддержаны.
+
+Сверка с официальным [h5py 3.16.0](https://pypi.org/project/h5py/3.16.0/) wheel Linux x86_64 CPython 3.12 SHA256 `dfc21898ff025f1e8e67e194965a95a8d4754f452f83454538f98f8a3fcb207e`, HDF5 2.0.0 и NumPy 2.5.5 wheel SHA256 `704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507`: `python3 tests/h5py_conformance.py --wheel-dir /path/to/verified/wheels --rustc /path/to/rustc`. Сравниваются все байты канонического файла, реальные значения после открытия эталонной библиотекой, результаты строгого декодера, debug/optimized Rust и атомарные отказы. Windows не проверен.
+
 ## plotnine: ограниченное чтение aesthetic mapping (0.15.9)
 
 ```python
