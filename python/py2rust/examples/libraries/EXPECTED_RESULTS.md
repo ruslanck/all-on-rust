@@ -2677,3 +2677,14 @@ scatter
 ['z', 'a']
 [3, 4]
 ```
+
+## 257. altair
+
+[257_altair.py](257_altair.py)
+
+Только явно именованные литеральные данные x/y и часть полей спецификации mark_point, без отображения графика, полного JSON и других опций.
+
+```text
+point https://vega.github.io/schema/vega-lite/v6.4.1.json
+1 2
+```

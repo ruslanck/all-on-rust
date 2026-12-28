@@ -5489,5 +5489,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 257,
+    "module": "altair",
+    "filename": "257_altair.py",
+    "expected_stdout": "point https://vega.github.io/schema/vega-lite/v6.4.1.json\n1 2\n",
+    "notes": "Только явно именованные литеральные данные x/y и часть полей спецификации mark_point, без отображения графика, полного JSON и других опций.",
+    "fixture_requirements": [],
+    "first_api": "Strict native Chart(named inline x/y rows).mark_point().to_dict() scalar spec projections",
+    "distribution": "altair",
+    "reference_version": "6.4.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 257,
+      "module": "altair",
+      "source_sha256": "29a2d8ba90531d18a76e60712c22acf8db30b2feb38436a1c646a521dfab0a0a",
+      "compiler_sha256": "73acbbec08b2da86aed184cd03519d92bbeb984175d1bf492a296132526c1be3",
+      "rust_sha256": "ba8590f187e05736b371645cc32fd249bb8b2f5dd873bca445b6cc683c6c752c",
+      "stdout_sha256": "da43537446228f45066805af80d9928cb831d629154e84b1d15e4734b77f6302",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

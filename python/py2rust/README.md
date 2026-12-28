@@ -5955,6 +5955,33 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## Altair: ограниченная спецификация mark_point с именованными inline data (6.4.0)
+
+~~~python
+import altair as alt
+spec = alt.Chart({"name": "source", "values": [{"x": 1, "y": 2}]}).mark_point().to_dict()
+print(spec["mark"]["type"], spec["$schema"])
+print(len(spec["data"]["values"]), spec["data"]["values"][0]["y"])
+~~~
+
+Только Chart с одним позиционным литеральным словарём с точными distinct ключами name, values, затем mark_point() и to_dict() без аргументов на уровне модуля. Имя данных — ASCII идентификатор 1..32 символов [A-Za-z_][A-Za-z0-9_]*. values — список от 0 до 64 литеральных словарей с точными distinct ключами x,y в любом порядке; обычные знаковые целочисленные литералы от -1000000 до 1000000, без bool/выражений. Именованные inline данные сохраняются непосредственно, не выполняется default consolidation неназванных данных и хеширование dataset. Нативная спецификация с версионированными default полями Vega-Lite6.4.1; readonly сохранение и псевдонимы или непосредственный результат. Только скалярные пути ["$schema"], ["mark"]["type"], ["config"]["view"]["continuousWidth"/"continuousHeight"], ["data"]["name"], ["data"]["values"][индекс]["x"/"y"] (обычный signed literal -64..63, Python-границы и negative indices), len(spec), len(spec["data"]["values"]), unshadowed len. Без общей repr/форматирования spec/словарей/строк данных, truth/сравнений/идентичности, динамических данных/ключей, других методов/marks/encoding/options, unnamed data, общего schema/сериализации/render/browser/Altair runtime/файлов/сети.
+
+Эталон: официальный [Altair 6.4.0](https://pypi.org/project/altair/6.4.0/) wheel; CPython 3.12.16 Linux x86_64, фиксированные wheels и зависимости:
+
+- altair-6.4.0-py3-none-any.whl SHA-256 4a20a683b40e6c4ff4b23642552773bf453cb8229e21468853d906749e5e19f2
+- attrs-26.1.0-py3-none-any.whl SHA-256 c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+- jinja2-3.1.6-py3-none-any.whl SHA-256 85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
+- jsonschema-4.26.0-py3-none-any.whl SHA-256 d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
+- jsonschema_specifications-2025.9.1-py3-none-any.whl SHA-256 98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+- markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 d6dd0be5b5b189d31db7cda48b91d7e0a9795f31430b7f271219ab30f1d3ac9d
+- referencing-0.37.0-py3-none-any.whl SHA-256 381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+- rpds_py-2026.6.3-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl SHA-256 ecabd69db66de867690f9797f2f8fa27ba501bbc24540cbdbdc649cd15888ba6
+- typing_extensions-4.15.0-py3-none-any.whl SHA-256 f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548
+- narwhals-2.31.0-py3-none-any.whl SHA-256 0c24d825592f8dee23e9fc869d7a129456481f6e7708def3091d04f68efafde6
+- packaging-26.2-py3-none-any.whl SHA-256 5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e
+
+Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## bokeh: снимки колонок ColumnDataSource (3.10.2)
 
 ~~~python
@@ -7894,6 +7921,7 @@ python3 tests/joblib_conformance.py --wheel-dir /path/to/verified/wheels --jobli
 python3 tests/seaborn_conformance.py --wheel-dir /path/to/verified/wheels --seaborn-reference-dir /path/to/verified/merged-reference
 python3 tests/plotly_conformance.py --wheel-dir /path/to/verified/wheels
 python3 tests/bokeh_conformance.py --reference-dir /path/to/verified/reference --narwhals-wheel /path/to/narwhals-2.31.0-py3-none-any.whl
+python3 tests/altair_conformance.py --wheel-dir /path/to/verified/wheels --altair-reference-dir /path/to/verified/merged-reference
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

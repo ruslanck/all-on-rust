@@ -129,6 +129,7 @@ class Type(Enum):
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
+    ALTAIR_SPEC = ("altair point spec", "py_altair::Spec")
     DOTENV_MAP = ("dotenv OrderedDict[str, str]", "py_dotenv::Map")
     NUMPY_ARRAY = ("numpy int64 array", "py_numpy::Array")
     NUMPY_SHAPE = ("numpy 1D shape tuple", "py_numpy::Shape")
@@ -687,6 +688,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "seaborn": ModuleAdapter({}, {"color_palette": 1}),
     "plotly": ModuleAdapter({}, {"Scatter": 0}),
     "bokeh": ModuleAdapter({}, {"ColumnDataSource": 1}),
+    "altair": ModuleAdapter({}, {"Chart": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -911,6 +913,7 @@ def capabilities() -> dict:
                 **({"required_use": 'color_palette(exact positional literal "deep", exact keyword n_colors=ordinary integer literal 3) only, at module scope. Native versioned first three RGB colors from 8-bit channel values divided by 255 as binary64, readonly stored palette or aliases and immediate; len(palette), len(palette[signed literal color index]), palette[signed literal color index][signed literal channel index], both index ranges -16..15 with native Python bounds and negative-index handling; unshadowed len. No whole palette/tuple formatting, truth/comparison/identity, dynamic inputs/index/slices/mutation, other palettes/counts/options/plots, external runtime/I/O/network'} if name == "seaborn" else {}),
                 **({"required_use": 'immediate graph_objects.Scatter(x=literal flat integer list, y=literal flat integer list).to_plotly_json()[literal "x"/"y"/"type"], module scope only. Both exactly once in either keyword order; no positional/extra keywords; lengths 0..4096 independently, ordinary signed i128 integer literals with optional single unary +/-, nonbool. Fresh ordinary list[int] for x/y, str "scatter" for type. No dynamic input/tuples, omitted axes, other fields, stored Scatter or dict, other methods/options, browser/rendering/serialization/files/network'} if name == "plotly" else {}),
                 **({"required_use": 'immediate models.ColumnDataSource(one positional inline literal dict).column_names or .data[literal existing key], module scope only. 0..64 distinct literal ASCII printable keys 0..128 bytes, equal-length flat inline integer lists, total <=4096 cells, ordinary signed i128 integer literals with optional single unary +/-, nonbool. Names retain insertion order, read-only snapshot supports print/str/len/bool/index; column projection is a fresh ordinary list[int]. No dynamic data/keys, duplicate names, tuples, kwargs, unequal lengths, stored source/dict, source mutation, comparison of names, other attributes/options, rendering/serialization/files/network'} if name == "bokeh" else {}),
+                **({"required_use": 'Chart(one positional inline literal dict with exact distinct keys "name","values").mark_point().to_dict(), default zero args to both methods, module scope. Explicit ASCII identifier name [A-Za-z_][A-Za-z0-9_]{0,31}, 0..64 inline literal rows, each exact distinct x/y integer fields, ordinary signed literal -1000000..1000000 with optional single unary +/-, nonbool. Named inline data unchanged (no default unnamed dataset consolidation); readonly stored spec/aliases or immediate, scalar literal paths ["$schema"], ["mark"]["type"], ["config"]["view"]["continuousWidth"/"continuousHeight"], ["data"]["name"], ["data"]["values"][signed literal index -64..63]["x"/"y"], len(spec), len(spec["data"]["values"]) with unshadowed len. Native bounded point specification with Vega-Lite6.4.1 versions/defaults and Python index errors. No generic dict/row formatting, whole spec formatting/truth/comparison/identity, dynamic data/keys, other chart methods/options/marks/encoding, unnamed data, generic schema/serialization/render/browser/I/O/network'} if name == "altair" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1134,6 +1137,8 @@ class Scope:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.DASK_TASK:
             self.compiler.error(name,"cannot use dask values as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.ALTAIR_SPEC:
+            self.compiler.error(name,"cannot use altair values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.BOKEH_NAMES:
             self.compiler.error(name,"cannot use bokeh names as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.SEABORN_PALETTE:
@@ -1396,6 +1401,7 @@ class Compiler:
         self.needs_seaborn = False
         self.needs_plotly = False
         self.needs_bokeh = False
+        self.needs_altair = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
         self.treelib_mutation_count=0
@@ -2007,6 +2013,8 @@ class Compiler:
             name = binding[0] if binding in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding == BOKEH_PACKAGE:
                 name = "bokeh"
+            if binding[0] == "altair" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"altair imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bokeh" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"bokeh imports need a public ASCII name not shadowing builtins")
             if binding == PLOTLY_PACKAGE:
@@ -3059,6 +3067,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if (alt:=self.altair_path(node,scope)) is not None:
+                return self.altair_project(node,scope,*alt)
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="data"
                     and self.bokeh_source(node.value.value)):
                 return self.bokeh_projection(node.value.value,key,scope)
@@ -3428,6 +3438,7 @@ class Compiler:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
         if value.kind==Type.DASK_TASK:self.error(node,"dask task truth is outside bounded subset")
+        if value.kind==Type.ALTAIR_SPEC:self.error(node,"altair spec truth is unsupported")
         if value.kind==Type.SEABORN_PALETTE:self.error(node,"seaborn palette truth is unsupported")
         if value.kind==Type.SPARSE_DENSE:self.error(node,"sparse matrix truth is outside bounded subset")
         if value.kind==Type.EINOPS_MATRIX:self.error(node,"einops matrix truth is outside bounded subset")
@@ -3527,6 +3538,7 @@ class Compiler:
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
         if value.kind==Type.DASK_TASK:self.error(node,"dask task formatting is unsupported")
+        if value.kind==Type.ALTAIR_SPEC:self.error(node,"altair spec formatting is unsupported")
         if value.kind==Type.SEABORN_PALETTE:self.error(node,"seaborn palette formatting is unsupported")
         if value.kind==Type.SPARSE_DENSE:self.error(node,"sparse matrix formatting is unsupported")
         if value.kind==Type.EINOPS_MATRIX:self.error(node,"einops matrix formatting is unsupported")
@@ -3754,6 +3766,7 @@ class Compiler:
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
         if Type.DASK_TASK in (left.kind,right.kind):self.error(node,"dask task comparison and identity are unsupported")
         if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
+        if Type.ALTAIR_SPEC in (left.kind,right.kind):self.error(node,"altair spec comparison and identity are unsupported")
         if Type.SEABORN_PALETTE in (left.kind,right.kind):self.error(node,"seaborn palette comparison and identity are unsupported")
         if Type.SPARSE_DENSE in (left.kind,right.kind):self.error(node,"sparse matrix comparison and identity are unsupported")
         if Type.EINOPS_MATRIX in (left.kind,right.kind):self.error(node,"einops matrix comparison and identity are unsupported")
@@ -8298,6 +8311,76 @@ class Compiler:
     def networkx_graph(self,node:ast.AST,scope:Scope)->bool:
         return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.NETWORKX_GRAPH
 
+    def altair_chain(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
+                and isinstance(mark:=node.func.value,ast.Call) and isinstance(mark.func,ast.Attribute)
+                and isinstance(ctor:=mark.func.value,ast.Call) and self.module_member(ctor.func)==("altair","Chart"))
+    def altair_result(self,node:ast.AST,scope:Scope)->bool:
+        return self.altair_chain(node) or (isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.ALTAIR_SPEC)
+    def altair_path(self,node:ast.AST,scope:Scope):
+        keys=[]
+        root=node
+        while isinstance(root,ast.Subscript):
+            keys.append(root.slice);root=root.value
+        return (root,list(reversed(keys))) if self.altair_result(root,scope) else None
+    def altair_int(self,node:ast.AST,low:int,high:int)->int:
+        literal=node;sign=1
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+            sign=-1 if isinstance(node.op,ast.USub) else 1;literal=node.operand
+        if (not isinstance(literal,ast.Constant) or type(literal.value) is not int
+                or not low<=sign*literal.value<=high):
+            self.error(node,"altair requires an ordinary bounded integer literal")
+        return sign*literal.value
+    def altair_dict(self,node:ast.AST,keys:set[str]):
+        if not isinstance(node,ast.Dict) or len(node.keys)!=len(keys):
+            self.error(node,"altair requires an inline literal dict with exact unique keys: "+", ".join(sorted(keys)))
+        out={}
+        for key,value in zip(node.keys,node.values):
+            if (not isinstance(key,ast.Constant) or type(key.value) is not str
+                    or key.value not in keys or key.value in out):
+                self.error(key or node,"altair requires exact distinct literal dict keys")
+            out[key.value]=value
+        return out
+    def altair_spec(self,node:ast.Call,scope:Scope)->Value:
+        invalid="altair requires immediate Chart(named inline data).mark_point().to_dict() with default methods at module scope"
+        mark=node.func.value;ctor=mark.func.value
+        if (scope.signature is not None or node.func.attr!="to_dict" or node.args or node.keywords
+                or mark.func.attr!="mark_point" or mark.args or mark.keywords or len(ctor.args)!=1 or ctor.keywords):
+            self.error(node,invalid)
+        data=self.altair_dict(ctor.args[0],{"name","values"});name=data["name"];rows=data["values"]
+        if (not isinstance(name,ast.Constant) or type(name.value) is not str
+                or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,31}",name.value)):
+            self.error(name,"altair named inline data requires a literal ASCII identifier")
+        if not isinstance(rows,ast.List) or len(rows.elts)>64:self.error(rows,"altair requires 0..64 inline row dict literals")
+        values=[]
+        for row in rows.elts:
+            fields=self.altair_dict(row,{"x","y"})
+            x,y=(self.altair_int(fields[k],-1000000,1000000) for k in ("x","y"))
+            values.append(f"[{x}_i128, {y}_i128]")
+        self.needs_altair=True
+        return Value(Type.ALTAIR_SPEC,f"py_altair::Spec::point({rust_string(name.value)}, &[{', '.join(values)}], {self.location(node)})")
+    def altair_project(self,node:ast.AST,scope:Scope,root:ast.AST,keys:list[ast.AST],want_len:bool=False)->Value:
+        def key(n):return n.value if isinstance(n,ast.Constant) and type(n.value) is str else None
+        path=[key(n) for n in keys]
+        if want_len:
+            if path not in ([],["data","values"]):self.error(node,"altair length supports spec or data.values only")
+            obj=self.require(self.expr(root,scope),Type.ALTAIR_SPEC,root)
+            method="length" if not path else "rows"
+            return Value(Type.INT,f"({obj}).{method}()")
+        simple={("$schema",):(Type.STR,"schema"),("mark","type"):(Type.STR,"mark"),
+                ("data","name"):(Type.STR,"name"),
+                ("config","view","continuousWidth"):(Type.INT,"width"),
+                ("config","view","continuousHeight"):(Type.INT,"height")}
+        if tuple(path) in simple:
+            kind,method=simple[tuple(path)]
+            obj=self.require(self.expr(root,scope),Type.ALTAIR_SPEC,root)
+            return Value(kind,f"({obj}).{method}()")
+        if len(path)==4 and path[:2]==["data","values"] and path[3] in ("x","y"):
+            idx=self.altair_int(keys[2],-64,63);field=0 if path[3]=="x" else 1
+            obj=self.require(self.expr(root,scope),Type.ALTAIR_SPEC,root)
+            return Value(Type.INT,f"({obj}).at({idx}_i128, {field}_usize, {self.location(node)})")
+        self.error(node,"altair supports only literal scalar schema/mark/config/name/row-field projections")
+
     def bokeh_source(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("bokeh","ColumnDataSource")
 
@@ -8767,6 +8850,13 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.altair_chain(node):
+            return self.altair_spec(node,scope)
+        if isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and (alt:=self.altair_path(node.args[0],scope)) is not None:
+            if (node.keywords or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin("len",scope) or self.declared("len")):
+                self.error(node,"altair length requires unshadowed len")
+            return self.altair_project(node,scope,*alt,want_len=True)
         if self.plotly_json_call(node):
             self.error(node,"plotly supports only immediate literal x/y/type projections of Scatter.to_plotly_json()")
         if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1
@@ -10472,6 +10562,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("altair","Chart"):
+            self.error(node,"altair Chart requires immediate mark_point().to_dict() with named inline literal data")
         if binding==("bokeh","ColumnDataSource"):
             self.error(node,"bokeh ColumnDataSource must be consumed by immediate .column_names or .data[literal key]")
         if binding==("plotly","Scatter"):
@@ -11574,6 +11666,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "altair" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with altair require unshadowed __annotations__")
             if any(mod == "seaborn" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with seaborn require unshadowed __annotations__")
             if any(mod == "joblib" for mod, _ in self.imports.values()):
@@ -13468,6 +13562,7 @@ class Compiler:
                                          (self.needs_seaborn, "py_seaborn", "seaborn.rs"),
                                          (self.needs_plotly, "py_plotly", "plotly.rs"),
                                          (self.needs_bokeh, "py_bokeh", "bokeh.rs"),
+                                         (self.needs_altair, "py_altair", "altair.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
