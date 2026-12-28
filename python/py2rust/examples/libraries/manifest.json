@@ -5423,5 +5423,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 254,
+    "module": "seaborn",
+    "filename": "254_seaborn.py",
+    "expected_stdout": "3\n0.2980392156862745 0.4470588235294118 0.6901960784313725\n",
+    "notes": "Только фиксированная палитра DEEP из трёх цветов, доступ к длинам и отдельным RGB-каналам; без построения графиков.",
+    "fixture_requirements": [],
+    "first_api": "Strict native color_palette('deep', n_colors=3), readonly normalized RGB scalar projections",
+    "distribution": "seaborn",
+    "reference_version": "0.13.2",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 254,
+      "module": "seaborn",
+      "source_sha256": "afa9984ac4de20e87a33aa07cb1dfb6f631cabf3f1f779f2f0dab0aeb6429c3d",
+      "compiler_sha256": "2d1580668d6df27918b833f27315ecb6b319610a7dc075414fa84deac7e4ba4f",
+      "rust_sha256": "c3fa71fd3f10b844e8be6446d4a5c5b60d4d95c9984364df3689f29a8e572bf0",
+      "stdout_sha256": "005a0f498d8470e1fe9e989d58f4e9e617cc91df07d0115a9754510bed9b5d96",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

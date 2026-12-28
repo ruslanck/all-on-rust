@@ -5955,6 +5955,35 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## seaborn: ограниченная палитра DEEP (0.13.2)
+
+~~~python
+import seaborn as sns
+colors = sns.color_palette("deep", n_colors=3)
+print(len(colors))
+print(colors[0][0], colors[0][1], colors[0][2])
+~~~
+
+Только точные литералы "deep" и n_colors=3 на уровне модуля; позиционное имя палитры и ровно один указанный keyword. Нативное независимое представление трёх версионированных цветов: целые 8-битные каналы (4C72B0, DD8452, 55A868) нормируются делением на 255 в binary64. Доступны readonly сохранение палитры/псевдонимы, len(palette), len(palette[индекс]) и palette[индекс цвета][индекс канала] с обычными знаковыми целочисленными литералами от -16 до 15 и нативными Python-границами; отрицательные индексы учитываются. Доступны обычные int/float результаты. Встроенный len не затенён. Без целой repr палитры/кортежа, truth/comparison/identity, dynamic inputs/index/slices/mutation, других палитр/числа цветов/аргументов/графиков, Seaborn/Matplotlib runtime или файлов/сети.
+
+Эталон: официальный [seaborn 0.13.2](https://pypi.org/project/seaborn/0.13.2/) wheel, CPython 3.12.16 Linux x86_64; фиксированные wheels и зависимости:
+
+- contourpy-1.3.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 4d00e655fcef08aba35ec9610536bfe90267d7ab5ba944f7032549c55a146da1
+- cycler-0.12.1-py3-none-any.whl SHA-256 85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30
+- fonttools-4.61.1-cp312-cp312-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl SHA-256 10d88e55330e092940584774ee5e8a6971b01fc2f4d3466a1d6c158230880796
+- kiwisolver-1.4.9-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl SHA-256 f6008a4919fdbc0b0097089f67a1eb55d950ed7e90ce2cc3e640abadd2757a04
+- matplotlib-3.10.8-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl SHA-256 3ab4aabc72de4ff77b3ec33a6d78a68227bf1123465887f9905ba79184a1cc04
+- pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca
+- seaborn-0.13.2-py3-none-any.whl SHA-256 636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987
+- numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507
+- pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl SHA-256 fd9db4e343bdea7949c1daa8c532839ebf3ab00176b435b51cd8528af1e3d045
+- packaging-26.2-py3-none-any.whl SHA-256 5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e
+- python_dateutil-2.9.0.post0-py2.py3-none-any.whl SHA-256 a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427
+- six-1.17.0-py2.py3-none-any.whl SHA-256 4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
+- pyparsing-3.3.4-py3-none-any.whl SHA-256 908d480b884e4c8418067f47abf4c4a90ac920b2b4e9436d6ca18080337b2dac
+
+Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## joblib: ограниченный последовательный массив задач (1.5.3)
 
 ~~~python
@@ -7807,6 +7836,7 @@ python3 tests/opt_einsum_conformance.py --wheel-dir /path/to/verified/wheels --o
 python3 tests/sparse_conformance.py --wheel-dir /path/to/verified/wheels --sparse-reference-dir /path/to/verified/sparse --numpy-reference-dir /path/to/verified/numpy --numba-reference-dir /path/to/verified/numba --llvmlite-reference-dir /path/to/verified/llvmlite
 python3 tests/dask_conformance.py --wheel-dir /path/to/verified/wheels --dask-reference-dir /path/to/verified/dask --click-reference-dir /path/to/verified/click --cloudpickle-reference-dir /path/to/verified/cloudpickle --fsspec-reference-dir /path/to/verified/fsspec --packaging-reference-dir /path/to/verified/packaging --partd-reference-dir /path/to/verified/partd --pyyaml-reference-dir /path/to/verified/pyyaml --toolz-reference-dir /path/to/verified/toolz --locket-reference-dir /path/to/verified/locket
 python3 tests/joblib_conformance.py --wheel-dir /path/to/verified/wheels --joblib-reference-dir /path/to/verified/joblib
+python3 tests/seaborn_conformance.py --wheel-dir /path/to/verified/wheels --seaborn-reference-dir /path/to/verified/merged-reference
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
