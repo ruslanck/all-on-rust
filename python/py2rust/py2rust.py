@@ -130,6 +130,7 @@ class Type(Enum):
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
     ALTAIR_SPEC = ("altair point spec", "py_altair::Spec")
+    CONTOURPY_LINES = ("contourpy midpoint lines", "py_contourpy::Lines")
     DOTENV_MAP = ("dotenv OrderedDict[str, str]", "py_dotenv::Map")
     NUMPY_ARRAY = ("numpy int64 array", "py_numpy::Array")
     NUMPY_SHAPE = ("numpy 1D shape tuple", "py_numpy::Shape")
@@ -689,6 +690,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "plotly": ModuleAdapter({}, {"Scatter": 0}),
     "bokeh": ModuleAdapter({}, {"ColumnDataSource": 1}),
     "altair": ModuleAdapter({}, {"Chart": 1}),
+    "contourpy": ModuleAdapter({}, {"contour_generator": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -914,6 +916,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate graph_objects.Scatter(x=literal flat integer list, y=literal flat integer list).to_plotly_json()[literal "x"/"y"/"type"], module scope only. Both exactly once in either keyword order; no positional/extra keywords; lengths 0..4096 independently, ordinary signed i128 integer literals with optional single unary +/-, nonbool. Fresh ordinary list[int] for x/y, str "scatter" for type. No dynamic input/tuples, omitted axes, other fields, stored Scatter or dict, other methods/options, browser/rendering/serialization/files/network'} if name == "plotly" else {}),
                 **({"required_use": 'immediate models.ColumnDataSource(one positional inline literal dict).column_names or .data[literal existing key], module scope only. 0..64 distinct literal ASCII printable keys 0..128 bytes, equal-length flat inline integer lists, total <=4096 cells, ordinary signed i128 integer literals with optional single unary +/-, nonbool. Names retain insertion order, read-only snapshot supports print/str/len/bool/index; column projection is a fresh ordinary list[int]. No dynamic data/keys, duplicate names, tuples, kwargs, unequal lengths, stored source/dict, source mutation, comparison of names, other attributes/options, rendering/serialization/files/network'} if name == "bokeh" else {}),
                 **({"required_use": 'Chart(one positional inline literal dict with exact distinct keys "name","values").mark_point().to_dict(), default zero args to both methods, module scope. Explicit ASCII identifier name [A-Za-z_][A-Za-z0-9_]{0,31}, 0..64 inline literal rows, each exact distinct x/y integer fields, ordinary signed literal -1000000..1000000 with optional single unary +/-, nonbool. Named inline data unchanged (no default unnamed dataset consolidation); readonly stored spec/aliases or immediate, scalar literal paths ["$schema"], ["mark"]["type"], ["config"]["view"]["continuousWidth"/"continuousHeight"], ["data"]["name"], ["data"]["values"][signed literal index -64..63]["x"/"y"], len(spec), len(spec["data"]["values"]) with unshadowed len. Native bounded point specification with Vega-Lite6.4.1 versions/defaults and Python index errors. No generic dict/row formatting, whole spec formatting/truth/comparison/identity, dynamic data/keys, other chart methods/options/marks/encoding, unnamed data, generic schema/serialization/render/browser/I/O/network'} if name == "altair" else {}),
+                **({"required_use": 'immediate contour_generator(z=literal 2x2 integer list).lines(one positional literal int/float level), default serial Separate/implicit unit coordinates, module scope. Ordinary nonbool signed integer z values -1000000..1000000 with optional single unary +/-, level same range exact half-step, all four abs(2*z-2*level) equal positive; no equality or diagonal saddle. Native CCW marching-square midpoint crossings oriented high-z on left, exact binary64 coordinates 0/0.5/1, zero or one (2,2) contour. Readonly stored lines/aliases or immediate, len(lines), len(lines[signed literal line index]), float(lines[signed literal line index][signed literal row,col]) only, each index -16..15, unshadowed len/float, exact supported Python list/NumPy axis bounds. No whole result/ndarray formatting/truth/comparison/identity, dynamic grid/level/indices, masks, x/y, other options/levels/filled methods/rendering/I/O/network or general contouring'} if name == "contourpy" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1137,6 +1140,8 @@ class Scope:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.DASK_TASK:
             self.compiler.error(name,"cannot use dask values as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.CONTOURPY_LINES:
+            self.compiler.error(name,"cannot use contourpy lines as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.ALTAIR_SPEC:
             self.compiler.error(name,"cannot use altair values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.BOKEH_NAMES:
@@ -1402,6 +1407,7 @@ class Compiler:
         self.needs_plotly = False
         self.needs_bokeh = False
         self.needs_altair = False
+        self.needs_contourpy = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
         self.treelib_mutation_count=0
@@ -2013,6 +2019,8 @@ class Compiler:
             name = binding[0] if binding in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
             if binding == BOKEH_PACKAGE:
                 name = "bokeh"
+            if binding[0] == "contourpy" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"contourpy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "altair" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"altair imports need a public ASCII name not shadowing builtins")
             if binding[0] == "bokeh" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3067,6 +3075,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.contourpy_path(node,scope) is not None:
+                self.error(node,"contourpy requires len(lines[i]) or float(lines[i][row,col])")
             if (alt:=self.altair_path(node,scope)) is not None:
                 return self.altair_project(node,scope,*alt)
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="data"
@@ -3438,6 +3448,7 @@ class Compiler:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
         if value.kind==Type.DASK_TASK:self.error(node,"dask task truth is outside bounded subset")
+        if value.kind==Type.CONTOURPY_LINES:self.error(node,"contourpy lines truth is unsupported")
         if value.kind==Type.ALTAIR_SPEC:self.error(node,"altair spec truth is unsupported")
         if value.kind==Type.SEABORN_PALETTE:self.error(node,"seaborn palette truth is unsupported")
         if value.kind==Type.SPARSE_DENSE:self.error(node,"sparse matrix truth is outside bounded subset")
@@ -3538,6 +3549,7 @@ class Compiler:
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
         if value.kind==Type.DASK_TASK:self.error(node,"dask task formatting is unsupported")
+        if value.kind==Type.CONTOURPY_LINES:self.error(node,"contourpy lines formatting is unsupported")
         if value.kind==Type.ALTAIR_SPEC:self.error(node,"altair spec formatting is unsupported")
         if value.kind==Type.SEABORN_PALETTE:self.error(node,"seaborn palette formatting is unsupported")
         if value.kind==Type.SPARSE_DENSE:self.error(node,"sparse matrix formatting is unsupported")
@@ -3766,6 +3778,7 @@ class Compiler:
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
         if Type.DASK_TASK in (left.kind,right.kind):self.error(node,"dask task comparison and identity are unsupported")
         if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
+        if Type.CONTOURPY_LINES in (left.kind,right.kind):self.error(node,"contourpy lines comparison and identity are unsupported")
         if Type.ALTAIR_SPEC in (left.kind,right.kind):self.error(node,"altair spec comparison and identity are unsupported")
         if Type.SEABORN_PALETTE in (left.kind,right.kind):self.error(node,"seaborn palette comparison and identity are unsupported")
         if Type.SPARSE_DENSE in (left.kind,right.kind):self.error(node,"sparse matrix comparison and identity are unsupported")
@@ -8311,6 +8324,66 @@ class Compiler:
     def networkx_graph(self,node:ast.AST,scope:Scope)->bool:
         return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.NETWORKX_GRAPH
 
+    def contourpy_chain(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
+                and isinstance(ctor:=node.func.value,ast.Call)
+                and self.module_member(ctor.func)==("contourpy","contour_generator"))
+    def contourpy_result(self,node:ast.AST,scope:Scope)->bool:
+        return self.contourpy_chain(node) or (isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.CONTOURPY_LINES)
+    def contourpy_path(self,node:ast.AST,scope:Scope):
+        keys=[];root=node
+        while isinstance(root,ast.Subscript):
+            keys.append(root.slice);root=root.value
+        return (root,list(reversed(keys))) if self.contourpy_result(root,scope) else None
+    def contourpy_number(self,node:ast.AST,level:bool=False):
+        literal=node;sign=1
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+            sign=-1 if isinstance(node.op,ast.USub) else 1;literal=node.operand
+        if not isinstance(literal,ast.Constant) or type(literal.value) not in ((int,float) if level else (int,)):
+            self.error(node,"contourpy requires ordinary bounded numeric literals")
+        n=sign*literal.value
+        if not -1000000<=n<=1000000 or (level and n*2!=int(n*2)):
+            self.error(node,"contourpy numeric literal outside bounded midpoint subset")
+        return int(n*2) if level else n
+    def contourpy_lines(self,node:ast.Call,scope:Scope)->Value:
+        invalid="contourpy requires immediate contour_generator(z=literal 2x2 int list).lines(literal midpoint level) with default options at module scope"
+        ctor=node.func.value
+        if (scope.signature is not None or node.func.attr!="lines" or len(node.args)!=1 or node.keywords
+                or ctor.args or len(ctor.keywords)!=1 or ctor.keywords[0].arg!="z"
+                or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores):
+            self.error(node,invalid)
+        z=ctor.keywords[0].value
+        if (not isinstance(z,ast.List) or len(z.elts)!=2
+                or any(not isinstance(r,ast.List) or len(r.elts)!=2 for r in z.elts)):
+            self.error(z,"contourpy requires a literal rectangular 2x2 integer list")
+        values=[self.contourpy_number(v) for r in z.elts for v in r.elts]
+        level=self.contourpy_number(node.args[0],True)
+        delta=[2*v-level for v in values]
+        if not delta[0] or any(abs(v)!=abs(delta[0]) for v in delta):
+            self.error(node,"contourpy only supports strict symmetric midpoint cells without level equality")
+        mask=sum(1<<i for i,v in enumerate(delta) if v>0)
+        if mask in (6,9):self.error(node,"contourpy ambiguous diagonal saddle is unsupported")
+        encoded=", ".join(f"{v}_i64" for v in values)
+        self.needs_contourpy=True
+        return Value(Type.CONTOURPY_LINES,f"py_contourpy::Lines::midpoint([{encoded}], {level}_i64, {self.location(node)})")
+    def contourpy_index(self,node:ast.AST)->int:
+        literal=node;sign=1
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+            sign=-1 if isinstance(node.op,ast.USub) else 1;literal=node.operand
+        if not isinstance(literal,ast.Constant) or type(literal.value) is not int or not -16<=sign*literal.value<=15:
+            self.error(node,"contourpy requires signed literal indices -16..15")
+        return sign*literal.value
+    def contourpy_project(self,node:ast.Call,scope:Scope,root:ast.AST,keys:list[ast.AST])->Value:
+        want_len=node.func.id=="len"
+        if scope.signature is not None or (want_len and len(keys)>1) or (not want_len and (len(keys)!=2 or not isinstance(keys[1],ast.Tuple) or len(keys[1].elts)!=2)):
+            self.error(node,"contourpy supports only len(lines), len(lines[i]), float(lines[i][row,col])")
+        obj=self.require(self.expr(root,scope),Type.CONTOURPY_LINES,root)
+        if want_len and not keys:return Value(Type.INT,f"({obj}).len()")
+        line=self.contourpy_index(keys[0])
+        if want_len:return Value(Type.INT,f"({obj}).row_len({line}_i128, {self.location(node.args[0])})")
+        row,col=(self.contourpy_index(k) for k in keys[1].elts)
+        return Value(Type.FLOAT,f"({obj}).at({line}_i128, {row}_i128, {col}_i128, {self.location(node.args[0].value)}, {self.location(node.args[0])})")
+
     def altair_chain(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
                 and isinstance(mark:=node.func.value,ast.Call) and isinstance(mark.func,ast.Attribute)
@@ -8850,6 +8923,14 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.contourpy_chain(node):
+            return self.contourpy_lines(node,scope)
+        if (isinstance(node.func,ast.Name) and node.func.id in ("len","float") and len(node.args)==1
+                and (contour:=self.contourpy_path(node.args[0],scope)) is not None):
+            if (node.keywords or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                    or "__builtins__" in scope.builtin_stores or self.shadowed_builtin(node.func.id,scope) or self.declared(node.func.id)):
+                self.error(node,"contourpy projections require unshadowed len/float")
+            return self.contourpy_project(node,scope,*contour)
         if self.altair_chain(node):
             return self.altair_spec(node,scope)
         if isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1 and (alt:=self.altair_path(node.args[0],scope)) is not None:
@@ -10562,6 +10643,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("contourpy","contour_generator"):
+            self.error(node,"contourpy requires immediate contour_generator(z=literal grid).lines(literal level)")
         if binding==("altair","Chart"):
             self.error(node,"altair Chart requires immediate mark_point().to_dict() with named inline literal data")
         if binding==("bokeh","ColumnDataSource"):
@@ -11666,6 +11749,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "contourpy" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with contourpy require unshadowed __annotations__")
             if any(mod == "altair" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with altair require unshadowed __annotations__")
             if any(mod == "seaborn" for mod, _ in self.imports.values()):
@@ -13563,6 +13648,7 @@ class Compiler:
                                          (self.needs_plotly, "py_plotly", "plotly.rs"),
                                          (self.needs_bokeh, "py_bokeh", "bokeh.rs"),
                                          (self.needs_altair, "py_altair", "altair.rs"),
+                                         (self.needs_contourpy, "py_contourpy", "contourpy.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

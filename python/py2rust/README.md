@@ -5955,6 +5955,27 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## contourpy: симметричная изолиния одной ячейки (1.3.3)
+
+~~~python
+from contourpy import contour_generator
+# Изолиния уровня 0.5 между столбцами сетки: x = 0.5.
+lines = contour_generator(z=[[0, 1], [0, 1]]).lines(0.5)
+print(len(lines), len(lines[0]))                       # 1 2
+print(float(lines[0][0, 0]), float(lines[0][0, 1]))     # 0.5 1.0
+print(float(lines[0][1, 0]), float(lines[0][1, 1]))     # 0.5 0.0
+~~~
+
+Только непосредственная цепочка contour_generator(z=буквальный список 2×2 целых).lines(один позиционный числовой литерал) на уровне модуля; координаты x/y по умолчанию (0,1), serial/Separate по умолчанию. Все z — обычные signed int от -1000000 до 1000000, уровень — обычный int/float в тех же пределах с шагом 0.5, допускается один унарный +/-, без bool. Все четыре abs(2*z-2*level) должны быть равны и строго положительны. Диагональные седловые конфигурации и равенство уровню исключены. Нативный обход границ ячейки против часовой стрелки, ровно середины пересекаемых рёбер, начало high→low, конец low→high, высокие значения слева; пустой результат или один контур (2,2) с точно представимыми координатами binary64 0/0.5/1.
+
+Read-only результат и его псевдонимы, либо непосредственная цепочка: len(lines), len(lines[индекс]) и float(lines[индекс линии][индекс точки, индекс координаты]); обычные знаковые целочисленные литералы от -16 до 15 и диагностика границ списка/NumPy-осей. Встроенные len/float не затенены. Без всего объекта/массива/строки, сравнения, truth/identity, изменения результата, сохранения генератора, динамических данных/уровней/индексов, масок, других x/y/параметров, заполненных контуров, графики/рендеринга/файлов/сети. Это ограниченное подмножество, не универсальный алгоритм построения изолиний.
+
+Эталон: официальный [contourpy 1.3.3](https://pypi.org/project/contourpy/1.3.3/) и NumPy 2.5.5; CPython 3.12.16 Linux x86_64:
+
+- contourpy-1.3.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 4d00e655fcef08aba35ec9610536bfe90267d7ab5ba944f7032549c55a146da1
+- numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl SHA-256 704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507
+Эталонные колёса извлекаются после сверки SHA. Нативное независимое исполнение без Python, contourpy, NumPy или сторонних crate. Windows не проверен.
+
 ## Altair: ограниченная спецификация mark_point с именованными inline data (6.4.0)
 
 ~~~python
@@ -7922,6 +7943,7 @@ python3 tests/seaborn_conformance.py --wheel-dir /path/to/verified/wheels --seab
 python3 tests/plotly_conformance.py --wheel-dir /path/to/verified/wheels
 python3 tests/bokeh_conformance.py --reference-dir /path/to/verified/reference --narwhals-wheel /path/to/narwhals-2.31.0-py3-none-any.whl
 python3 tests/altair_conformance.py --wheel-dir /path/to/verified/wheels --altair-reference-dir /path/to/verified/merged-reference
+python3 tests/contourpy_conformance.py --wheel-dir /path/to/verified/wheels
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory
