@@ -326,6 +326,7 @@ def main():
                 "kiwisolver": ([], ["Variable", "Solver"]),
                 "palettable": (["Set1_3"], []),
                 "mizani": ([], ["rescale"]),
+                "pyproj": ([], ["Transformer"]),
                 "patsy": ([], ["dmatrix"]),
                 "plotnine": ([], ["aes"]),
                 "cycler": ([], ["cycler"]),
@@ -646,6 +647,8 @@ def main():
                     expected["required_use"] = 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'
                 if name == "mizani":
                     expected["required_use"] = 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'
+                if name == "pyproj":
+                    expected["required_use"] = 'Strict fixed pyproj Transformer.from_crs(4326,3857,always_xy=True) or exact EPSG strings; native module-scope immutable transformer and aliases; immediate .transform(literal longitude, literal latitude) unpacked into two distinct names, finite ordinary signed int/float literals, longitude +/-180, latitude +/-85.0511287798066, positive output zeros. Numeric tolerance absolute 1e-8 m or relative 1e-12; no general CRS, poles/wrapping, dynamic coordinates, bool, arrays, NaN/Inf, options, stored result tuple, other object APIs or Python/PROJ runtime/network/grid access'
                 if name == "patsy":
                     expected["required_use"] = "Strict patsy.dmatrix('1 + x', {'x':literal list}) or dmatrix('1 + x',data={'x':literal list}); exact formula literal, single x key, 0..256 flat ordinary signed int or finite float64 literals within +/-1000000, fractional/subnormal and signed zero preserved, no bool. Module scope, native readonly DesignMatrix subset and aliases, len(matrix), shape[signed literal i64 axis], float(matrix[signed literal i64 row,col]); [1.0,x] rows in input order and empty shape (0,2). No other formulas/options, dynamic/array input, categories, NaN/Inf, design_info, mutation, formatting/truth/identity/comparison of matrix, slices, other APIs or Python/Patsy/NumPy runtime"
                 if name == "plotnine":
@@ -10066,6 +10069,29 @@ print(p({"x":1},[{"op":"add","path":"/x","value":None}])["x"])
             path.write_text('import kiwisolver as K\nfrom kiwisolver import Variable as V, Solver as S\n'+"print(1)\n");b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_kiwisolver" not in b.stdout
         check("kiwisolver: unused imports do not change output",kiwisolver_inert)
+        def pyproj_native():
+            import math
+            folder,path=case("from pyproj import Transformer as T\nimport pyproj as P\nimport pyproj\nt=T.from_crs(4326,3857,always_xy=True)\na=t\nt=P.Transformer.from_crs('EPSG:4326','EPSG:3857',always_xy=True)\nx,y=a.transform(180,0)\nprint(x,y)\nx,y=t.transform(0,85.0511287798066)\nprint(x,y)\n[x,y]=pyproj.Transformer.from_crs(4326,'EPSG:3857',always_xy=True).transform(-0.0,-0.0)\nprint(x,y)\nx,y=a.transform(-180,-85)\nprint(x,y)\n")
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            out=run([sys.executable,converter,path,"-o",rust],folder);assert out.returncode==0,desc(out)
+            assert b"mod py_pyproj" in rust.read_bytes()
+            comp=run([rustc,"--edition=2021",rust,"-o",binary],folder);assert comp.returncode==0,desc(comp)
+            elapsed["native"]+=1;path.unlink();got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and got.stderr==b"",desc(got)
+            rows=[tuple(map(float,line.split())) for line in got.stdout.decode().splitlines()]
+            expected=[(20037508.342789244, 0.0), (0.0, 20037508.342789248), (0.0, 0.0), (-20037508.342789244, -19971868.880408566)]
+            assert len(rows)==len(expected)
+            for a,b in zip(rows,expected):
+                assert len(a)==2 and all(math.isclose(x,y,abs_tol=1e-8,rel_tol=1e-12) and (y!=0.0 or (x==0.0 and math.copysign(1,x)==1)) for x,y in zip(a,b)),(a,b)
+        check("pyproj: fixed Web Mercator native transformation",pyproj_native)
+        pyproj_head='from pyproj import Transformer as T\n'
+        for i,(statement,line) in enumerate([('t=T.from_crs(3857,4326,always_xy=True)', 1), ('t=T.from_crs(4326,3857)', 1), ('t=T.from_crs(4326,3857,always_xy=False)', 1), ('t=T.from_crs(4326,3857,always_xy=1)', 1), ('t=T.from_crs(4326,3857,always_xy=True,force_over=True)', 1), ("t=T.from_crs('4326','EPSG:3857',always_xy=True)", 1), ('t=T.from_crs(4326,3857.0,always_xy=True)', 1), ("t=T.from_crs(4326,open('MUST_NOT_EXIST','w'),always_xy=True)", 1), ('t=T()', 1), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform(181,0)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform(-180.1,0)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform(0,85.1)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform(0,-90)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform(1e999,0)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform(True,0)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform([0],[0])', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform(0,0,errcheck=True)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform(0,0,0)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform(-(-1),0)', 2), ("t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform(open('MUST_NOT_EXIST','w'),0)", 2), ('t=T.from_crs(4326,3857,always_xy=True)\nz=1\nx,y=t.transform(z,0)', 3), ('t=T.from_crs(4326,3857,always_xy=True)\nx=t.transform(0,0)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,x=t.transform(0,0)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nx,y=t.transform_bounds(0,0)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nprint(t)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nprint(t==t)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nprint(bool(t))', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nprint(t.crs)', 2), ('t=T.from_crs(4326,3857,always_xy=True)\nt.transform(0,0)', 2), ('from pyproj import Geod', 1), ('import pyproj as print', 1), ('import pyproj.crs', 1), ('from pyproj import *', 1), ('T=1', 1), ('__builtins__=T.from_crs(4326,3857,always_xy=True)', 1)]):
+            check("pyproj: atomic reject "+str(i),rejection,pyproj_head+statement+"\n",line=line+1,marker="MUST_NOT_EXIST")
+        def pyproj_inert():
+            folder,path=case("print(1)\n");a=run([sys.executable,converter,path],folder)
+            path.write_text(pyproj_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_pyproj" not in b.stdout
+        check("pyproj: unused imports do not change output",pyproj_inert)
         def patsy_native():
             folder,path=case('from patsy import dmatrix\nfrom patsy import dmatrix as D\nimport patsy\nimport patsy as P\nm=dmatrix("1 + x",{"x":[-2.5,-0.0,3]})\na=m\nm=D("1 + x",data={"x":[]})\nprint(len(a),a.shape[0],a.shape[-1],len(m),m.shape[-2],m.shape[1])\nprint(float(a[0,0]),float(a[0,1]),float(a[1,-1]),float(a[-1,-1]))\nprint(float(patsy.dmatrix("1 + x",{"x":[1]})[0,0]),float(P.dmatrix("1 + x",data={"x":[2]})[0,1]))\n')
             rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")

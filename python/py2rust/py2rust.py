@@ -129,6 +129,7 @@ class Type(Enum):
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
+    PYPROJ_TRANSFORMER = ("pyproj fixed transformer", "py_pyproj::Transformer")
     PATSY_MATRIX = ("patsy readonly design matrix", "py_patsy::Matrix")
     PLOTNINE_MAPPING = ("plotnine readonly aes mapping", "py_plotnine::Mapping")
     MIZANI_ARRAY = ("mizani readonly float64 array", "py_mizani::Array")
@@ -707,6 +708,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "kiwisolver": ModuleAdapter({}, {"Variable": 1, "Solver": 0}),
     "palettable": ModuleAdapter({"Set1_3": Value(Type.NONE, "()")}, {}),
     "mizani": ModuleAdapter({}, {"rescale": 3}),
+    "pyproj": ModuleAdapter({}, {"Transformer": 2}),
     "patsy": ModuleAdapter({}, {"dmatrix": 2}),
     "plotnine": ModuleAdapter({}, {"aes": 2}),
     "cycler": ModuleAdapter({}, {"cycler": 2}),
@@ -944,6 +946,7 @@ def capabilities() -> dict:
                 **({"required_use": '1..16 independent top-level workflows with only kiwisolver imports: named Variable(one literal ASCII identifier 1..64 bytes, starting ASCII letter) and named default Solver(); optional print(v.value()) before addConstraint and before updateVariables; one standalone s.addConstraint(v == ordinary nonbool signed int or integral finite float literal -1000000..1000000), standalone s.updateVariables(), required print(v.value()). Distinct public nonbuiltin names within each workflow; may reuse names in later groups. Native shared Variable state, initial +0.0, solved value visible only after updateVariables, preserves literal float negative zero. No dynamic values, aliases of objects, extra equations, strengths, edits, repeated updates, other uses or APIs.'} if name == "kiwisolver" else {}),
                 **({"required_use": 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'} if name == "palettable" else {}),
                 **({"required_use": 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'} if name == "mizani" else {}),
+                **({"required_use": 'Strict fixed pyproj Transformer.from_crs(4326,3857,always_xy=True) or exact EPSG strings; native module-scope immutable transformer and aliases; immediate .transform(literal longitude, literal latitude) unpacked into two distinct names, finite ordinary signed int/float literals, longitude +/-180, latitude +/-85.0511287798066, positive output zeros. Numeric tolerance absolute 1e-8 m or relative 1e-12; no general CRS, poles/wrapping, dynamic coordinates, bool, arrays, NaN/Inf, options, stored result tuple, other object APIs or Python/PROJ runtime/network/grid access'} if name == "pyproj" else {}),
                 **({"required_use": "Strict patsy.dmatrix('1 + x', {'x':literal list}) or dmatrix('1 + x',data={'x':literal list}); exact formula literal, single x key, 0..256 flat ordinary signed int or finite float64 literals within +/-1000000, fractional/subnormal and signed zero preserved, no bool. Module scope, native readonly DesignMatrix subset and aliases, len(matrix), shape[signed literal i64 axis], float(matrix[signed literal i64 row,col]); [1.0,x] rows in input order and empty shape (0,2). No other formulas/options, dynamic/array input, categories, NaN/Inf, design_info, mutation, formatting/truth/identity/comparison of matrix, slices, other APIs or Python/Patsy/NumPy runtime"} if name == "patsy" else {}),
                 **({"required_use": 'Strict plotnine.aes(x=literal,y=literal): both keyword args in either order; ASCII identifier strings [A-Za-z_][A-Za-z0-9_]{0,63}. Module scope, read-only mapping and aliases, immediate or stored print/str/len/bool and literal x/y subscript. No positional/default/extra arguments, dynamic or nonidentifier values, mutation, iteration, unknown keys, comparisons/identity, rendering, other plotnine APIs or Python runtime'} if name == "plotnine" else {}),
                 **({"required_use": 'cycler(two positional arguments: literal printable ASCII key 0..128 bytes, inline list of 0..4096 literal printable ASCII strings 0..128 bytes each), module scope only. Native immutable snapshot, ordered values including duplicates, immediate or stored aliases, each direct for with a single ordinary name gets a fresh finite iterator and readonly one-key row snapshots. Cycler and rows support print/str, len/bool; row[literal printable ASCII key] returns str or KeyError. No dynamic input, tuple/kwargs/copy, slices/indices of Cycler, mutation, comparison/identity, iter/next/list conversion, multiple keys, arithmetic or other APIs'} if name == "cycler" else {}),
@@ -1171,6 +1174,8 @@ class Scope:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.DASK_TASK:
             self.compiler.error(name,"cannot use dask values as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.PYPROJ_TRANSFORMER:
+            self.compiler.error(name,"cannot use pyproj transformer as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.PATSY_MATRIX:
             self.compiler.error(name,"cannot use patsy matrix as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.PLOTNINE_MAPPING:
@@ -1457,6 +1462,7 @@ class Compiler:
         self.needs_kiwisolver = False
         self.needs_palettable = False
         self.needs_mizani = False
+        self.needs_pyproj = False
         self.needs_patsy = False
         self.needs_plotnine = False
         self.needs_cycler = False
@@ -2116,6 +2122,8 @@ class Compiler:
                 name="mizani"
             if binding[0] == "mizani" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"mizani imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "pyproj" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"pyproj imports need a public ASCII name not shadowing builtins")
             if binding[0] == "patsy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"patsy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "plotnine" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3610,6 +3618,7 @@ class Compiler:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
         if value.kind==Type.DASK_TASK:self.error(node,"dask task truth is outside bounded subset")
+        if value.kind==Type.PYPROJ_TRANSFORMER:self.error(node,"pyproj transformer truth is unsupported")
         if value.kind==Type.PATSY_MATRIX:self.error(node,"patsy matrix truth is unsupported")
         if value.kind==Type.MIZANI_ARRAY:self.error(node,"mizani array truth is unsupported")
         if value.kind==Type.CONTOURPY_LINES:self.error(node,"contourpy lines truth is unsupported")
@@ -3718,6 +3727,7 @@ class Compiler:
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
         if value.kind==Type.DASK_TASK:self.error(node,"dask task formatting is unsupported")
+        if value.kind==Type.PYPROJ_TRANSFORMER:self.error(node,"pyproj transformer formatting is unsupported")
         if value.kind==Type.PATSY_MATRIX:self.error(node,"patsy matrix formatting is unsupported")
         if value.kind==Type.MIZANI_ARRAY:self.error(node,"mizani array formatting is unsupported")
         if value.kind==Type.CONTOURPY_LINES:self.error(node,"contourpy lines formatting is unsupported")
@@ -3957,6 +3967,7 @@ class Compiler:
         if any(v.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW) for v in (left,right)):self.error(node,"palettable list comparison and identity are unsupported")
         if any(v.kind in (Type.CYCLER,Type.CYCLER_ROW) for v in (left,right)):self.error(node,"cycler/row comparison and identity are unsupported")
         if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
+        if Type.PYPROJ_TRANSFORMER in (left.kind,right.kind):self.error(node,"pyproj transformer comparison and identity are unsupported")
         if Type.PATSY_MATRIX in (left.kind,right.kind):self.error(node,"patsy matrix comparison and identity are unsupported")
         if Type.MIZANI_ARRAY in (left.kind,right.kind):self.error(node,"mizani array comparison and identity are unsupported")
         if Type.CONTOURPY_LINES in (left.kind,right.kind):self.error(node,"contourpy lines comparison and identity are unsupported")
@@ -9123,6 +9134,54 @@ class Compiler:
                 or self.shadowed_builtin(name,scope) or self.declared(name)):
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
+    def pyproj_constructor(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
+                and node.func.attr=="from_crs" and self.module_member(node.func.value)==("pyproj","Transformer"))
+
+    def pyproj_guard(self,node:ast.AST,scope:Scope)->None:
+        if scope.signature is not None:self.error(node,"pyproj supports module scope only")
+        for name in ("print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"pyproj requires unshadowed print and __builtins__")
+
+    def pyproj_create(self,node:ast.Call,scope:Scope)->Value:
+        self.pyproj_guard(node,scope)
+        invalid="pyproj requires Transformer.from_crs(4326, 3857, always_xy=True) or exact EPSG string identifiers"
+        if (len(node.args)!=2 or len(node.keywords)!=1 or node.keywords[0].arg!="always_xy"
+                or not isinstance(node.keywords[0].value,ast.Constant) or node.keywords[0].value.value is not True):
+            self.error(node,invalid)
+        for arg,code in zip(node.args,(4326,3857)):
+            if (not isinstance(arg,ast.Constant) or
+                    not ((type(arg.value) is int and arg.value==code)
+                         or (type(arg.value) is str and arg.value==f"EPSG:{code}"))):
+                self.error(arg,invalid)
+        self.needs_pyproj=True
+        return Value(Type.PYPROJ_TRANSFORMER,"py_pyproj::Transformer::from_crs()")
+
+    def pyproj_transform_call(self,node:ast.AST,scope:Scope)->bool:
+        if not isinstance(node,ast.Call) or not isinstance(node.func,ast.Attribute):return False
+        recv=node.func.value
+        return self.pyproj_constructor(recv) or (isinstance(recv,ast.Name) and recv.id in scope.variables
+                                                 and scope.variables[recv.id].kind==Type.PYPROJ_TRANSFORMER)
+
+    def pyproj_transform(self,node:ast.Call,scope:Scope)->str:
+        import struct
+        self.pyproj_guard(node,scope)
+        invalid="pyproj requires .transform(literal lon, literal lat) with finite lon +/-180 and lat +/-85.0511287798066"
+        if node.func.attr!="transform" or len(node.args)!=2 or node.keywords:self.error(node,invalid)
+        values=[]
+        for item,bound in zip(node.args,(180.0,85.0511287798066)):
+            literal=item;sign=1
+            if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                sign=-1 if isinstance(item.op,ast.USub) else 1;literal=item.operand
+            if not isinstance(literal,ast.Constant) or type(literal.value) not in (int,float):self.error(item,invalid)
+            n=literal.value if sign==1 else -literal.value
+            if not -bound<=n<=bound or (type(n) is float and not math.isfinite(n)):self.error(item,invalid)
+            bits=int.from_bytes(struct.pack(">d",float(n)),"big")
+            values.append(f"f64::from_bits(0x{bits:016x}_u64)")
+        obj=self.require(self.expr(node.func.value,scope),Type.PYPROJ_TRANSFORMER,node.func.value)
+        return f"({obj}).transform({', '.join(values)}, {self.location(node)})"
+
     def patsy_call(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("patsy","dmatrix")
 
@@ -9250,6 +9309,11 @@ class Compiler:
         if self.module_member(node.func) == ("numcodecs", "Zlib"):
             self.error(node, "numcodecs Zlib requires immediate encode/decode, no stored codec")
         if self.module_member(node.func)==("plotnine","aes"):return self.plotnine_mapping(node,scope)
+        if self.pyproj_constructor(node):return self.pyproj_create(node,scope)
+        if self.pyproj_transform_call(node,scope):
+            self.error(node,"pyproj transform must be immediately unpacked into two distinct names")
+        if self.module_member(node.func)==("pyproj","Transformer"):
+            self.error(node,"pyproj requires explicit Transformer.from_crs")
         if self.patsy_call(node):return self.patsy_matrix(node,scope)
         if isinstance(node.func,ast.Name) and node.func.id in ("len","float") and len(node.args)==1:
             arg=node.args[0]
@@ -11952,6 +12016,18 @@ class Compiler:
         raise AssertionError("unreachable")
 
     def assignment(self, node: ast.Assign, scope: Scope) -> list[str]:
+        if self.pyproj_transform_call(node.value,scope):
+            if (len(node.targets)!=1 or not isinstance(node.targets[0],(ast.Tuple,ast.List))
+                    or len(node.targets[0].elts)!=2 or not all(isinstance(t,ast.Name) for t in node.targets[0].elts)
+                    or node.targets[0].elts[0].id==node.targets[0].elts[1].id):
+                self.error(node,"pyproj transform must be immediately unpacked into two distinct names")
+            targets=node.targets[0].elts
+            if any(not self.public_record_name(t.id) or t.id in vars(builtins) for t in targets):
+                self.error(node,"pyproj output requires public names not shadowing builtins")
+            rhs=self.pyproj_transform(node.value,scope)
+            variables=[scope.bind(target,Type.FLOAT) for target in targets]
+            tmp=self.ident("pyproj_pair")
+            return [f"let {tmp} = {rhs};",*[f"{v.rust_name} = Some({tmp}.{i});" for i,v in enumerate(variables)]]
         if (len(node.targets) == 1 and isinstance(target := node.targets[0], ast.Subscript)
                 and any(mod == "cachetools" for mod, _ in self.imports.values())):
             rhs = self.require(self.expr(node.value, scope), Type.INT, node.value)
@@ -12124,6 +12200,8 @@ class Compiler:
                 self.error(node,"module annotations with contourpy require unshadowed __annotations__")
             if any(mod == "altair" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with altair require unshadowed __annotations__")
+            if any(mod == "pyproj" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with pyproj require unshadowed __annotations__")
             if any(mod == "patsy" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with patsy require unshadowed __annotations__")
             if any(mod == "plotnine" for mod, _ in self.imports.values()):
@@ -14598,6 +14676,7 @@ class Compiler:
                                          (self.needs_kiwisolver, "py_kiwisolver", "kiwisolver.rs"),
                                          (self.needs_palettable, "py_palettable", "palettable.rs"),
                                          (self.needs_mizani, "py_mizani", "mizani.rs"),
+                                         (self.needs_pyproj, "py_pyproj", "pyproj.rs"),
                                          (self.needs_patsy, "py_patsy", "patsy.rs"),
                                          (self.needs_plotnine, "py_plotnine", "plotnine.rs"),
                                          (self.needs_cycler, "py_cycler", "cycler.rs"),

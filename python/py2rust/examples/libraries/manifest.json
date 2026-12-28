@@ -5797,5 +5797,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 271,
+    "module": "pyproj",
+    "filename": "271_pyproj.py",
+    "expected_stdout": "0.0 0.0\n20037508.342789244 0.0\n",
+    "notes": "Только EPSG:4326 → EPSG:3857 с явным always_xy=True и конечными литералами в ограниченном диапазоне; без сети и иных CRS.",
+    "fixture_requirements": [],
+    "first_api": "Explicit fixed CRS Transformer.from_crs and scalar transform with immediate unpack",
+    "distribution": "pyproj",
+    "reference_version": "3.8.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 271,
+      "module": "pyproj",
+      "source_sha256": "1df83ffc6a84b482ee8f0c25243b8c81612e9c76d3979cc651c7d377b35417f2",
+      "compiler_sha256": "4ea2f93761c8d3a48f96ca23aefaca66e0712085ea8b57f12c6fa6a926e3931d",
+      "rust_sha256": "6f921fd08a835f6dc7525f51c3c912e0620c90335afcbc121fe7a607fa9cb76d",
+      "stdout_sha256": "bef1a205f4e09c4ee0b7c215a4173344852540a311efe82dd50d3459688105b9",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
