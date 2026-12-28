@@ -5955,6 +5955,24 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## plotly: проекции координат Scatter (7.3.0)
+
+~~~python
+import plotly.graph_objects as go
+# Читаем координаты и тип точек из JSON-описания, без открытия графика.
+print(go.Scatter(x=[1, 2], y=[3, 5]).to_plotly_json()['x'])  # [1, 2]
+print(go.Scatter(x=[1, 2], y=[3, 5]).to_plotly_json()['type'])  # scatter
+~~~
+
+Только непосредственное Scatter(x=inline список целых, y=inline список целых).to_plotly_json()[литерал "x"/"y"/"type"] на уровне модуля; ровно два указанных именованных аргумента в любом порядке, оба обязательны в подмножестве. Каждая ось независимо 0–4096 элементов, обычные целочисленные литералы signed i128 с необязательным одним унарным +/-, без bool/float/строк/вложений/выражений. Пустые и неравные длины разрешены. x/y возвращают новый обычный нативный list[int], type — str "scatter"; доступно ранее поддержанное использование этих типов. Импортируйте graph_objects явно, в том числе from plotly import graph_objects или from plotly.graph_objects import Scatter; псевдонимы разрешены. Динамические входы/ключи, кортежи, пропущенные оси, целый объект Scatter/словарь, другие поля, методы, графики, отображение, сериализация JSON/файлы/сеть/браузер вне подмножества. Это ограничение адаптера, а не утверждение о возможностях полного Plotly.
+
+Эталон: официальный [Plotly 7.3.0](https://pypi.org/project/plotly/7.3.0/) wheel, CPython 3.12.16 Linux x86_64; фиксированные wheels и зависимости:
+
+- plotly-7.3.0-py3-none-any.whl SHA-256 b8f1723ead232c788fd26f1d49d2635d99f0040fc3b4a2544c4d90c490af6e95
+- narwhals-2.31.0-py3-none-any.whl SHA-256 0c24d825592f8dee23e9fc869d7a129456481f6e7708def3091d04f68efafde6
+- packaging-26.2-py3-none-any.whl SHA-256 5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e
+Эталонное колесо Plotly извлекается после сверки SHA (validator JSON требует реальный файл). Нативное независимое исполнение без Python, JS, Plotly или сторонних crate. Windows не проверен.
+
 ## seaborn: ограниченная палитра DEEP (0.13.2)
 
 ~~~python
@@ -7837,6 +7855,7 @@ python3 tests/sparse_conformance.py --wheel-dir /path/to/verified/wheels --spars
 python3 tests/dask_conformance.py --wheel-dir /path/to/verified/wheels --dask-reference-dir /path/to/verified/dask --click-reference-dir /path/to/verified/click --cloudpickle-reference-dir /path/to/verified/cloudpickle --fsspec-reference-dir /path/to/verified/fsspec --packaging-reference-dir /path/to/verified/packaging --partd-reference-dir /path/to/verified/partd --pyyaml-reference-dir /path/to/verified/pyyaml --toolz-reference-dir /path/to/verified/toolz --locket-reference-dir /path/to/verified/locket
 python3 tests/joblib_conformance.py --wheel-dir /path/to/verified/wheels --joblib-reference-dir /path/to/verified/joblib
 python3 tests/seaborn_conformance.py --wheel-dir /path/to/verified/wheels --seaborn-reference-dir /path/to/verified/merged-reference
+python3 tests/plotly_conformance.py --wheel-dir /path/to/verified/wheels
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

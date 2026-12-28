@@ -5445,5 +5445,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 255,
+    "module": "plotly",
+    "filename": "255_plotly.py",
+    "expected_stdout": "[1, 2]\nscatter\n",
+    "notes": "Только целочисленные списки x/y и непосредственные поля x, y, type из Scatter; без отображения графика, полного JSON или других опций.",
+    "fixture_requirements": [],
+    "first_api": "Strict native Scatter(x=literal int list,y=literal int list).to_plotly_json()[x/y/type]",
+    "distribution": "plotly",
+    "reference_version": "7.3.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 255,
+      "module": "plotly",
+      "source_sha256": "501d12e966422bae3919771ee24b5f605efeaf2366638a2073ce98d4fe2277b9",
+      "compiler_sha256": "90970cdaaf2183effe452802e17d1e6abcc5dd563fa1195b26d9508b734d17a8",
+      "rust_sha256": "c68fd1e70478675d6063a013a9805ec67a9781ee120d16fda17b15dcb4b90b64",
+      "stdout_sha256": "24f3946d1a183ab12c6810b9cf8cff3b99345f7680db4f77f5e91ed29640db31",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

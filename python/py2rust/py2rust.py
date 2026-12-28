@@ -369,6 +369,8 @@ URLLIB_IMPORT = "urllib.parse"
 URLLIB_PACKAGE = ("urllib", "<package>")
 MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
+PLOTLY_IMPORT = "plotly.graph_objects"
+PLOTLY_PACKAGE = ("plotly", "<package>")
 COLORLOG_REQUIRED_USE = 'immediate ColoredFormatter([literal fixed %-format], [force_color=literal bool]).format(logging.LogRecord(literal ASCII name, INFO or 20, literal ASCII pathname, literal nonnegative lineno, str, (), None)); message <=65536 UTF-8 bytes; four literal formats with optional %(reset)s suffix, default green INFO/reset and FORCE_COLOR/NO_COLOR presence; no stored formatter/record, other levels/options/fields or logging I/O'
 TYPER_REQUIRED_USE = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
 WRAPT_REQUIRED_USE = 'immediate ObjectProxy(one positional int/i128, bool, str, or list[int] expression).__wrapped__; evaluate once and return original supported value, list aliases retained; 0..65536 UTF-8 bytes for str, 0..4096 list items; no stored proxy, forwarded attributes, proxy mutation, other types/options or APIs'
@@ -680,6 +682,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "dask": ModuleAdapter({}, {"delayed": 1}),
     "joblib": ModuleAdapter({}, {"Parallel": 0, "delayed": 1}),
     "seaborn": ModuleAdapter({}, {"color_palette": 1}),
+    "plotly": ModuleAdapter({}, {"Scatter": 0}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -902,6 +905,7 @@ def capabilities() -> dict:
                 **({"required_use": 'delayed(direct named top-level plain typed function)(one positional ordinary signed integer literal -1000000..1000000) module scope only; function has one public required ordinary named int parameter and -> int return, exactly one return parameter + signed ordinary integer literal -1000000..1000000, no decorators/defaults/posonly/kwonly/varargs/generics/async/other operations or statements. Optional one unary +/- on integer literals, no bool/dynamic/aliased callable or kwargs. Native immutable deferred Task stores input and literal operation, computes only explicit .compute(scheduler="synchronous"), no positional/other args, read-only stored task/aliases or immediate and repeated compute; ordinary int result. No task formatting/truth/comparison, arbitrary callbacks, dynamic Python execution, Dask runtime/planner/other scheduler, serialization/files/network'} if name == "dask" else {}),
                 **({"required_use": 'immediate Parallel(n_jobs=ordinary literal int 1)(delayed(direct named top-level plain typed function)(target) for target in literal flat list[0..256 signed integer literals -1000000..1000000]), module scope only, exactly one generator with public nonbuiltin target not shadowing imported/declared names, no filters/async/other options. Function one public required ordinary named int parameter and -> int return, exactly one return parameter + signed ordinary integer literal -1000000..1000000, no decorators/defaults/posonly/kwonly/varargs/generics/async/other operations or statements. Optional one unary +/- on integer literals, no bool/dynamic/aliased callable or kwargs beyond n_jobs=1. Native bounded sequential task array evaluated in input order, fresh ordinary native list[int] with existing supported print/str/len/bool/index/aliases. No stored Parallel/delayed objects, arbitrary callbacks, dynamic Python execution, external runtime/parallel processes/scheduler/serialization/files/network'} if name == "joblib" else {}),
                 **({"required_use": 'color_palette(exact positional literal "deep", exact keyword n_colors=ordinary integer literal 3) only, at module scope. Native versioned first three RGB colors from 8-bit channel values divided by 255 as binary64, readonly stored palette or aliases and immediate; len(palette), len(palette[signed literal color index]), palette[signed literal color index][signed literal channel index], both index ranges -16..15 with native Python bounds and negative-index handling; unshadowed len. No whole palette/tuple formatting, truth/comparison/identity, dynamic inputs/index/slices/mutation, other palettes/counts/options/plots, external runtime/I/O/network'} if name == "seaborn" else {}),
+                **({"required_use": 'immediate graph_objects.Scatter(x=literal flat integer list, y=literal flat integer list).to_plotly_json()[literal "x"/"y"/"type"], module scope only. Both exactly once in either keyword order; no positional/extra keywords; lengths 0..4096 independently, ordinary signed i128 integer literals with optional single unary +/-, nonbool. Fresh ordinary list[int] for x/y, str "scatter" for type. No dynamic input/tuples, omitted axes, other fields, stored Scatter or dict, other methods/options, browser/rendering/serialization/files/network'} if name == "plotly" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1383,6 +1387,7 @@ class Compiler:
         self.needs_dask = False
         self.needs_joblib = False
         self.needs_seaborn = False
+        self.needs_plotly = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
         self.treelib_mutation_count=0
@@ -1625,6 +1630,11 @@ class Compiler:
                     continue
                 if alias.name == "rich":
                     self.error(alias, "import the supported rich.text module explicitly")
+                if alias.name == PLOTLY_IMPORT:
+                    bindings.append((alias, ("plotly", None) if alias.asname else PLOTLY_PACKAGE))
+                    continue
+                if alias.name == "plotly":
+                    self.error(alias, "import the supported plotly.graph_objects submodule explicitly")
                 if alias.name == MATPLOTLIB_IMPORT:
                     bindings.append((alias, ("matplotlib", None) if alias.asname else MATPLOTLIB_PACKAGE))
                     continue
@@ -1851,6 +1861,16 @@ class Compiler:
                     if alias.name != "text":
                         self.error(alias, "rich exposes only the text module in this subset")
                     bindings.append((alias, ("rich", None)))
+            elif module == "plotly":
+                for alias in node.names:
+                    if alias.name != "graph_objects":
+                        self.error(alias,"plotly exposes only graph_objects in this subset")
+                    bindings.append((alias,("plotly",None)))
+            elif module == PLOTLY_IMPORT:
+                for alias in node.names:
+                    if alias.name != "Scatter":
+                        self.error(alias,"plotly.graph_objects exposes only Scatter")
+                    bindings.append((alias,("plotly","Scatter")))
             elif module == "matplotlib":
                 for alias in node.names:
                     if alias.name != "pyplot":
@@ -1962,6 +1982,10 @@ class Compiler:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
             name = binding[0] if binding in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            if binding == PLOTLY_PACKAGE:
+                name = "plotly"
+            if binding[0] == "plotly" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"plotly imports need a public ASCII name not shadowing builtins")
             if binding==IMAGEIO_PACKAGE:
                 name=alias.asname or "imageio"
             if binding==("qrcode",None) and alias.name in ("qrcode.util","qrcode.constants"):
@@ -2457,7 +2481,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (PLOTLY_PACKAGE, REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -2584,6 +2608,10 @@ class Compiler:
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == RICH_PACKAGE):
                 return "rich", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "graph_objects"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == PLOTLY_PACKAGE):
+                return "plotly", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "pyplot"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == MATPLOTLIB_PACKAGE):
@@ -2996,6 +3024,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.plotly_json_call(node.value):
+                return self.plotly_projection(node.value,key,scope)
             if isinstance(node.value,ast.Subscript) and self.seaborn_result(node.value.value,scope):
                 row=self.seaborn_index(node.value.slice);channel=self.seaborn_index(key)
                 obj=self.require(self.expr(node.value.value,scope),Type.SEABORN_PALETTE,node.value.value)
@@ -8219,6 +8249,40 @@ class Compiler:
     def networkx_graph(self,node:ast.AST,scope:Scope)->bool:
         return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.NETWORKX_GRAPH
 
+    def plotly_json_call(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
+                and isinstance(ctor:=node.func.value,ast.Call)
+                and self.module_member(ctor.func)==("plotly","Scatter"))
+
+    def plotly_projection(self,node:ast.Call,key:ast.AST,scope:Scope)->Value:
+        invalid="plotly requires immediate Scatter(x=literal int list, y=literal int list).to_plotly_json()[literal x/y/type] at module scope"
+        ctor=node.func.value
+        if (scope.signature is not None or node.func.attr!="to_plotly_json" or node.args or node.keywords
+                or ctor.args or len(ctor.keywords)!=2 or {k.arg for k in ctor.keywords}!={"x","y"}
+                or not isinstance(key,ast.Constant) or type(key.value) is not str or key.value not in ("x","y","type")):
+            self.error(node,invalid)
+        axes=[]
+        for kw in ctor.keywords:
+            axis=kw.value
+            if not isinstance(axis,ast.List) or len(axis.elts)>4096:
+                self.error(axis,"plotly requires flat inline integer lists of 0..4096 elements")
+            values=[]
+            for item in axis.elts:
+                literal=item;sign=1
+                if isinstance(literal,ast.UnaryOp) and isinstance(literal.op,(ast.UAdd,ast.USub)):
+                    sign=-1 if isinstance(literal.op,ast.USub) else 1;literal=literal.operand
+                if (not isinstance(literal,ast.Constant) or type(literal.value) is not int
+                        or not -(1<<127)<=sign*literal.value<(1<<127)):
+                    self.error(item,"plotly axis requires nonbool signed i128 integer literals")
+                values.append(f"{sign*literal.value}_i128")
+            axes.append(f"&[{', '.join(values)}]")
+        self.needs_plotly=True
+        args=", ".join(axes)
+        if key.value=="type":
+            return Value(Type.STR,f"py_plotly::trace_type({args}, {self.location(node)})")
+        first="true" if key.value==ctor.keywords[0].arg else "false"
+        return Value(Type.INT_LIST,f"py_plotly::axis({args}, {first}, {self.location(node)})")
+
     def seaborn_result(self,node:ast.AST,scope:Scope)->bool:
         return (isinstance(node,ast.Call) and self.module_member(node.func)==("seaborn","color_palette")) or (
                 isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.SEABORN_PALETTE)
@@ -8608,6 +8672,8 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.plotly_json_call(node):
+            self.error(node,"plotly supports only immediate literal x/y/type projections of Scatter.to_plotly_json()")
         if (isinstance(node.func,ast.Name) and node.func.id=="len" and len(node.args)==1
                 and (self.seaborn_result(node.args[0],scope) or
                      (isinstance(arg:=node.args[0],ast.Subscript) and self.seaborn_result(arg.value,scope)))):
@@ -10311,6 +10377,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("plotly","Scatter"):
+            self.error(node,"plotly Scatter must be consumed by immediate to_plotly_json()[literal x/y/type]")
         if binding==("seaborn","color_palette"):
             if (scope.signature is not None or len(node.args)!=1 or len(node.keywords)!=1
                     or not isinstance(pal:=node.args[0],ast.Constant) or type(pal.value) is not str or pal.value!="deep"
@@ -13301,6 +13369,7 @@ class Compiler:
                                          (self.needs_dask, "py_dask", "dask.rs"),
                                          (self.needs_joblib, "py_joblib", "joblib.rs"),
                                          (self.needs_seaborn, "py_seaborn", "seaborn.rs"),
+                                         (self.needs_plotly, "py_plotly", "plotly.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
