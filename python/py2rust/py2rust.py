@@ -129,6 +129,7 @@ class Type(Enum):
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
+    MIZANI_ARRAY = ("mizani readonly float64 array", "py_mizani::Array")
     PALETTABLE_PALETTE = ("palettable readonly RGB list", "py_palettable::Palette")
     PALETTABLE_ROW = ("palettable readonly RGB row", "py_palettable::Row")
     CYCLER = ("cycler single-property cycle", "py_cycler::Cycle")
@@ -697,6 +698,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "contourpy": ModuleAdapter({}, {"contour_generator": 0}),
     "kiwisolver": ModuleAdapter({}, {"Variable": 1, "Solver": 0}),
     "palettable": ModuleAdapter({"Set1_3": Value(Type.NONE, "()")}, {}),
+    "mizani": ModuleAdapter({}, {"rescale": 3}),
     "cycler": ModuleAdapter({}, {"cycler": 2}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
@@ -926,6 +928,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate contour_generator(z=literal 2x2 integer list).lines(one positional literal int/float level), default serial Separate/implicit unit coordinates, module scope. Ordinary nonbool signed integer z values -1000000..1000000 with optional single unary +/-, level same range exact half-step, all four abs(2*z-2*level) equal positive; no equality or diagonal saddle. Native CCW marching-square midpoint crossings oriented high-z on left, exact binary64 coordinates 0/0.5/1, zero or one (2,2) contour. Readonly stored lines/aliases or immediate, len(lines), len(lines[signed literal line index]), float(lines[signed literal line index][signed literal row,col]) only, each index -16..15, unshadowed len/float, exact supported Python list/NumPy axis bounds. No whole result/ndarray formatting/truth/comparison/identity, dynamic grid/level/indices, masks, x/y, other options/levels/filled methods/rendering/I/O/network or general contouring'} if name == "contourpy" else {}),
                 **({"required_use": '1..16 independent top-level workflows with only kiwisolver imports: named Variable(one literal ASCII identifier 1..64 bytes, starting ASCII letter) and named default Solver(); optional print(v.value()) before addConstraint and before updateVariables; one standalone s.addConstraint(v == ordinary nonbool signed int or integral finite float literal -1000000..1000000), standalone s.updateVariables(), required print(v.value()). Distinct public nonbuiltin names within each workflow; may reuse names in later groups. Native shared Variable state, initial +0.0, solved value visible only after updateVariables, preserves literal float negative zero. No dynamic values, aliases of objects, extra equations, strengths, edits, repeated updates, other uses or APIs.'} if name == "kiwisolver" else {}),
                 **({"required_use": 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'} if name == "palettable" else {}),
+                **({"required_use": 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'} if name == "mizani" else {}),
                 **({"required_use": 'cycler(two positional arguments: literal printable ASCII key 0..128 bytes, inline list of 0..4096 literal printable ASCII strings 0..128 bytes each), module scope only. Native immutable snapshot, ordered values including duplicates, immediate or stored aliases, each direct for with a single ordinary name gets a fresh finite iterator and readonly one-key row snapshots. Cycler and rows support print/str, len/bool; row[literal printable ASCII key] returns str or KeyError. No dynamic input, tuple/kwargs/copy, slices/indices of Cycler, mutation, comparison/identity, iter/next/list conversion, multiple keys, arithmetic or other APIs'} if name == "cycler" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
@@ -1150,6 +1153,8 @@ class Scope:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.DASK_TASK:
             self.compiler.error(name,"cannot use dask values as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.MIZANI_ARRAY:
+            self.compiler.error(name,"cannot use mizani array as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.CONTOURPY_LINES:
             self.compiler.error(name,"cannot use contourpy lines as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.ALTAIR_SPEC:
@@ -1424,6 +1429,7 @@ class Compiler:
         self.needs_contourpy = False
         self.needs_kiwisolver = False
         self.needs_palettable = False
+        self.needs_mizani = False
         self.needs_cycler = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
@@ -1720,6 +1726,11 @@ class Compiler:
                     continue
                 if alias.name == "palettable" or alias.name.startswith("palettable."):
                     self.error(alias,"import the explicit palettable.colorbrewer.qualitative module")
+                if alias.name == "mizani.bounds":
+                    bindings.append((alias,("mizani","<bounds>" if alias.asname else "<root>")))
+                    continue
+                if alias.name == "mizani" or alias.name.startswith("mizani."):
+                    self.error(alias,"import the explicit mizani.bounds module")
                 if alias.name=="skimage":
                     self.error(alias,"import explicit skimage.color module")
                 if alias.name=="skimage.color":
@@ -1842,6 +1853,16 @@ class Compiler:
                     bindings.append((alias,("palettable","<qualitative>")))
             elif module == "palettable" or module.startswith("palettable."):
                 self.error(node,"import the explicit palettable.colorbrewer.qualitative module")
+            elif module == "mizani.bounds":
+                for alias in node.names:
+                    if alias.name!="rescale":self.error(alias,"mizani exposes only bounds.rescale")
+                    bindings.append((alias,("mizani","rescale")))
+            elif module == "mizani":
+                for alias in node.names:
+                    if alias.name!="bounds":self.error(alias,"mizani exposes only bounds.rescale")
+                    bindings.append((alias,("mizani","<bounds>")))
+            elif module.startswith("mizani."):
+                self.error(node,"import the explicit mizani.bounds module")
             elif module in ("scipy","scipy.special"):
                 for alias in node.names:
                     if module=="scipy" and alias.name=="special":bindings.append((alias,("scipy","<special>")))
@@ -2057,6 +2078,10 @@ class Compiler:
                 name="palettable"
             if binding[0] == "palettable" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"palettable imports need a public ASCII name not shadowing builtins")
+            if binding==("mizani","<root>") and not alias.asname:
+                name="mizani"
+            if binding[0] == "mizani" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"mizani imports need a public ASCII name not shadowing builtins")
             if binding[0] == "cycler" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"cycler imports need a public ASCII name not shadowing builtins")
             if binding[0] == "contourpy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2578,6 +2603,8 @@ class Compiler:
                     return "sklearn","StandardScaler"
                 if binding==("llvmlite","<ir>") and node.attr=="IntType":
                     return "llvmlite","IntType"
+                if binding==("mizani","<bounds>") and node.attr=="rescale":
+                    return "mizani","rescale"
                 if binding==("scipy","<special>") and node.attr=="expit":
                     return "scipy","expit"
                 if binding==("pycparser","<c_parser>") and node.attr=="CParser":
@@ -2615,6 +2642,11 @@ class Compiler:
                     and self.imports.get(receiver.value.id)==("llvmlite","<root>")
                     and node.attr=="IntType"):
                 return "llvmlite","IntType"
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="bounds"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("mizani","<root>")
+                    and node.attr=="rescale"):
+                return "mizani","rescale"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="special"
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==("scipy","<root>")
@@ -3518,6 +3550,7 @@ class Compiler:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
         if value.kind==Type.DASK_TASK:self.error(node,"dask task truth is outside bounded subset")
+        if value.kind==Type.MIZANI_ARRAY:self.error(node,"mizani array truth is unsupported")
         if value.kind==Type.CONTOURPY_LINES:self.error(node,"contourpy lines truth is unsupported")
         if value.kind==Type.ALTAIR_SPEC:self.error(node,"altair spec truth is unsupported")
         if value.kind==Type.SEABORN_PALETTE:self.error(node,"seaborn palette truth is unsupported")
@@ -3623,6 +3656,7 @@ class Compiler:
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
         if value.kind==Type.DASK_TASK:self.error(node,"dask task formatting is unsupported")
+        if value.kind==Type.MIZANI_ARRAY:self.error(node,"mizani array formatting is unsupported")
         if value.kind==Type.CONTOURPY_LINES:self.error(node,"contourpy lines formatting is unsupported")
         if value.kind==Type.ALTAIR_SPEC:self.error(node,"altair spec formatting is unsupported")
         if value.kind==Type.SEABORN_PALETTE:self.error(node,"seaborn palette formatting is unsupported")
@@ -3858,6 +3892,7 @@ class Compiler:
         if any(v.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW) for v in (left,right)):self.error(node,"palettable list comparison and identity are unsupported")
         if any(v.kind in (Type.CYCLER,Type.CYCLER_ROW) for v in (left,right)):self.error(node,"cycler/row comparison and identity are unsupported")
         if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
+        if Type.MIZANI_ARRAY in (left.kind,right.kind):self.error(node,"mizani array comparison and identity are unsupported")
         if Type.CONTOURPY_LINES in (left.kind,right.kind):self.error(node,"contourpy lines comparison and identity are unsupported")
         if Type.ALTAIR_SPEC in (left.kind,right.kind):self.error(node,"altair spec comparison and identity are unsupported")
         if Type.SEABORN_PALETTE in (left.kind,right.kind):self.error(node,"seaborn palette comparison and identity are unsupported")
@@ -9021,7 +9056,69 @@ class Compiler:
                 or self.shadowed_builtin(name,scope) or self.declared(name)):
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
+    def mizani_call(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("mizani","rescale")
+
+    def mizani_result(self,node:ast.AST,scope:Scope)->bool:
+        return self.mizani_call(node) or (isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.MIZANI_ARRAY)
+
+    def mizani_guard(self,node:ast.AST,scope:Scope)->None:
+        if scope.signature is not None:self.error(node,"mizani supports module scope only")
+        for name in ("len","float","print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"mizani projections require unshadowed len/float/print and __builtins__")
+
+    def mizani_number(self,node:ast.AST)->float:
+        literal=node;sign=1
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.USub,ast.UAdd)):
+            sign=-1 if isinstance(node.op,ast.USub) else 1;literal=node.operand
+        if not isinstance(literal,ast.Constant) or type(literal.value) not in (int,float):
+            self.error(node,"mizani requires bounded finite integral-valued numeric literals")
+        n=sign*literal.value
+        if not -1000000<=n<=1000000 or (type(n) is float and (not math.isfinite(n) or not n.is_integer())):
+            self.error(node,"mizani numeric literal outside bounded finite integral-valued range")
+        return float(n)
+
+    def mizani_array(self,node:ast.Call,scope:Scope)->Value:
+        self.mizani_guard(node,scope)
+        invalid="mizani requires rescale(literal list or numpy.array(literal list,dtype=numpy.float64),to=literal pair,_from=literal pair)"
+        if len(node.args)!=1 or len(node.keywords)!=2 or {k.arg for k in node.keywords}!={"to","_from"}:
+            self.error(node,invalid)
+        src=node.args[0]
+        if isinstance(src,ast.Call):
+            if (self.module_member(src.func)!=("numpy","array") or len(src.args)!=1 or len(src.keywords)!=1
+                    or src.keywords[0].arg!="dtype" or not isinstance(src.keywords[0].value,ast.Attribute)
+                    or self.module_member(src.keywords[0].value)!=("numpy","float64")):
+                self.error(src,invalid)
+            src=src.args[0]
+        if not isinstance(src,ast.List) or len(src.elts)>256:self.error(src,invalid)
+        values=[self.mizani_number(v) for v in src.elts]
+        ranges={}
+        for kw in node.keywords:
+            if not isinstance(kw.value,ast.Tuple) or len(kw.value.elts)!=2:self.error(kw,invalid)
+            ranges[kw.arg]=[self.mizani_number(v) for v in kw.value.elts]
+        a,b=ranges["_from"];c,d=ranges["to"]
+        if a>b:self.error(node,"mizani requires ascending or equal explicit input range")
+        encoded=', '.join(f"{v!r}_f64" for v in values)
+        self.needs_mizani=True
+        return Value(Type.MIZANI_ARRAY,f"py_mizani::Array::rescale(&[{encoded}], [{a!r}_f64, {b!r}_f64], [{c!r}_f64, {d!r}_f64], {self.location(node)})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.mizani_call(node):return self.mizani_array(node,scope)
+        if isinstance(node.func,ast.Name) and node.func.id in ("len","float") and len(node.args)==1:
+            arg=node.args[0]
+            if node.func.id=="len" and self.mizani_result(arg,scope):
+                self.mizani_guard(node,scope)
+                if node.keywords:self.error(node,"mizani length takes no keywords")
+                obj=self.require(self.expr(arg,scope),Type.MIZANI_ARRAY,arg)
+                return Value(Type.INT,f"({obj}).len()")
+            if node.func.id=="float" and isinstance(arg,ast.Subscript) and self.mizani_result(arg.value,scope):
+                self.mizani_guard(node,scope)
+                if node.keywords:self.error(node,"mizani scalar projection takes no keywords")
+                idx=self.cssselect2_index(arg.slice,-(1<<63),(1<<63)-1,"mizani scalar index")
+                obj=self.require(self.expr(arg.value,scope),Type.MIZANI_ARRAY,arg.value)
+                index="i64::MIN" if idx==-(1<<63) else f"{idx}_i64"
+                return Value(Type.FLOAT,f"({obj}).at({index}, {self.location(arg)})")
         if self.contourpy_chain(node):
             return self.contourpy_lines(node,scope)
         if (isinstance(node.func,ast.Name) and node.func.id in ("len","float") and len(node.args)==1
@@ -11856,6 +11953,8 @@ class Compiler:
                 self.error(node,"module annotations with contourpy require unshadowed __annotations__")
             if any(mod == "altair" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with altair require unshadowed __annotations__")
+            if any(mod == "mizani" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with mizani require unshadowed __annotations__")
             if any(mod == "palettable" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with palettable require unshadowed __annotations__")
             if any(mod == "seaborn" for mod, _ in self.imports.values()):
@@ -13832,6 +13931,7 @@ class Compiler:
                                          (self.needs_contourpy, "py_contourpy", "contourpy.rs"),
                                          (self.needs_kiwisolver, "py_kiwisolver", "kiwisolver.rs"),
                                          (self.needs_palettable, "py_palettable", "palettable.rs"),
+                                         (self.needs_mizani, "py_mizani", "mizani.rs"),
                                          (self.needs_cycler, "py_cycler", "cycler.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),

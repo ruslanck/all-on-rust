@@ -6033,6 +6033,43 @@ This product includes color specifications and designs developed by Cynthia Brew
 `native/palettable.rs` по точному файлу лицензии из эталонного wheel
 (SHA-256 `5234708d1b321285ceb71a1fa2475a8ea515226fa626cd3cd71cbee48e0db8d6`).
 
+## mizani: явное линейное масштабирование (0.14.6)
+
+```python
+from mizani.bounds import rescale
+
+result = rescale([-5.0, 0.0, 5.0, 10.0, 15.0], to=(0.0, 2.0), _from=(0.0, 10.0))
+print(len(result), float(result[0]), float(result[2]), float(result[-1]))
+# 5 0.0 1.0 2.0
+
+step = rescale([-1.0, 0.0, 1.0], to=(-2.0, 3.0), _from=(0.0, 0.0))
+print(float(step[0]), float(step[1]), float(step[2]))
+# -2.0 3.0 3.0
+```
+
+Ограниченный нативный адаптер принимает строго один позиционный плоский список
+из 0..256 литералов `int`/`float` или непосредственный `np.array` с таким списком
+и явным `dtype=np.float64`. Все числа — конечные целочисленные значения от
+−1 000 000 до +1 000 000, `bool` исключён, знак `-0.0` сохраняется. Оба
+именованных диапазона `to=(c,d)` и `_from=(a,b)` обязательны; это двухэлементные
+литеральные кортежи с теми же ограничениями. `a <= b`; выходной диапазон может
+быть возрастающим, убывающим или постоянным. Обрабатываются левое/правое
+ограничение, точные границы, и случай `a == b` (слева — `c`, на границе и справа
+— `d`, не середина). Результат — независимый неизменяемый массив Rust `Vec<f64>`.
+В исходном коде поддерживаются сохранённые результаты, псевдонимы, `len(result)`
+и явное `float(result[i])` с литеральным целым индексом i64 (в том числе
+отрицательным). Поддерживаются явные импорты `mizani.bounds` с псевдонимом или
+без, `from mizani import bounds` и `from mizani.bounds import rescale`.
+Вызовы работают на уровне модуля; без изменения результата, формата NumPy,
+срезов, произвольных массивов, иных функций, неявных диапазонов, NaN/Inf,
+нецелых входных значений или динамического Python. Сгенерированный Rust не
+загружает mizani, NumPy или Python runtime. Эталон Linux x86_64: CPython
+3.12.16, официальный mizani 0.14.6 wheel SHA-256
+`a3d3ec364018efaa0e259d530303576156bac7741faa66167c9b50aaf19c3d73`, NumPy
+2.5.5 SHA-256 `704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507`,
+pandas 3.1.2 и его зависимости (точные хеши в `tests/mizani_conformance.py`).
+
+
 ## cycler: конечный перебор одного свойства (0.12.1)
 
 ~~~python
@@ -8059,6 +8096,7 @@ python3 tests/altair_conformance.py --wheel-dir /path/to/verified/wheels --altai
 python3 tests/contourpy_conformance.py --wheel-dir /path/to/verified/wheels
 python3 tests/kiwisolver_conformance.py --reference /path/to/kiwisolver-1.4.9-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl --extracted /path/to/extracted-wheel
 python3 tests/palettable_conformance.py --reference /path/to/palettable-3.3.3-py2.py3-none-any.whl
+python3 tests/mizani_conformance.py --reference /directory/with/5/pinned/mizani/wheels
 python3 tests/cycler_conformance.py --reference /path/to/cycler-0.12.1-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory

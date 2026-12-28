@@ -5599,5 +5599,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 262,
+    "module": "mizani",
+    "filename": "262_mizani.py",
+    "expected_stdout": "5 0.0 1.0 2.0\n-2.0 3.0 3.0\n",
+    "notes": "Явные диапазоны и целочисленные float64-литералы; результаты только для чтения, значения ограничиваются границами исходного диапазона.",
+    "fixture_requirements": [],
+    "first_api": "Explicit bounded mizani.bounds.rescale to/_from, length and float index",
+    "distribution": "mizani",
+    "reference_version": "0.14.6",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 262,
+      "module": "mizani",
+      "source_sha256": "852126bfe6b63371bf0c2f86c9ae594db13bd6ddf8fce68486a9505f038807e6",
+      "compiler_sha256": "e2d66b0033c50d1a372599c393afa8692823291f422e6e9dedc18f7ec75934e5",
+      "rust_sha256": "ba06a6336d6201af6e6546ef350da5527ffa8030afd45cdf271e55fc5ede0f9e",
+      "stdout_sha256": "704fcb63e97e9a4b042c2dd69d4aa277834e9970ceb0e4fd1a164d3e1b092d11",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
