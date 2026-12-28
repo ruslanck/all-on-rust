@@ -2761,3 +2761,15 @@ point https://vega.github.io/schema/vega-lite/v6.4.1.json
 {'x': 'time', 'y': 'value'}
 time value 2
 ```
+
+## 264. patsy
+
+[264_patsy.py](264_patsy.py)
+
+Только формула 1 + x и одна числовая колонка; чтение матрицы с единичным столбцом.,
+
+```text
+3 3 2
+1.0 -2.5
+1.0 3.0
+```

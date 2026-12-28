@@ -129,6 +129,7 @@ class Type(Enum):
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
+    PATSY_MATRIX = ("patsy readonly design matrix", "py_patsy::Matrix")
     PLOTNINE_MAPPING = ("plotnine readonly aes mapping", "py_plotnine::Mapping")
     MIZANI_ARRAY = ("mizani readonly float64 array", "py_mizani::Array")
     PALETTABLE_PALETTE = ("palettable readonly RGB list", "py_palettable::Palette")
@@ -700,6 +701,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "kiwisolver": ModuleAdapter({}, {"Variable": 1, "Solver": 0}),
     "palettable": ModuleAdapter({"Set1_3": Value(Type.NONE, "()")}, {}),
     "mizani": ModuleAdapter({}, {"rescale": 3}),
+    "patsy": ModuleAdapter({}, {"dmatrix": 2}),
     "plotnine": ModuleAdapter({}, {"aes": 2}),
     "cycler": ModuleAdapter({}, {"cycler": 2}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
@@ -931,6 +933,7 @@ def capabilities() -> dict:
                 **({"required_use": '1..16 independent top-level workflows with only kiwisolver imports: named Variable(one literal ASCII identifier 1..64 bytes, starting ASCII letter) and named default Solver(); optional print(v.value()) before addConstraint and before updateVariables; one standalone s.addConstraint(v == ordinary nonbool signed int or integral finite float literal -1000000..1000000), standalone s.updateVariables(), required print(v.value()). Distinct public nonbuiltin names within each workflow; may reuse names in later groups. Native shared Variable state, initial +0.0, solved value visible only after updateVariables, preserves literal float negative zero. No dynamic values, aliases of objects, extra equations, strengths, edits, repeated updates, other uses or APIs.'} if name == "kiwisolver" else {}),
                 **({"required_use": 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'} if name == "palettable" else {}),
                 **({"required_use": 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'} if name == "mizani" else {}),
+                **({"required_use": "Strict patsy.dmatrix('1 + x', {'x':literal list}) or dmatrix('1 + x',data={'x':literal list}); exact formula literal, single x key, 0..256 flat ordinary signed int or finite float64 literals within +/-1000000, fractional/subnormal and signed zero preserved, no bool. Module scope, native readonly DesignMatrix subset and aliases, len(matrix), shape[signed literal i64 axis], float(matrix[signed literal i64 row,col]); [1.0,x] rows in input order and empty shape (0,2). No other formulas/options, dynamic/array input, categories, NaN/Inf, design_info, mutation, formatting/truth/identity/comparison of matrix, slices, other APIs or Python/Patsy/NumPy runtime"} if name == "patsy" else {}),
                 **({"required_use": 'Strict plotnine.aes(x=literal,y=literal): both keyword args in either order; ASCII identifier strings [A-Za-z_][A-Za-z0-9_]{0,63}. Module scope, read-only mapping and aliases, immediate or stored print/str/len/bool and literal x/y subscript. No positional/default/extra arguments, dynamic or nonidentifier values, mutation, iteration, unknown keys, comparisons/identity, rendering, other plotnine APIs or Python runtime'} if name == "plotnine" else {}),
                 **({"required_use": 'cycler(two positional arguments: literal printable ASCII key 0..128 bytes, inline list of 0..4096 literal printable ASCII strings 0..128 bytes each), module scope only. Native immutable snapshot, ordered values including duplicates, immediate or stored aliases, each direct for with a single ordinary name gets a fresh finite iterator and readonly one-key row snapshots. Cycler and rows support print/str, len/bool; row[literal printable ASCII key] returns str or KeyError. No dynamic input, tuple/kwargs/copy, slices/indices of Cycler, mutation, comparison/identity, iter/next/list conversion, multiple keys, arithmetic or other APIs'} if name == "cycler" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
@@ -1156,6 +1159,8 @@ class Scope:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.DASK_TASK:
             self.compiler.error(name,"cannot use dask values as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.PATSY_MATRIX:
+            self.compiler.error(name,"cannot use patsy matrix as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.PLOTNINE_MAPPING:
             self.compiler.error(name,"cannot use plotnine mapping as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.MIZANI_ARRAY:
@@ -1435,6 +1440,7 @@ class Compiler:
         self.needs_kiwisolver = False
         self.needs_palettable = False
         self.needs_mizani = False
+        self.needs_patsy = False
         self.needs_plotnine = False
         self.needs_cycler = False
         self.treelib_constructors=set()
@@ -2088,6 +2094,8 @@ class Compiler:
                 name="mizani"
             if binding[0] == "mizani" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"mizani imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "patsy" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"patsy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "plotnine" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"plotnine imports need a public ASCII name not shadowing builtins")
             if binding[0] == "cycler" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3192,6 +3200,12 @@ class Compiler:
             if self.seaborn_result(node.value,scope):
                 self.error(node,"seaborn palette requires two scalar indices or len")
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
+                    and self.patsy_result(node.value.value,scope)):
+                self.patsy_guard(node,scope)
+                idx=self.patsy_index(key)
+                obj=self.require(self.expr(node.value.value,scope),Type.PATSY_MATRIX,node.value.value)
+                return Value(Type.INT,f"({obj}).shape({idx}, {self.location(node)})")
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="shape"
                     and self.sklearn_result(node.value.value,scope)):
                 idx=self.sklearn_index(key,True)
                 obj=self.require(self.expr(node.value.value,scope),Type.SKLEARN_MATRIX,node.value.value)
@@ -3562,6 +3576,7 @@ class Compiler:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
         if value.kind==Type.DASK_TASK:self.error(node,"dask task truth is outside bounded subset")
+        if value.kind==Type.PATSY_MATRIX:self.error(node,"patsy matrix truth is unsupported")
         if value.kind==Type.MIZANI_ARRAY:self.error(node,"mizani array truth is unsupported")
         if value.kind==Type.CONTOURPY_LINES:self.error(node,"contourpy lines truth is unsupported")
         if value.kind==Type.ALTAIR_SPEC:self.error(node,"altair spec truth is unsupported")
@@ -3669,6 +3684,7 @@ class Compiler:
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
         if value.kind==Type.DASK_TASK:self.error(node,"dask task formatting is unsupported")
+        if value.kind==Type.PATSY_MATRIX:self.error(node,"patsy matrix formatting is unsupported")
         if value.kind==Type.MIZANI_ARRAY:self.error(node,"mizani array formatting is unsupported")
         if value.kind==Type.CONTOURPY_LINES:self.error(node,"contourpy lines formatting is unsupported")
         if value.kind==Type.ALTAIR_SPEC:self.error(node,"altair spec formatting is unsupported")
@@ -3907,6 +3923,7 @@ class Compiler:
         if any(v.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW) for v in (left,right)):self.error(node,"palettable list comparison and identity are unsupported")
         if any(v.kind in (Type.CYCLER,Type.CYCLER_ROW) for v in (left,right)):self.error(node,"cycler/row comparison and identity are unsupported")
         if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
+        if Type.PATSY_MATRIX in (left.kind,right.kind):self.error(node,"patsy matrix comparison and identity are unsupported")
         if Type.MIZANI_ARRAY in (left.kind,right.kind):self.error(node,"mizani array comparison and identity are unsupported")
         if Type.CONTOURPY_LINES in (left.kind,right.kind):self.error(node,"contourpy lines comparison and identity are unsupported")
         if Type.ALTAIR_SPEC in (left.kind,right.kind):self.error(node,"altair spec comparison and identity are unsupported")
@@ -9072,6 +9089,51 @@ class Compiler:
                 or self.shadowed_builtin(name,scope) or self.declared(name)):
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
+    def patsy_call(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("patsy","dmatrix")
+
+    def patsy_result(self,node:ast.AST,scope:Scope)->bool:
+        return self.patsy_call(node) or (isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.PATSY_MATRIX)
+
+    def patsy_guard(self,node:ast.AST,scope:Scope)->None:
+        if scope.signature is not None:self.error(node,"patsy supports module scope only")
+        for name in ("len","float","print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"patsy projections require unshadowed len/float/print and __builtins__")
+
+    def patsy_index(self,node:ast.AST)->str:
+        i=self.cssselect2_index(node,-(1<<63),(1<<63)-1,"patsy signed literal index")
+        return "i64::MIN" if i==-(1<<63) else f"{i}_i64"
+
+    def patsy_matrix(self,node:ast.Call,scope:Scope)->Value:
+        import struct
+        self.patsy_guard(node,scope)
+        invalid="patsy requires dmatrix('1 + x', {'x': bounded literal numeric list})"
+        if len(node.args)==2 and not node.keywords:
+            formula,data=node.args
+        elif len(node.args)==1 and len(node.keywords)==1 and node.keywords[0].arg=="data":
+            formula,data=node.args[0],node.keywords[0].value
+        else:self.error(node,invalid)
+        if not isinstance(formula,ast.Constant) or type(formula.value) is not str or formula.value!="1 + x":
+            self.error(formula,invalid)
+        if (not isinstance(data,ast.Dict) or len(data.keys)!=1 or not isinstance(data.keys[0],ast.Constant)
+                or type(data.keys[0].value) is not str or data.keys[0].value!="x" or not isinstance(src:=data.values[0],ast.List) or len(src.elts)>256):
+            self.error(data,invalid)
+        values=[]
+        for item in src.elts:
+            literal=item;sign=1
+            if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                sign=-1 if isinstance(item.op,ast.USub) else 1;literal=item.operand
+            if not isinstance(literal,ast.Constant) or type(literal.value) not in (int,float):
+                self.error(item,invalid)
+            n=literal.value if sign==1 else -literal.value
+            if not -1000000<=n<=1000000 or (type(n) is float and not math.isfinite(n)):
+                self.error(item,invalid)
+            bits=int.from_bytes(struct.pack(">d",float(n)),"big")
+            values.append(f"f64::from_bits(0x{bits:016x}_u64)")
+        self.needs_patsy=True
+        return Value(Type.PATSY_MATRIX,f"py_patsy::Matrix::from_column(&[{', '.join(values)}], {self.location(node)})")
+
     def mizani_call(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("mizani","rescale")
 
@@ -9137,6 +9199,21 @@ class Compiler:
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
         if self.module_member(node.func)==("plotnine","aes"):return self.plotnine_mapping(node,scope)
+        if self.patsy_call(node):return self.patsy_matrix(node,scope)
+        if isinstance(node.func,ast.Name) and node.func.id in ("len","float") and len(node.args)==1:
+            arg=node.args[0]
+            if node.func.id=="len" and self.patsy_result(arg,scope):
+                self.patsy_guard(node,scope)
+                if node.keywords:self.error(node,"patsy length takes no keywords")
+                obj=self.require(self.expr(arg,scope),Type.PATSY_MATRIX,arg)
+                return Value(Type.INT,f"({obj}).len()")
+            if node.func.id=="float" and isinstance(arg,ast.Subscript) and self.patsy_result(arg.value,scope):
+                self.patsy_guard(node,scope)
+                if node.keywords or not isinstance(arg.slice,ast.Tuple) or len(arg.slice.elts)!=2:
+                    self.error(node,"patsy projection requires float(matrix[row,col])")
+                row,col=[self.patsy_index(i) for i in arg.slice.elts]
+                obj=self.require(self.expr(arg.value,scope),Type.PATSY_MATRIX,arg.value)
+                return Value(Type.FLOAT,f"({obj}).at({row}, {col}, {self.location(arg)})")
         if self.mizani_call(node):return self.mizani_array(node,scope)
         if isinstance(node.func,ast.Name) and node.func.id in ("len","float") and len(node.args)==1:
             arg=node.args[0]
@@ -11986,6 +12063,8 @@ class Compiler:
                 self.error(node,"module annotations with contourpy require unshadowed __annotations__")
             if any(mod == "altair" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with altair require unshadowed __annotations__")
+            if any(mod == "patsy" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with patsy require unshadowed __annotations__")
             if any(mod == "plotnine" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with plotnine require unshadowed __annotations__")
             if any(mod == "mizani" for mod, _ in self.imports.values()):
@@ -13967,6 +14046,7 @@ class Compiler:
                                          (self.needs_kiwisolver, "py_kiwisolver", "kiwisolver.rs"),
                                          (self.needs_palettable, "py_palettable", "palettable.rs"),
                                          (self.needs_mizani, "py_mizani", "mizani.rs"),
+                                         (self.needs_patsy, "py_patsy", "patsy.rs"),
                                          (self.needs_plotnine, "py_plotnine", "plotnine.rs"),
                                          (self.needs_cycler, "py_cycler", "cycler.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),

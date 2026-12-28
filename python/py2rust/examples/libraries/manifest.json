@@ -5643,5 +5643,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 264,
+    "module": "patsy",
+    "filename": "264_patsy.py",
+    "expected_stdout": "3 3 2\n1.0 -2.5\n1.0 3.0\n",
+    "notes": "Только формула 1 + x и одна числовая колонка; чтение матрицы с единичным столбцом.,",
+    "fixture_requirements": [],
+    "first_api": "Explicit bounded patsy.dmatrix('1 + x', literal x column), len/shape/float scalar index",
+    "distribution": "patsy",
+    "reference_version": "1.0.3",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 264,
+      "module": "patsy",
+      "source_sha256": "628d917dba7f415b4e38e7cc115a2c7cfe5f70cfbf7ddca28e66bd3c0ee6b8e6",
+      "compiler_sha256": "6940c5948e37ad94865dc2965ec84e2b83840c6ebe9b1bf9075b110922bf60ce",
+      "rust_sha256": "9f43619e9bbfdfaf468ab9c803f3c26ce4cf52e4cb0294983a3f80f27a9ec3ef",
+      "stdout_sha256": "2f8005cafc649c79998c1e93602080aadbfed690e26f3e044a62a7bd4a433718",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

@@ -6070,6 +6070,46 @@ print(float(step[0]), float(step[1]), float(step[2]))
 pandas 3.1.2 и его зависимости (точные хеши в `tests/mizani_conformance.py`).
 
 
+## patsy: числовая дизайн-матрица с константой (1.0.3)
+
+```python
+from patsy import dmatrix
+matrix = dmatrix('1 + x', {'x': [-2.5, 0.0, 3]})
+print(len(matrix), matrix.shape[0], matrix.shape[1])
+print(float(matrix[0, 0]), float(matrix[0, 1]))
+print(float(matrix[-1, -2]), float(matrix[-1, -1]))
+```
+
+Результат:
+
+```text
+3 3 2
+1.0 -2.5
+1.0 3.0
+```
+
+Проверено ограниченное подмножество `patsy.dmatrix` с точной литеральной
+формулой `1 + x` и единственным ключом `x` в непосредственном словаре,
+второй аргумент позиционный или `data=`. Плоский литеральный список до 256
+элементов (включая пустой); обычные целые и конечные float64 в пределах
+±1000000, включая дробные значения, субнормальные и знаковый ноль. Нативно
+строятся строки `[1.0, x]` в исходном порядке без Python/NumPy runtime;
+пустому списку соответствует форма (0, 2). Доступ только к `len(matrix)`,
+`matrix.shape[литеральная знаковая ось i64]` и
+`float(matrix[литеральная строка i64, литеральный столбец i64])` на уровне
+модуля. Отрицательная индексация и ошибки границ сверены с NumPy; алиасы
+допустимы только для чтения. Бинарные значения должны совпадать точно,
+универсальная идентичность десятичного форматирования не заявляется.
+
+Другие формулы и выражения, вычисляемые данные, bool/NaN/Inf, категории,
+пропуски, матрицы NumPy/Pandas на входе, другие параметры, design_info,
+форматирование/сравнение/изменение всей матрицы, срезы и другие API не
+поддерживаются. Формула не исполняется и не передаётся Python eval.
+Эталон: официальный [Patsy 1.0.3](https://pypi.org/project/patsy/1.0.3/),
+NumPy 2.5.5, Packaging 26.2, CPython 3.12.16 Linux x86_64; Windows отдельно
+не проверен.
+
+
 ## plotnine: ограниченное чтение aesthetic mapping (0.15.9)
 
 ```python
@@ -8125,6 +8165,7 @@ python3 tests/kiwisolver_conformance.py --reference /path/to/kiwisolver-1.4.9-cp
 python3 tests/palettable_conformance.py --reference /path/to/palettable-3.3.3-py2.py3-none-any.whl
 python3 tests/mizani_conformance.py --reference /directory/with/5/pinned/mizani/wheels
 python3 tests/plotnine_conformance.py --reference /directory/with/17/pinned/plotnine/wheels --rustc /path/to/rustc
+python3 tests/patsy_conformance.py --reference /directory/with/3/pinned/patsy/wheels --rustc /path/to/rustc
 python3 tests/cycler_conformance.py --reference /path/to/cycler-0.12.1-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
