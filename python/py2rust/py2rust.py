@@ -160,6 +160,7 @@ class Type(Enum):
     TREELIB_CHILDREN = ("treelib child snapshot", "py_treelib::Children")
     EINOPS_MATRIX = ("einops transposed matrix", "py_einops::Matrix")
     SPARSE_DENSE = ("sparse reconstructed dense matrix", "py_sparse::Dense")
+    DASK_TASK = ("dask bounded deferred task", "py_dask::Task")
     NETWORKX_NEIGHBORS = ("networkx neighbor snapshot", "py_networkx::Neighbors")
     PATH_PARTS = ("pathlib tuple[str]", "py_pathlib::Parts")
     CSV_ROW = ("CSV list[str]", "py_csv::Row")
@@ -675,6 +676,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "einops": ModuleAdapter({}, {"rearrange": 2}),
     "opt_einsum": ModuleAdapter({}, {"contract": 3}),
     "sparse": ModuleAdapter({}, {"COO": 0}),
+    "dask": ModuleAdapter({}, {"delayed": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -894,6 +896,7 @@ def capabilities() -> dict:
                 **({"required_use": 'rearrange(one direct numpy.array(literal rectangular H×W signed64 integer list,dtype=direct numpy module int64), exact positional literal pattern "h w -> w h"), H/W1..16, ordinary signed64 integer literals with optional single unary +/-, no bool/float/dynamic/source arrays, no options. Native exact transpose by row-column permutation. Read-only result/aliases, len, shape[signed literal axis 0/1/-1/-2] and int(result[signed literal row,col each -16..15]) only, unshadowed len/int. No general ndarray, other patterns/axis lengths/options/methods, raw NumPy scalar, whole-matrix formatting, mutation, external runtime/I/O/network'} if name == "einops" else {}),
                 **({"required_use": 'immediate float(contract(exact positional literal pattern "i,i->", two direct numpy.array(literal flat list of finite integral-valued float64 cells -1000000..1000000,dtype=direct numpy module float64))) or contract(...).item(), zero item args, unshadowed float builtin. Both lists equal length0..256; ordinary float literals with optional single unary +/-, signed zero accepted; no int/bool, fractional/NaN/Inf/dynamic cells, stored arrays or scalar ndarray, options/other pattern. Native exact bounded integer products/sum then binary64 conversion for multi/empty, direct IEEE binary64 product for one element preserves signed zero; positive zero for multi/empty zero sum, bit-exact reference numerical result (ordinary float, decimal text identity not claimed beyond stable golden). No general ndarray, einsum planner/other patterns/options, external runtime/I/O/network'} if name == "opt_einsum" else {}),
                 **({"required_use": 'immediate COO.from_numpy(one direct numpy.array(literal rectangular H×W signed64 integer list,dtype=direct numpy module int64)).todense(), zero arguments to todense, no kwargs. H/W1..16, ordinary signed64 integer literals with optional single unary +/-, no bool/float/dynamic/source arrays. Default zero fill only, native construction of sparse row/column/value coordinates for nonzero entries and separate zero-filled dense reconstruction. Read-only result/aliases, len, shape[signed literal axis 0/1/-1/-2] and int(result[signed literal row,col each -16..15]) only, unshadowed len/int. No stored COO, custom fill/idx_dtype, other sparse formats/methods/options, raw NumPy scalar, whole-matrix formatting, mutation, external runtime/I/O/network'} if name == "sparse" else {}),
+                **({"required_use": 'delayed(direct named top-level plain typed function)(one positional ordinary signed integer literal -1000000..1000000) module scope only; function has one public required ordinary named int parameter and -> int return, exactly one return parameter + signed ordinary integer literal -1000000..1000000, no decorators/defaults/posonly/kwonly/varargs/generics/async/other operations or statements. Optional one unary +/- on integer literals, no bool/dynamic/aliased callable or kwargs. Native immutable deferred Task stores input and literal operation, computes only explicit .compute(scheduler="synchronous"), no positional/other args, read-only stored task/aliases or immediate and repeated compute; ordinary int result. No task formatting/truth/comparison, arbitrary callbacks, dynamic Python execution, Dask runtime/planner/other scheduler, serialization/files/network'} if name == "dask" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1115,6 +1118,8 @@ class Scope:
             self.compiler.error(name, "cannot use immutables.Map as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind == Type.RPDS_MAP:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.DASK_TASK:
+            self.compiler.error(name,"cannot use dask values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.SPARSE_DENSE:
             self.compiler.error(name,"cannot use sparse values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.EINOPS_MATRIX:
@@ -1368,6 +1373,7 @@ class Compiler:
         self.needs_einops = False
         self.needs_opt_einsum = False
         self.needs_sparse = False
+        self.needs_dask = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
         self.treelib_mutation_count=0
@@ -2025,6 +2031,8 @@ class Compiler:
                 name="llvmlite"
             if binding==("skimage","<root>") and alias.name=="skimage.color" and not alias.asname:
                 name="skimage"
+            if binding[0] == "dask" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"dask imports need a public ASCII name not shadowing builtins")
             if binding[0] == "sparse" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"sparse imports need a public ASCII name not shadowing builtins")
             if binding[0] == "opt_einsum" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3328,6 +3336,7 @@ class Compiler:
         if value.kind == Type.DRAWSVG_DRAWING:
             self.error(node,"drawsvg Drawing truth is unsupported")
         s = value.text
+        if value.kind==Type.DASK_TASK:self.error(node,"dask task truth is outside bounded subset")
         if value.kind==Type.SPARSE_DENSE:self.error(node,"sparse matrix truth is outside bounded subset")
         if value.kind==Type.EINOPS_MATRIX:self.error(node,"einops matrix truth is outside bounded subset")
         if value.kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):self.error(node,"treelib object truth is outside bounded subset")
@@ -3423,6 +3432,7 @@ class Compiler:
             self.error(node, "immutables.Map object formatting is unsupported")
         if value.kind == Type.RPDS_MAP:
             self.error(node, "rpds.HashTrieMap object formatting is unsupported")
+        if value.kind==Type.DASK_TASK:self.error(node,"dask task formatting is unsupported")
         if value.kind==Type.SPARSE_DENSE:self.error(node,"sparse matrix formatting is unsupported")
         if value.kind==Type.EINOPS_MATRIX:self.error(node,"einops matrix formatting is unsupported")
         if value.kind in (Type.TREELIB_TREE,Type.TREELIB_NODE,Type.TREELIB_CHILDREN):self.error(node,"treelib object formatting is unsupported")
@@ -3645,6 +3655,7 @@ class Compiler:
             self.error(node, "immutables.Map comparison and membership are unsupported")
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
+        if Type.DASK_TASK in (left.kind,right.kind):self.error(node,"dask task comparison and identity are unsupported")
         if Type.SPARSE_DENSE in (left.kind,right.kind):self.error(node,"sparse matrix comparison and identity are unsupported")
         if Type.EINOPS_MATRIX in (left.kind,right.kind):self.error(node,"einops matrix comparison and identity are unsupported")
         if any(v.kind in (Type.TREELIB_TREE,Type.TREELIB_CHILDREN) for v in (left,right)):
@@ -8186,6 +8197,32 @@ class Compiler:
     def networkx_graph(self,node:ast.AST,scope:Scope)->bool:
         return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.NETWORKX_GRAPH
 
+    def dask_task(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and isinstance(node.func,ast.Call) and self.module_member(node.func.func)==("dask","delayed")
+    def dask_result(self,node:ast.AST,scope:Scope)->bool:
+        return self.dask_task(node) or (isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.DASK_TASK)
+    def dask_int(self,node:ast.AST)->int:
+        return self.cssselect2_index(node,-1000000,1000000,"dask bounded integer")
+    def dask_callback(self,node:ast.AST,scope:Scope)->int:
+        invalid="dask delayed requires a direct plain typed named int function with exactly return parameter + bounded signed literal"
+        if (scope.signature is not None or not isinstance(node,ast.Name) or node.id not in self.functions
+                or self.declared("int") or self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or "int" in self.main_builtin_stores or self.shadowed_builtin("int",scope)):
+            self.error(node,invalid)
+        fn=self.functions[node.id];f=fn.node;args=f.args
+        if (not isinstance(f,ast.FunctionDef) or f.decorator_list or getattr(f,"type_params",[])
+                or args.posonlyargs or len(args.args)!=1 or args.defaults or args.kwonlyargs or args.kw_defaults
+                or args.vararg or args.kwarg or not self.public_record_name(f.name) or f.name in vars(builtins)):
+            self.error(node,invalid)
+        arg=args.args[0]
+        if (not self.public_record_name(arg.arg) or arg.arg in vars(builtins)
+                or not all(isinstance(a,ast.Name) and a.id=="int" for a in (arg.annotation,f.returns))
+                or len(f.body)!=1 or not isinstance(ret:=f.body[0],ast.Return)
+                or not isinstance(op:=ret.value,ast.BinOp) or not isinstance(op.op,ast.Add)
+                or not isinstance(op.left,ast.Name) or op.left.id!=arg.arg):
+            self.error(node,invalid)
+        return self.dask_int(op.right)
+
     def sparse_roundtrip(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr=="todense"
                 and isinstance(coo:=node.func.value,ast.Call) and isinstance(coo.func,ast.Attribute)
@@ -8521,6 +8558,21 @@ class Compiler:
             self.error(node,"numexpr projections require unshadowed float/len builtins")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Attribute) and node.func.attr=="compute"
+                and self.dask_result(node.func.value,scope)):
+            if (scope.signature is not None or node.args or len(node.keywords)!=1
+                    or node.keywords[0].arg!="scheduler" or not isinstance(s:=node.keywords[0].value,ast.Constant)
+                    or type(s.value) is not str or s.value!="synchronous"):
+                self.error(node,"dask compute requires exact scheduler='synchronous' at module scope")
+            obj=self.require(self.expr(node.func.value,scope),Type.DASK_TASK,node.func.value)
+            return Value(Type.INT,f"({obj}).compute()")
+        if self.dask_task(node):
+            inner=node.func
+            if (scope.signature is not None or len(node.args)!=1 or node.keywords or len(inner.args)!=1 or inner.keywords):
+                self.error(node,"dask requires delayed(named typed function)(one bounded literal integer)")
+            delta=self.dask_callback(inner.args[0],scope);value=self.dask_int(node.args[0])
+            self.needs_dask=True
+            return Value(Type.DASK_TASK,f"py_dask::Task::new({value}_i128, {delta}_i128, {self.location(node)})")
         if (isinstance(node.func,ast.Name) and node.func.id in ("int","len") and len(node.args)==1 and not node.keywords
                 and (self.sparse_result(node.args[0],scope) or
                      (isinstance(arg:=node.args[0],ast.Subscript) and self.sparse_result(arg.value,scope)))):
@@ -10174,6 +10226,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("dask","delayed"):
+            self.error(node,"dask requires delayed(named typed function)(one bounded literal integer)")
         if binding==("sparse","COO"):
             self.error(node,"sparse requires immediate COO.from_numpy(literal int64 matrix).todense()")
         if binding==("opt_einsum","contract"):
@@ -11260,6 +11314,8 @@ class Compiler:
                 self.error(node,"module annotations with icalendar require an unshadowed __annotations__")
             if any(mod == "feedparser" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with feedparser require an unshadowed __annotations__")
+            if any(mod == "dask" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with dask require unshadowed __annotations__")
             if any(mod == "sparse" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with sparse require an unshadowed __annotations__")
             if any(mod == "opt_einsum" for mod, _ in self.imports.values()):
@@ -13143,6 +13199,7 @@ class Compiler:
                                          (self.needs_einops, "py_einops", "einops.rs"),
                                          (self.needs_opt_einsum, "py_opt_einsum", "opt_einsum.rs"),
                                          (self.needs_sparse, "py_sparse", "sparse.rs"),
+                                         (self.needs_dask, "py_dask", "dask.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),

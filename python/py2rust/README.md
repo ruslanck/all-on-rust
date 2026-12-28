@@ -5955,6 +5955,20 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## Dask: ограниченная отложенная операция сложения (2026.11.0)
+
+~~~python
+from dask import delayed
+def inc(x: int) -> int:
+    return x + 1
+t = delayed(inc)(4)
+print(t.compute(scheduler="synchronous"))
+~~~
+
+Только delayed(непосредственно именованная обычная верхнеуровневая типизированная функция)(один позиционный целочисленный литерал от -1000000 до 1000000) на уровне модуля; один обязательный обычный публичный параметр с точной аннотацией int и возврат int, единственный return параметр + знаковый целочисленный литерал от -1000000 до 1000000. Без декораторов/defaults/posonly/kwonly/varargs/generics/async, других операций/инструкций, bool/выражений/динамических аргументов/псевдонимов callable и kwargs. Нативная неизменяемая отложенная структура сохраняет вход и операцию, вычисляет только при явном .compute(scheduler="synchronous") без других аргументов; сохранение/псевдонимы задачи, непосредственная форма и повторные вычисления, обычный int результата. Без вывода/правды/сравнений задачи, произвольных callbacks, динамического исполнения Python, Dask runtime/планировщика/других scheduler, сериализации/файлов/сети.
+
+Эталон: официальный [Dask 2026.11.0](https://pypi.org/project/dask/2026.11.0/) wheel и проверенные версии зависимостей этой части API, CPython 3.12.16 Linux x86_64: dask-2026.11.0-py3-none-any.whl SHA-256 3d826d9448c6834ccd1e0a9c932caa249e5a138aee254db791a0153c0a357f6d, click-8.5.1-py3-none-any.whl SHA-256 8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37, cloudpickle-3.1.3-py3-none-any.whl SHA-256 1654f4f18e416447210a63c5c25a135d65a292156aa5fa519dfa4baf7726dddb, fsspec-2026.9.0-py3-none-any.whl SHA-256 8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f, packaging-26.2-py3-none-any.whl SHA-256 5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e, partd-1.4.2-py3-none-any.whl SHA-256 978e4ac767ec4ba5b86c6eaa52e5a2a3bc748a2ca839e8cc798f1cc6ce6efb0f, pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426, toolz-1.2.0-py3-none-any.whl SHA-256 890f820b1cb8152785aaf9386d8707770110809035800985ca65cb24ce1120ef, locket-1.0.0-py2.py3-none-any.whl SHA-256 b6c819a722f7b6bd955b80781788e4a66a55628b858d347536b7e81325a3a5e3. Условная зависимость importlib_metadata (Python <3.12) и её zipp не используются в данном эталонном запуске. Нативное исполнение без Python или сторонних crate. Windows не проверен.
+
 ## sparse: ограниченное координатное восстановление матрицы (0.19.3)
 
 ~~~python
@@ -7777,6 +7791,7 @@ python3 tests/xarray_conformance.py --wheel-dir /path/to/verified/wheels --xarra
 python3 tests/einops_conformance.py --wheel-dir /path/to/verified/wheels --einops-reference-dir /path/to/verified/einops --numpy-reference-dir /path/to/verified/numpy
 python3 tests/opt_einsum_conformance.py --wheel-dir /path/to/verified/wheels --opt-einsum-reference-dir /path/to/verified/opt_einsum --numpy-reference-dir /path/to/verified/numpy
 python3 tests/sparse_conformance.py --wheel-dir /path/to/verified/wheels --sparse-reference-dir /path/to/verified/sparse --numpy-reference-dir /path/to/verified/numpy --numba-reference-dir /path/to/verified/numba --llvmlite-reference-dir /path/to/verified/llvmlite
+python3 tests/dask_conformance.py --wheel-dir /path/to/verified/wheels --dask-reference-dir /path/to/verified/dask --click-reference-dir /path/to/verified/click --cloudpickle-reference-dir /path/to/verified/cloudpickle --fsspec-reference-dir /path/to/verified/fsspec --packaging-reference-dir /path/to/verified/packaging --partd-reference-dir /path/to/verified/partd --pyyaml-reference-dir /path/to/verified/pyyaml --toolz-reference-dir /path/to/verified/toolz --locket-reference-dir /path/to/verified/locket
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

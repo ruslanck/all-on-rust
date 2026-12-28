@@ -5379,5 +5379,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 252,
+    "module": "dask",
+    "filename": "252_dask.py",
+    "expected_stdout": "5\n",
+    "notes": "Поддержан строго статический, синхронный сценарий целочисленного сложения; не полный планировщик Dask.",
+    "fixture_requirements": [],
+    "first_api": "Strict native delayed(plain typed integer add)(literal).compute(scheduler='synchronous')",
+    "distribution": "dask",
+    "reference_version": "2026.11.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 252,
+      "module": "dask",
+      "source_sha256": "d9bdca5f092bd391653f5758c16381f677573b73ba3d7089924fdafda97bb4a9",
+      "compiler_sha256": "91a3b03ed332180eafaf6afd478904798ba548c608e3c1967527c35afc4af666",
+      "rust_sha256": "78d9a6f37face8bc86cf06715c2dc8a5ade2e43be1a07e14d85187f5c0d46b3b",
+      "stdout_sha256": "f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
