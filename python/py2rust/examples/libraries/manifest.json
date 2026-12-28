@@ -5775,5 +5775,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 270,
+    "module": "fsspec",
+    "filename": "270_fsspec.py",
+    "expected_stdout": "b'Hello, Rust!'\nb'updated'\n7\n",
+    "notes": "Только файловая система memory с поддерживаемыми простыми путями и bytes; локальные файлы и сеть не используются.",
+    "fixture_requirements": [],
+    "first_api": "Bounded default memory filesystem root-file pipe overwrite and cat/len",
+    "distribution": "fsspec",
+    "reference_version": "2026.9.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 270,
+      "module": "fsspec",
+      "source_sha256": "57552ea3532d82bf0697c348c9dc7c507b772f7456cfd2ae4555c41d60486385",
+      "compiler_sha256": "b678db1f00bca3bf419923f247ec271fb17dc1a693e492af724ebf9bcbaf1888",
+      "rust_sha256": "e6eb7309aa59de42b3d76914ae962ebc55e0602345d72d7e36e394cb9abf36f9",
+      "stdout_sha256": "ce1bf06aa4d43635a2c2c02d6648eb9ef1f5085e8b2de73e419b875669693e0d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

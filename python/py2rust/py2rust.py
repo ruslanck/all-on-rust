@@ -639,6 +639,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "netCDF4": ModuleAdapter({}, {"Dataset": 2}),
     "numcodecs": ModuleAdapter({}, {"Zlib": 1}),
     "zarr": ModuleAdapter({}, {"zeros": 1, "open_array": 1}),
+    "fsspec": ModuleAdapter({}, {"filesystem": 1}),
     "h5py": ModuleAdapter({}, {"File": 2}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
     "xlrd": ModuleAdapter({}, {"open_workbook": 1}),
@@ -872,6 +873,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: d=Document(); p=d.add_paragraph(literal str); print(p.text); b=io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text0..256 XML-compatible scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, no ASCII controls/DEL/C1 or surrogate/FFFE/FFFF. Empty paragraph zero runs, nonempty one run, exact Unicode text/space preservation/XML escaping. Genuine canonical DOCX stored ZIP32 3 OPC parts and fixed default section, exact CRC/offsets; print paragraph text and Base64 semantic document/paragraph/run parity not byte/style/metadata identity. No arbitrary DOCX loading/state/markup/other formatting/macros/hyperlinks/resources/files/network"} if name == "docx" else {}),
                 **({"required_use": "1..16 complete top-level nine-statement sequences only: b=io.BytesIO(); f=h5py.File(b,'w',libver='earliest'); d=f.create_dataset('data',data=literal list of 0..256 signed int32, dtype='<i4',track_times=False); print(d[:].tolist()); f.close(); print(len(b.getvalue())) or print(base64.b64encode(b.getvalue()).decode('ascii')); f=h5py.File(b,'r',libver='earliest'); print(f['data'][:].tolist()); f.close(). Distinct public ASCII nonbuiltin nonimport names, direct/module imported aliases, no other statements or imports except h5py/io/base64. True canonical HDF5 v0, one contiguous fixed-size little-endian int32 dataset, real encoded bytes and strict canonical readback. No paths, arbitrary input HDF5, dynamic data, aliases of file/dataset/buffer objects, other names/dtypes, chunking/compression, multiple datasets, external links, other API, I/O or runtime dependencies."} if name == "h5py" else {}),
+                **({"required_use": "Top-level only, 1..16 named default filesystem('memory') constructors with shared memory, direct/module aliases and rebind, 1..256 separate pipe(literal path,literal bytes 0..4096) overwrite or print(cat(literal path)) / print(len(cat(literal path))). Path is optional memory:// prefix and boundary slashes around a single 1..128 ASCII root filename starting alphanumeric and containing only alphanumeric, underscore, hyphen or dot; total path length <=256. Up to 16 distinct stored files. Exact case-sensitive normalized path and FileNotFoundError for absent leaf. No file-handle aliases, stored cat bytes, directories, glob, lists, options, other backend/protocol, host I/O, network or Python runtime."} if name == "fsspec" else {}),
                 **({"required_use": "1..16 complete top-level nine-statement sequences: s=MemoryStore(); a=zeros(shape=(N,),dtype='int32',chunks=(C,),store=s,zarr_format=3,codecs=[BytesCodec(endian='little')]); print(a[:].tolist()); a[:]=literal flat list of N signed int32; print(a[:].tolist()); print(a.nbytes_stored()); print(a.nchunks_initialized); b=open_array(s,mode='r',zarr_format=3); print(b[:].tolist()). Optional four-statement overwrite: a[:]=another literal N int32 list; print(b[:].tolist()); print(b.nbytes_stored()); print(b.nchunks_initialized). N0..256,C1..256, distinct public ASCII nonbuiltin nonimport names; explicit from zarr.storage import MemoryStore and from zarr.codecs import BytesCodec, direct/module aliases for zeros/open_array. True canonical Zarr v3 root MemoryStore, regular uncompressed little-endian int32 chunks, zero fill/chunk deletion and padded edge, actual canonical decode and shared read-only reopened view. No dynamic values/aliases of store or arrays, compression, external stores, arbitrary files, other slices/options/APIs, Python/FFI/runtime dependency."} if name == "zarr" else {}),
                 **({"required_use": "1..16 complete top-level twelve-statement sequences: f=Dataset('data.nc','w',format='NETCDF4',memory=0); f.createDimension('x',n) fixed ordinary int literal n1..256; v=f.createVariable('x','i4',('x',)); v[:]=literal flat list of n signed int32; v.set_auto_mask(False); print(v[:].tolist()); blob=f.close(); f=Dataset('data.nc','r',memory=blob); v=f['x']; v.set_auto_mask(False); print(v[:].tolist()); f.close(). Distinct simple public ASCII nonbuiltin nonimport names; direct/module import aliases, only netCDF4 imports. Genuine canonical NetCDF4/HDF5 v0 with fixed coordinate dimension/variable x, true encoded bytes and strict canonical readback. Semantic projections only, not physical byte identity to libnetcdf; no byte/length/Base64 projection, arbitrary files, filesystem I/O, dynamic data/length, zero/unlimited dimensions, aliases of dataset/variable/blob, other variables/dtypes, masking, compression or other API and no Python/FFI/runtime dependency."} if name == "netCDF4" else {}),
                 **({"required_use": "1..16 complete top-level ten-statement sequences: b=io.BytesIO(); f=h5netcdf.File(b,'w',libver='earliest',track_order=False); f.dimensions['x']=literal n 1..256; d=f.create_variable('x',('x',),data=literal list of exactly n signed int32, dtype='<i4',track_times=False); print(d[:].tolist()); f.close(); print(len(b.getvalue())) or print(base64.b64encode(b.getvalue()).decode('ascii')); f=h5netcdf.File(b,'r',libver='earliest',track_order=False); print(f['x'][:].tolist()); f.close(). Distinct public ASCII nonbuiltin nonimport names; direct/module import aliases; only h5netcdf/io/base64 imports. Genuine canonical NetCDF4/HDF5 v0 with fixed coordinate dimension/variable x, true encoded bytes and strict canonical readback. No paths, arbitrary input files, dynamic lengths/data, zero/unlimited dimensions, aliases of file/dataset/buffer objects, other variables/dtypes, chunking/compression, multiple datasets, external links, other API, I/O or runtime dependencies."} if name == "h5netcdf" else {}),
@@ -1386,6 +1388,7 @@ class Compiler:
         self.needs_h5netcdf = False
         self.needs_netcdf4 = False
         self.needs_zarr = False
+        self.needs_fsspec = False
         self.needs_h5py = False
         self.needs_openpyxl = False
         self.needs_fpdf = False
@@ -2313,6 +2316,8 @@ class Compiler:
                 self.error(alias,"h5py imports need a public ASCII name not shadowing builtins")
             if binding[0] == "numcodecs" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"numcodecs imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "fsspec" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"fsspec imports need a public ASCII name not shadowing builtins")
             if binding[0] == "zarr" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"zarr imports need a public ASCII name not shadowing builtins")
             if binding[0] == "netCDF4" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -10888,6 +10893,8 @@ class Compiler:
             self.error(node,"docx Document requires complete top-level DOCX output sequence")
         if binding == ("h5py","File"):
             self.error(node,"h5py File requires complete top-level canonical HDF5 output sequence")
+        if binding == ("fsspec","filesystem"):
+            self.error(node,"fsspec requires top-level memory filesystem operations")
         if binding in {("zarr","zeros"),("zarr","open_array"),("zarr","<MemoryStore>"),("zarr","<BytesCodec>")}:
             self.error(node,"zarr requires complete top-level canonical memory store sequence")
         if binding == ("netCDF4","Dataset"):
@@ -13549,6 +13556,78 @@ class Compiler:
         self.needs_h5py=True
         return out
 
+    def fsspec_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and self.module_member(n.func)==("fsspec","filesystem")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod!="fsspec" for mod,_ in self.imports.values())):
+            self.error(calls[0],"fsspec requires only top-level memory operations and fsspec imports")
+        seen_operation=False
+        for st in tree.body:
+            if isinstance(st,(ast.Import,ast.ImportFrom)):
+                if seen_operation:self.error(st,"fsspec requires imports before memory operations")
+            elif not (st is tree.body[0] and isinstance(st,ast.Expr) and isinstance(st.value,ast.Constant) and type(st.value.value) is str):
+                seen_operation=True
+        if not 2<=len(main_nodes)<=272:
+            self.error(calls[0],"fsspec requires 1..16 constructors and 1..256 operations")
+        for builtin in ("print","len","__builtins__"):
+            if self.declared(builtin) or self.shadowed_builtin(builtin,scope) or builtin in self.main_builtin_stores:
+                self.error(calls[0],"fsspec requires unshadowed print, len and builtins")
+        def name(node,value):return isinstance(node,ast.Name) and node.id==value
+        handles={};paths=set();ctor_count=0;op_count=0
+        out=["let memory=py_fsspec::MemoryFs::new();"]
+        def operation(node,method,argc):
+            if (not isinstance(node,ast.Call) or not isinstance(node.func,ast.Attribute)
+                    or node.func.attr!=method or not isinstance(node.func.value,ast.Name)
+                    or node.func.value.id not in handles or len(node.args)!=argc or node.keywords):
+                self.error(node,"fsspec requires named memory filesystem ."+method+" with exact positional arguments")
+            p=node.args[0]
+            if not isinstance(p,ast.Constant) or type(p.value) is not str:
+                self.error(node,"fsspec path must be a literal root filename")
+            raw=p.value;leaf=raw.removeprefix("memory://").strip("/")
+            if (len(raw)>256 or not leaf or len(leaf)>128 or not leaf.isascii()
+                    or not leaf[0].isalnum() or not all(c.isalnum() or c in "_.-" for c in leaf)):
+                self.error(node,"fsspec path must be an ASCII root filename of length 1..128 (optional memory:// and boundary slashes)")
+            return handles[node.func.value.id],rust_string(raw),leaf
+        for st in main_nodes:
+            if isinstance(st,ast.Assign):
+                if (len(st.targets)!=1 or not isinstance(t:=st.targets[0],ast.Name)
+                        or not self.public_record_name(t.id) or t.id in vars(builtins) or self.declared(t.id)
+                        or not isinstance(v:=st.value,ast.Call) or self.module_member(v.func)!=("fsspec","filesystem")
+                        or len(v.args)!=1 or v.keywords or not isinstance(arg:=v.args[0],ast.Constant) or arg.value!="memory"):
+                    self.error(st,"fsspec requires exact filesystem('memory') assigned to a public nonbuiltin nonimport name")
+                ctor_count+=1
+                if ctor_count>16:self.error(st,"fsspec permits at most 16 constructors")
+                h=f"fsspec_handle_{ctor_count}";handles[t.id]=h
+                out.append(f"let {h}=memory.clone();")
+                continue
+            if not isinstance(st,ast.Expr) or not isinstance(v:=st.value,ast.Call):
+                self.error(st,"fsspec requires separate pipe or print(cat) operations")
+            op_count+=1
+            if op_count>256:self.error(st,"fsspec permits at most 256 operations")
+            if name(v.func,"print"):
+                if len(v.args)!=1 or v.keywords:self.error(st,"fsspec print requires exactly one argument")
+                x=v.args[0];length=False
+                if isinstance(x,ast.Call) and name(x.func,"len"):
+                    if len(x.args)!=1 or x.keywords:self.error(st,"fsspec len requires exactly one cat argument")
+                    x=x.args[0];length=True
+                h,p,_=operation(x,"cat",1)
+                val=f"{h}.cat({p},{self.location(x)})"
+                val+=".len().to_string()" if length else ".text()"
+                out.append(f'py_rt::print(&[{val}]," ","\\n");')
+            else:
+                h,p,leaf=operation(v,"pipe",2)
+                data=v.args[1]
+                if not isinstance(data,ast.Constant) or type(data.value) is not bytes or len(data.value)>4096:
+                    self.error(st,"fsspec pipe requires literal bytes of length 0..4096")
+                paths.add(leaf)
+                if len(paths)>16:self.error(st,"fsspec permits at most 16 stored root files")
+                payload="".join(f"\\x{x:02x}" for x in data.value)
+                out.append(f'{h}.pipe({p},b"{payload}",{self.location(v)});')
+        if not ctor_count or not op_count:self.error(calls[0],"fsspec requires at least one memory constructor and operation")
+        self.needs_fsspec=True;self.needs_bytes=True
+        return out
+
     def zarr_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
         members={('zarr','zeros'),('zarr','open_array'),('zarr','<MemoryStore>'),('zarr','<BytesCodec>')}
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and self.module_member(n.func) in members]
@@ -14359,12 +14438,13 @@ class Compiler:
         h5netcdf_body = self.h5netcdf_main(tree,main_nodes,scope)
         netcdf4_body = self.netcdf4_main(tree,main_nodes,scope)
         zarr_body = self.zarr_main(tree,main_nodes,scope)
+        fsspec_body = self.fsspec_main(tree,main_nodes,scope)
         h5py_body = self.h5py_main(tree,main_nodes,scope)
         docx_body = self.docx_main(tree,main_nodes,scope)
         pptx_body = self.pptx_main(tree,main_nodes,scope)
         odf_body = self.odf_main(tree,main_nodes,scope)
         kiwisolver_body = self.kiwisolver_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and fsspec_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,fsspec_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -14453,6 +14533,7 @@ class Compiler:
                                          (self.needs_h5netcdf, "py_h5netcdf", "h5netcdf.rs"),
                                          (self.needs_netcdf4, "py_netcdf4", "netcdf4.rs"),
                                          (self.needs_zarr, "py_zarr", "zarr.rs"),
+                                         (self.needs_fsspec, "py_fsspec", "fsspec.rs"),
                                          (self.needs_h5py, "py_h5py", "h5py.rs"),
                                          (self.needs_docx, "py_docx", "docx.rs"),
                                          (self.needs_pptx, "py_pptx", "pptx.rs"),

@@ -2835,3 +2835,15 @@ time value 2
 ```text
 True
 ```
+
+## 270. fsspec
+
+[270_fsspec.py](270_fsspec.py)
+
+Только файловая система memory с поддерживаемыми простыми путями и bytes; локальные файлы и сеть не используются.
+
+```text
+b'Hello, Rust!'
+b'updated'
+7
+```
