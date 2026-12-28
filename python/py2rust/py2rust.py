@@ -637,6 +637,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "xlwt": ModuleAdapter({}, {"Workbook": 0}),
     "h5netcdf": ModuleAdapter({}, {"File": 2}),
     "netCDF4": ModuleAdapter({}, {"Dataset": 2}),
+    "zarr": ModuleAdapter({}, {"zeros": 1, "open_array": 1}),
     "h5py": ModuleAdapter({}, {"File": 2}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
     "xlrd": ModuleAdapter({}, {"open_workbook": 1}),
@@ -870,6 +871,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: d=Document(); p=d.add_paragraph(literal str); print(p.text); b=io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text0..256 XML-compatible scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, no ASCII controls/DEL/C1 or surrogate/FFFE/FFFF. Empty paragraph zero runs, nonempty one run, exact Unicode text/space preservation/XML escaping. Genuine canonical DOCX stored ZIP32 3 OPC parts and fixed default section, exact CRC/offsets; print paragraph text and Base64 semantic document/paragraph/run parity not byte/style/metadata identity. No arbitrary DOCX loading/state/markup/other formatting/macros/hyperlinks/resources/files/network"} if name == "docx" else {}),
                 **({"required_use": "1..16 complete top-level nine-statement sequences only: b=io.BytesIO(); f=h5py.File(b,'w',libver='earliest'); d=f.create_dataset('data',data=literal list of 0..256 signed int32, dtype='<i4',track_times=False); print(d[:].tolist()); f.close(); print(len(b.getvalue())) or print(base64.b64encode(b.getvalue()).decode('ascii')); f=h5py.File(b,'r',libver='earliest'); print(f['data'][:].tolist()); f.close(). Distinct public ASCII nonbuiltin nonimport names, direct/module imported aliases, no other statements or imports except h5py/io/base64. True canonical HDF5 v0, one contiguous fixed-size little-endian int32 dataset, real encoded bytes and strict canonical readback. No paths, arbitrary input HDF5, dynamic data, aliases of file/dataset/buffer objects, other names/dtypes, chunking/compression, multiple datasets, external links, other API, I/O or runtime dependencies."} if name == "h5py" else {}),
+                **({"required_use": "1..16 complete top-level nine-statement sequences: s=MemoryStore(); a=zeros(shape=(N,),dtype='int32',chunks=(C,),store=s,zarr_format=3,codecs=[BytesCodec(endian='little')]); print(a[:].tolist()); a[:]=literal flat list of N signed int32; print(a[:].tolist()); print(a.nbytes_stored()); print(a.nchunks_initialized); b=open_array(s,mode='r',zarr_format=3); print(b[:].tolist()). Optional four-statement overwrite: a[:]=another literal N int32 list; print(b[:].tolist()); print(b.nbytes_stored()); print(b.nchunks_initialized). N0..256,C1..256, distinct public ASCII nonbuiltin nonimport names; explicit from zarr.storage import MemoryStore and from zarr.codecs import BytesCodec, direct/module aliases for zeros/open_array. True canonical Zarr v3 root MemoryStore, regular uncompressed little-endian int32 chunks, zero fill/chunk deletion and padded edge, actual canonical decode and shared read-only reopened view. No dynamic values/aliases of store or arrays, compression, external stores, arbitrary files, other slices/options/APIs, Python/FFI/runtime dependency."} if name == "zarr" else {}),
                 **({"required_use": "1..16 complete top-level twelve-statement sequences: f=Dataset('data.nc','w',format='NETCDF4',memory=0); f.createDimension('x',n) fixed ordinary int literal n1..256; v=f.createVariable('x','i4',('x',)); v[:]=literal flat list of n signed int32; v.set_auto_mask(False); print(v[:].tolist()); blob=f.close(); f=Dataset('data.nc','r',memory=blob); v=f['x']; v.set_auto_mask(False); print(v[:].tolist()); f.close(). Distinct simple public ASCII nonbuiltin nonimport names; direct/module import aliases, only netCDF4 imports. Genuine canonical NetCDF4/HDF5 v0 with fixed coordinate dimension/variable x, true encoded bytes and strict canonical readback. Semantic projections only, not physical byte identity to libnetcdf; no byte/length/Base64 projection, arbitrary files, filesystem I/O, dynamic data/length, zero/unlimited dimensions, aliases of dataset/variable/blob, other variables/dtypes, masking, compression or other API and no Python/FFI/runtime dependency."} if name == "netCDF4" else {}),
                 **({"required_use": "1..16 complete top-level ten-statement sequences: b=io.BytesIO(); f=h5netcdf.File(b,'w',libver='earliest',track_order=False); f.dimensions['x']=literal n 1..256; d=f.create_variable('x',('x',),data=literal list of exactly n signed int32, dtype='<i4',track_times=False); print(d[:].tolist()); f.close(); print(len(b.getvalue())) or print(base64.b64encode(b.getvalue()).decode('ascii')); f=h5netcdf.File(b,'r',libver='earliest',track_order=False); print(f['x'][:].tolist()); f.close(). Distinct public ASCII nonbuiltin nonimport names; direct/module import aliases; only h5netcdf/io/base64 imports. Genuine canonical NetCDF4/HDF5 v0 with fixed coordinate dimension/variable x, true encoded bytes and strict canonical readback. No paths, arbitrary input files, dynamic lengths/data, zero/unlimited dimensions, aliases of file/dataset/buffer objects, other variables/dtypes, chunking/compression, multiple datasets, external links, other API, I/O or runtime dependencies."} if name == "h5netcdf" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: w=Workbook(); sh=w.add_sheet('Sheet1'); sh.write(0,0,ordinary signed int literal); b=io.BytesIO(); w.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Exact literal 0 row/column, Sheet1, one unary sign permitted on value magnitude<=999999999999999, no bool/floats. Genuine canonical CFB v3 5632 bytes, one directory sector, 4096-byte BIFF8 Workbook regular stream and one FAT sector; exact global/sheet BOF/BOUNDSHEET/DIMENSIONS/ROW/NUMBER/EOF plus fixed metadata records and offsets, Base64 semantics Sheet1/A1 numeric type/value not byte/metadata identity. No arbitrary XLS input/parser, state, formulas, other cells/sheets/options/macros/external resources/files/network"} if name == "xlwt" else {}),
@@ -1381,6 +1383,7 @@ class Compiler:
         self.needs_xlwt = False
         self.needs_h5netcdf = False
         self.needs_netcdf4 = False
+        self.needs_zarr = False
         self.needs_h5py = False
         self.needs_openpyxl = False
         self.needs_fpdf = False
@@ -1826,7 +1829,12 @@ class Compiler:
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            if module == "qrcode":
+            if module in ("zarr.storage","zarr.codecs"):
+                expected="MemoryStore" if module=="zarr.storage" else "BytesCodec"
+                for alias in node.names:
+                    if alias.name!=expected:self.error(alias,"zarr supports only explicit MemoryStore and BytesCodec imports")
+                    bindings.append((alias,("zarr","<"+expected+">")))
+            elif module == "qrcode":
                 for alias in node.names:
                     if alias.name in ("util","constants"):
                         bindings.append((alias,("qrcode","<"+alias.name+">")))
@@ -2301,6 +2309,8 @@ class Compiler:
                 self.error(alias,"docx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "h5py" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"h5py imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "zarr" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"zarr imports need a public ASCII name not shadowing builtins")
             if binding[0] == "netCDF4" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"netCDF4 imports need a public ASCII name not shadowing builtins")
             if binding[0] == "h5netcdf" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -10857,6 +10867,8 @@ class Compiler:
             self.error(node,"docx Document requires complete top-level DOCX output sequence")
         if binding == ("h5py","File"):
             self.error(node,"h5py File requires complete top-level canonical HDF5 output sequence")
+        if binding in {("zarr","zeros"),("zarr","open_array"),("zarr","<MemoryStore>"),("zarr","<BytesCodec>")}:
+            self.error(node,"zarr requires complete top-level canonical memory store sequence")
         if binding == ("netCDF4","Dataset"):
             self.error(node,"netCDF4 Dataset requires complete top-level canonical output sequence")
         if binding == ("h5netcdf","File"):
@@ -13516,6 +13528,113 @@ class Compiler:
         self.needs_h5py=True
         return out
 
+    def zarr_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        members={('zarr','zeros'),('zarr','open_array'),('zarr','<MemoryStore>'),('zarr','<BytesCodec>')}
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and self.module_member(n.func) in members]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod!='zarr' for mod,_ in self.imports.values())):
+            self.error(calls[0],"zarr requires only complete top-level canonical memory store sequences and zarr imports")
+        if not 9<=len(main_nodes)<=16*13:
+            self.error(calls[0],"zarr requires 1..16 complete nine-statement memory store sequences with optional four-statement overwrite")
+        for builtin in ('print','__builtins__'):
+            if self.declared(builtin) or self.shadowed_builtin(builtin,scope) or builtin in self.main_builtin_stores:
+                self.error(calls[0],"zarr requires unshadowed print and builtins")
+        def assignment(node):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1 or not isinstance(t:=node.targets[0],ast.Name)
+                    or not self.public_record_name(t.id) or t.id in vars(builtins) or self.declared(t.id)
+                    or not isinstance(node.value,ast.Call)):
+                self.error(node,"zarr requires a public nonbuiltin nonimport constructor assignment")
+            return t.id,node.value
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def literal(node,expected):return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        def member(node,m):return isinstance(node,ast.Call) and self.module_member(node.func)==('zarr',m)
+        def dimension(node,low):
+            if (isinstance(node,ast.Tuple) and len(node.elts)==1 and isinstance(v:=node.elts[0],ast.Constant)
+                    and type(v.value) is int and low<=v.value<=256):return v.value
+            return None
+        def full_slice(node,name):
+            return (isinstance(node,ast.Subscript) and isname(node.value,name) and isinstance(s:=node.slice,ast.Slice)
+                    and s.lower is None and s.upper is None and s.step is None)
+        def printed(node):
+            if (not isinstance(node,ast.Expr) or not isinstance(p:=node.value,ast.Call) or not isname(p.func,'print')
+                    or p.keywords or len(p.args)!=1):self.error(node,"zarr requires exact one-argument print")
+            return p.args[0]
+        def read_print(node,name):
+            v=printed(node)
+            if (not isinstance(v,ast.Call) or not isinstance(v.func,ast.Attribute) or v.func.attr!='tolist'
+                    or v.args or v.keywords or not full_slice(v.func.value,name)):
+                self.error(node,"zarr requires print(array[:].tolist())")
+        def size_print(node,name):
+            v=printed(node)
+            if (not isinstance(v,ast.Call) or not isinstance(v.func,ast.Attribute) or v.func.attr!='nbytes_stored'
+                    or not isname(v.func.value,name) or v.args or v.keywords):
+                self.error(node,"zarr requires print(array.nbytes_stored())")
+        def count_print(node,name):
+            v=printed(node)
+            if not isinstance(v,ast.Attribute) or v.attr!='nchunks_initialized' or not isname(v.value,name):
+                self.error(node,"zarr requires print(array.nchunks_initialized)")
+        def write(node,name,n):
+            if (not isinstance(node,ast.Assign) or len(node.targets)!=1 or not full_slice(node.targets[0],name)
+                    or not isinstance(ls:=node.value,ast.List) or len(ls.elts)!=n):
+                self.error(node,"zarr requires array[:] = literal list with exactly shape length elements")
+            values=[]
+            for v in ls.elts:
+                sign=1
+                if isinstance(v,ast.UnaryOp) and isinstance(v.op,(ast.UAdd,ast.USub)):
+                    sign=-1 if isinstance(v.op,ast.USub) else 1;v=v.operand
+                if not isinstance(v,ast.Constant) or type(v.value) is not int or not -(1<<31)<=sign*v.value<(1<<31):
+                    self.error(node,"zarr requires ordinary signed int32 literals")
+                values.append(str(sign*v.value)+'i128')
+            return ','.join(values)
+        out=[];start=0;groups=0
+        while start<len(main_nodes):
+            if groups>=16 or len(main_nodes)-start<9:
+                self.error(main_nodes[start],"zarr requires a complete memory store sequence (at most 16)")
+            new_store,new_array,zero,first_write,first_read,first_size,first_count,new_view,reopened=main_nodes[start:start+9]
+            store,ctor=assignment(new_store)
+            if not member(ctor,'<MemoryStore>') or ctor.args or ctor.keywords:self.error(new_store,"zarr requires empty MemoryStore() from zarr.storage")
+            name,ctor=assignment(new_array)
+            keys={'shape','dtype','chunks','store','zarr_format','codecs'}
+            if name==store or not member(ctor,'zeros') or ctor.args or len(ctor.keywords)!=6 or {k.arg for k in ctor.keywords}!=keys:
+                self.error(new_array,"zarr requires exact zeros(shape,dtype,chunks,store,zarr_format,codecs) keyword sequence")
+            kw={k.arg:k.value for k in ctor.keywords};n=dimension(kw['shape'],0);c=dimension(kw['chunks'],1)
+            ls=kw['codecs']
+            if (n is None or c is None or not literal(kw['dtype'],'int32') or not isname(kw['store'],store)
+                    or not literal(kw['zarr_format'],3) or not isinstance(ls,ast.List) or len(ls.elts)!=1
+                    or not member(codec:=ls.elts[0],'<BytesCodec>') or codec.args or len(codec.keywords)!=1
+                    or codec.keywords[0].arg!='endian' or not literal(codec.keywords[0].value,'little')):
+                self.error(new_array,"zarr requires shape 0..256, chunks 1..256, int32, v3 and explicit BytesCodec(endian='little')")
+            read_print(zero,name); vals=write(first_write,name,n);read_print(first_read,name)
+            size_print(first_size,name);count_print(first_count,name)
+            view,ctor=assignment(new_view)
+            if (view in (name,store) or not member(ctor,'open_array') or len(ctor.args)!=1 or not isname(ctor.args[0],store)
+                    or len(ctor.keywords)!=2 or {k.arg for k in ctor.keywords}!={'mode','zarr_format'}):
+                self.error(new_view,"zarr requires open_array(same store, mode='r', zarr_format=3) in distinct name")
+            kw={k.arg:k.value for k in ctor.keywords}
+            if not literal(kw['mode'],'r') or not literal(kw['zarr_format'],3):self.error(new_view,"zarr requires read-only v3 reopen")
+            read_print(reopened,view)
+            def projection(v,kind,node):
+                pos=self.location(node)
+                if kind=='read':expr=f'py_zarr::list_text(&{v}.read_full({pos}))'
+                elif kind=='size':expr=f'{v}.bytes_stored({pos}).to_string()'
+                else:expr=f'{v}.chunks_initialized({pos}).to_string()'
+                return f'py_rt::print(&[{expr}]," ","\\n"); '
+            body=f'{{ let store=py_zarr::MemoryStore::new(); let a=store.zeros({n}usize,{c}usize,{self.location(new_array)}); '
+            body+=projection('a','read',zero)+f'a.write_full(&[{vals}],{self.location(first_write)}); '
+            body+=projection('a','read',first_read)+projection('a','size',first_size)+projection('a','count',first_count)
+            body+=f'let b=store.open_read({self.location(new_view)}); '+projection('b','read',reopened)
+            start+=9;groups+=1
+            if start<len(main_nodes) and isinstance(t:=main_nodes[start],ast.Assign) and any(isinstance(v,ast.Subscript) for v in t.targets):
+                if len(main_nodes)-start<4:self.error(t,"zarr requires complete four-statement shared-view overwrite")
+                overwrite,view_read,view_size,view_count=main_nodes[start:start+4]
+                vals2=write(overwrite,name,n);read_print(view_read,view);size_print(view_size,view);count_print(view_count,view)
+                body+=f'a.write_full(&[{vals2}],{self.location(overwrite)}); '+projection('b','read',view_read)+projection('b','size',view_size)+projection('b','count',view_count)
+                start+=4
+            out.append(body+'}')
+        self.needs_zarr=True
+        return out
+
     def netcdf4_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and self.module_member(n.func)==("netCDF4","Dataset")]
         if not calls:return None
@@ -14218,12 +14337,13 @@ class Compiler:
         xlwt_body = self.xlwt_main(tree,main_nodes,scope)
         h5netcdf_body = self.h5netcdf_main(tree,main_nodes,scope)
         netcdf4_body = self.netcdf4_main(tree,main_nodes,scope)
+        zarr_body = self.zarr_main(tree,main_nodes,scope)
         h5py_body = self.h5py_main(tree,main_nodes,scope)
         docx_body = self.docx_main(tree,main_nodes,scope)
         pptx_body = self.pptx_main(tree,main_nodes,scope)
         odf_body = self.odf_main(tree,main_nodes,scope)
         kiwisolver_body = self.kiwisolver_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -14311,6 +14431,7 @@ class Compiler:
                                          (self.needs_xlwt, "py_xlwt", "xlwt.rs"),
                                          (self.needs_h5netcdf, "py_h5netcdf", "h5netcdf.rs"),
                                          (self.needs_netcdf4, "py_netcdf4", "netcdf4.rs"),
+                                         (self.needs_zarr, "py_zarr", "zarr.rs"),
                                          (self.needs_h5py, "py_h5py", "h5py.rs"),
                                          (self.needs_docx, "py_docx", "docx.rs"),
                                          (self.needs_pptx, "py_pptx", "pptx.rs"),

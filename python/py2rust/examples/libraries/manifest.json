@@ -5731,5 +5731,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 268,
+    "module": "zarr",
+    "filename": "268_zarr.py",
+    "expected_stdout": "[0, 0, 0]\n[-2147483648, 0, 2147483647]\n515\n2\n[-2147483648, 0, 2147483647]\n[0, 0, 0]\n499\n0\n",
+    "notes": "Настоящее Zarr v3 хранилище в памяти, только одномерный int32 без сжатия, полная запись литералов и чтение, повторное открытие и удаление нулевых чанков.",
+    "fixture_requirements": [],
+    "first_api": "Bounded canonical Zarr v3 MemoryStore zeros/full-slice write/read/open_array",
+    "distribution": "zarr",
+    "reference_version": "3.4.2",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 268,
+      "module": "zarr",
+      "source_sha256": "4b1c8f470a1599ec2d0492951d8d60efa5efbca6b63deac4b5c16847ffbb7bd3",
+      "compiler_sha256": "12474970b97d3ee22817562236d1932f4ca88bd50d45c4b5b3752c58cb7dbd63",
+      "rust_sha256": "56123162da0c59c2a28408cdbd9c3a7b75444bee0e33946f9ba12c47264a0fae",
+      "stdout_sha256": "c50d1a8f28e330f6f00dbb8d3573734bfe349e817331604bc0286b6ac9c33804",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
