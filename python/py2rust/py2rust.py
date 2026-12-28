@@ -129,6 +129,7 @@ class Type(Enum):
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
+    PLOTNINE_MAPPING = ("plotnine readonly aes mapping", "py_plotnine::Mapping")
     MIZANI_ARRAY = ("mizani readonly float64 array", "py_mizani::Array")
     PALETTABLE_PALETTE = ("palettable readonly RGB list", "py_palettable::Palette")
     PALETTABLE_ROW = ("palettable readonly RGB row", "py_palettable::Row")
@@ -699,6 +700,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "kiwisolver": ModuleAdapter({}, {"Variable": 1, "Solver": 0}),
     "palettable": ModuleAdapter({"Set1_3": Value(Type.NONE, "()")}, {}),
     "mizani": ModuleAdapter({}, {"rescale": 3}),
+    "plotnine": ModuleAdapter({}, {"aes": 2}),
     "cycler": ModuleAdapter({}, {"cycler": 2}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
@@ -929,6 +931,7 @@ def capabilities() -> dict:
                 **({"required_use": '1..16 independent top-level workflows with only kiwisolver imports: named Variable(one literal ASCII identifier 1..64 bytes, starting ASCII letter) and named default Solver(); optional print(v.value()) before addConstraint and before updateVariables; one standalone s.addConstraint(v == ordinary nonbool signed int or integral finite float literal -1000000..1000000), standalone s.updateVariables(), required print(v.value()). Distinct public nonbuiltin names within each workflow; may reuse names in later groups. Native shared Variable state, initial +0.0, solved value visible only after updateVariables, preserves literal float negative zero. No dynamic values, aliases of objects, extra equations, strengths, edits, repeated updates, other uses or APIs.'} if name == "kiwisolver" else {}),
                 **({"required_use": 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'} if name == "palettable" else {}),
                 **({"required_use": 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'} if name == "mizani" else {}),
+                **({"required_use": 'Strict plotnine.aes(x=literal,y=literal): both keyword args in either order; ASCII identifier strings [A-Za-z_][A-Za-z0-9_]{0,63}. Module scope, read-only mapping and aliases, immediate or stored print/str/len/bool and literal x/y subscript. No positional/default/extra arguments, dynamic or nonidentifier values, mutation, iteration, unknown keys, comparisons/identity, rendering, other plotnine APIs or Python runtime'} if name == "plotnine" else {}),
                 **({"required_use": 'cycler(two positional arguments: literal printable ASCII key 0..128 bytes, inline list of 0..4096 literal printable ASCII strings 0..128 bytes each), module scope only. Native immutable snapshot, ordered values including duplicates, immediate or stored aliases, each direct for with a single ordinary name gets a fresh finite iterator and readonly one-key row snapshots. Cycler and rows support print/str, len/bool; row[literal printable ASCII key] returns str or KeyError. No dynamic input, tuple/kwargs/copy, slices/indices of Cycler, mutation, comparison/identity, iter/next/list conversion, multiple keys, arithmetic or other APIs'} if name == "cycler" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
@@ -1153,6 +1156,8 @@ class Scope:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.DASK_TASK:
             self.compiler.error(name,"cannot use dask values as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.PLOTNINE_MAPPING:
+            self.compiler.error(name,"cannot use plotnine mapping as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.MIZANI_ARRAY:
             self.compiler.error(name,"cannot use mizani array as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.CONTOURPY_LINES:
@@ -1430,6 +1435,7 @@ class Compiler:
         self.needs_kiwisolver = False
         self.needs_palettable = False
         self.needs_mizani = False
+        self.needs_plotnine = False
         self.needs_cycler = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
@@ -2082,6 +2088,8 @@ class Compiler:
                 name="mizani"
             if binding[0] == "mizani" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"mizani imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "plotnine" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"plotnine imports need a public ASCII name not shadowing builtins")
             if binding[0] == "cycler" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"cycler imports need a public ASCII name not shadowing builtins")
             if binding[0] == "contourpy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3366,6 +3374,10 @@ class Compiler:
                 method = ("table" if isinstance(field, TomlTableType) else
                           {Type.INT: "int", Type.BOOL: "boolean", Type.STR: "string"}[field])
                 return Value(field, f"({obj.text}).{method}({rust_string(key.value)})")
+            if obj.kind==Type.PLOTNINE_MAPPING:
+                if not (isinstance(key,ast.Constant) and type(key.value) is str and key.value in ("x","y")):
+                    self.error(key,"plotnine requires literal x/y mapping key")
+                return Value(Type.STR,f"({obj.text}).at({rust_string(key.value)}, {self.location(node)})")
             if obj.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW):
                 index=self.cssselect2_index(key,-16,15,"palettable RGB list")
                 kind=Type.PALETTABLE_ROW if obj.kind==Type.PALETTABLE_PALETTE else Type.INT
@@ -3613,6 +3625,7 @@ class Compiler:
             return f"!({s}).is_empty()"
         if value.kind == Type.FROZEN_LIST:
             return f"({s}).len() != 0"
+        if value.kind==Type.PLOTNINE_MAPPING:return f"({s}).len() != 0"
         if value.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW):
             return f"({s}).len() != 0"
         if value.kind in (Type.CYCLER,Type.CYCLER_ROW):
@@ -3733,6 +3746,7 @@ class Compiler:
             self.error(node, "a whole BytesIO buffer cannot be formatted in this subset")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
+        if value.kind==Type.PLOTNINE_MAPPING:return f"({value.text}).text()"
         if value.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW):
             return f"({value.text}).text()"
         if value.kind in (Type.CYCLER,Type.CYCLER_ROW):
@@ -3889,6 +3903,7 @@ class Compiler:
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
         if Type.DASK_TASK in (left.kind,right.kind):self.error(node,"dask task comparison and identity are unsupported")
+        if Type.PLOTNINE_MAPPING in (left.kind,right.kind):self.error(node,"plotnine mapping comparison and identity are unsupported")
         if any(v.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW) for v in (left,right)):self.error(node,"palettable list comparison and identity are unsupported")
         if any(v.kind in (Type.CYCLER,Type.CYCLER_ROW) for v in (left,right)):self.error(node,"cycler/row comparison and identity are unsupported")
         if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
@@ -4507,6 +4522,7 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
+            if arg.kind==Type.PLOTNINE_MAPPING:return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW):
                 return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.CYCLER,Type.CYCLER_ROW):
@@ -9103,7 +9119,24 @@ class Compiler:
         self.needs_mizani=True
         return Value(Type.MIZANI_ARRAY,f"py_mizani::Array::rescale(&[{encoded}], [{a!r}_f64, {b!r}_f64], [{c!r}_f64, {d!r}_f64], {self.location(node)})")
 
+    def plotnine_mapping(self,node:ast.Call,scope:Scope)->Value:
+        if scope.signature is not None:self.error(node,"plotnine supports module scope only")
+        for name in ("len","bool","str","print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"plotnine projections require unshadowed len/bool/str/print and __builtins__")
+        if node.args or len(node.keywords)!=2 or {k.arg for k in node.keywords}!={"x","y"}:
+            self.error(node,"plotnine requires aes(x=literal identifier,y=literal identifier)")
+        cols={}
+        for kw in node.keywords:
+            v=kw.value
+            if not (isinstance(v,ast.Constant) and type(v.value) is str and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",v.value)):
+                self.error(v,"plotnine requires one bounded ASCII identifier string per aesthetic")
+            cols[kw.arg]=v.value
+        self.needs_plotnine=True
+        return Value(Type.PLOTNINE_MAPPING,f"py_plotnine::Mapping::new({rust_string(cols['x'])}, {rust_string(cols['y'])}, {self.location(node)})")
+
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.module_member(node.func)==("plotnine","aes"):return self.plotnine_mapping(node,scope)
         if self.mizani_call(node):return self.mizani_array(node,scope)
         if isinstance(node.func,ast.Name) and node.func.id in ("len","float") and len(node.args)==1:
             arg=node.args[0]
@@ -11953,6 +11986,8 @@ class Compiler:
                 self.error(node,"module annotations with contourpy require unshadowed __annotations__")
             if any(mod == "altair" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with altair require unshadowed __annotations__")
+            if any(mod == "plotnine" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with plotnine require unshadowed __annotations__")
             if any(mod == "mizani" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with mizani require unshadowed __annotations__")
             if any(mod == "palettable" for mod, _ in self.imports.values()):
@@ -13932,6 +13967,7 @@ class Compiler:
                                          (self.needs_kiwisolver, "py_kiwisolver", "kiwisolver.rs"),
                                          (self.needs_palettable, "py_palettable", "palettable.rs"),
                                          (self.needs_mizani, "py_mizani", "mizani.rs"),
+                                         (self.needs_plotnine, "py_plotnine", "plotnine.rs"),
                                          (self.needs_cycler, "py_cycler", "cycler.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),

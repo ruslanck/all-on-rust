@@ -320,6 +320,7 @@ def main():
                 "kiwisolver": ([], ["Variable", "Solver"]),
                 "palettable": (["Set1_3"], []),
                 "mizani": ([], ["rescale"]),
+                "plotnine": ([], ["aes"]),
                 "cycler": ([], ["cycler"]),
                 "html2text": ([], ["html2text"]),
                 "html5lib": ([], ["parseFragment"]),
@@ -638,6 +639,8 @@ def main():
                     expected["required_use"] = 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'
                 if name == "mizani":
                     expected["required_use"] = 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'
+                if name == "plotnine":
+                    expected["required_use"] = 'Strict plotnine.aes(x=literal,y=literal): both keyword args in either order; ASCII identifier strings [A-Za-z_][A-Za-z0-9_]{0,63}. Module scope, read-only mapping and aliases, immediate or stored print/str/len/bool and literal x/y subscript. No positional/default/extra arguments, dynamic or nonidentifier values, mutation, iteration, unknown keys, comparisons/identity, rendering, other plotnine APIs or Python runtime'
                 if name == "cycler":
                     expected["required_use"] = 'cycler(two positional arguments: literal printable ASCII key 0..128 bytes, inline list of 0..4096 literal printable ASCII strings 0..128 bytes each), module scope only. Native immutable snapshot, ordered values including duplicates, immediate or stored aliases, each direct for with a single ordinary name gets a fresh finite iterator and readonly one-key row snapshots. Cycler and rows support print/str, len/bool; row[literal printable ASCII key] returns str or KeyError. No dynamic input, tuple/kwargs/copy, slices/indices of Cycler, mutation, comparison/identity, iter/next/list conversion, multiple keys, arithmetic or other APIs'
                 if name == "contourpy":
@@ -9860,6 +9863,23 @@ print(p({"x":1},[{"op":"add","path":"/x","value":None}])["x"])
             path.write_text(mizani_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_mizani" not in b.stdout
         check("mizani: unused imports do not change output",mizani_inert)
+        def plotnine_native():
+            folder,path=case('from plotnine import aes\nfrom plotnine import aes as A\nimport plotnine\nimport plotnine as P\nm=aes(x="time",y="value")\na=m\nprint(m,len(m),bool(m),str(m))\nprint(m["x"],m["y"],A(y="b",x="a")["x"],plotnine.aes(x="x",y="y")["y"])\nm=P.aes(x="new",y="data")\nprint(a,m)\n')
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            out=run([sys.executable,converter,path,"-o",rust],folder);assert out.returncode==0,desc(out)
+            generated=rust.read_bytes();assert b"mod py_plotnine" in generated
+            comp=run([rustc,"--edition=2021",rust,"-o",binary],folder);assert comp.returncode==0,desc(comp)
+            elapsed["native"]+=1;path.unlink();got=run([binary],folder,run_env=native_env)
+            assert (got.returncode,got.stdout,got.stderr)==(0,b"{'x': 'time', 'y': 'value'} 2 True {'x': 'time', 'y': 'value'}\ntime value a y\n{'x': 'time', 'y': 'value'} {'x': 'new', 'y': 'data'}\n",b""),desc(got)
+        check("plotnine: native bounded readonly aes mapping",plotnine_native)
+        plotnine_head='from plotnine import aes\nfrom plotnine import aes as A\nimport plotnine\nimport plotnine as P\n'
+        for i,(statement,line) in enumerate([('print(aes())', 1), ('print(aes(x="a"))', 1), ('print(aes(y="b"))', 1), ('print(aes("a","b"))', 1), ('print(aes("a",y="b"))', 1), ('print(aes(x="a",y="b",color="c"))', 1), ('print(aes(x="a",x="a",y="b"))', 1), ('print(aes(x=None,y="b"))', 1), ('print(aes(x=1,y="b"))', 1), ('print(aes(x=True,y="b"))', 1), ('print(aes(x="",y="b"))', 1), ('print(aes(x="1a",y="b"))', 1), ('print(aes(x="a b",y="b"))', 1), ('print(aes(x="a.1",y="b"))', 1), ('print(aes(x="а",y="b"))', 1), ('print(aes(x="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",y="b"))', 1), ('x="a"\nprint(aes(x=x,y="b"))', 2), ('print(aes(x=open("MUST_NOT_EXIST","w"),y="b"))', 1), ('print(aes(x="a",y="b")["color"])', 1), ('print(aes(x="a",y="b")[0])', 1), ('print(aes(x="a",y="b")[True])', 1), ('print(aes(x="a",y="b")["x":"y"])', 1), ('x="x"\nprint(aes(x="a",y="b")[x])', 2), ('print(aes(x="a",y="b").keys())', 1), ('print(aes(x="a",y="b").items())', 1), ('print(aes(x="a",y="b").get("x"))', 1), ('m=aes(x="a",y="b")\nm["x"]="c"', 2), ('m=aes(x="a",y="b")\nm.update({"x":"b"})', 2), ('m=aes(x="a",y="b")\nprint(m is m)', 2), ('print(aes(x="a",y="b")==aes(x="a",y="b"))', 1), ('for k in aes(x="a",y="b"):\n    print(k)', 1), ('print(list(aes(x="a",y="b")))', 1), ('print(plotnine.ggplot())', 1), ('from plotnine import ggplot', 1), ('import plotnine.mapping', 1), ('from plotnine import aes as print', 1), ('from plotnine import aes as __annotations__', 1), ('aes=1', 1), ('__builtins__=aes(x="a",y="b")', 1), ('__annotations__=aes(x="a",y="b")', 1), ('def f()->str:\n    return str(aes(x="a",y="b"))\nprint(f())', 2)]):
+            check("plotnine: atomic reject "+str(i),rejection,plotnine_head+statement+"\n",line=line+4,marker="MUST_NOT_EXIST")
+        def plotnine_inert():
+            folder,path=case("print(1)\n");a=run([sys.executable,converter,path],folder)
+            path.write_text(plotnine_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_plotnine" not in b.stdout
+        check("plotnine: unused imports do not change output",plotnine_inert)
         def palettable_native():
             folder,path=case('from palettable.colorbrewer.qualitative import Set1_3 as P\nimport palettable.colorbrewer.qualitative as Q\nimport palettable.colorbrewer.qualitative\nfrom palettable.colorbrewer import qualitative as C\nx=P.colors\na=x\nr=a[-1]\nprint(x,len(a),bool(a))\nprint(r,len(r),bool(r),str(r))\nprint(Q.Set1_3.colors[0][-3],palettable.colorbrewer.qualitative.Set1_3.colors[-1][-1],C.Set1_3.colors[1][1])\n')
             rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")

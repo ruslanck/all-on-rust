@@ -2750,3 +2750,14 @@ point https://vega.github.io/schema/vega-lite/v6.4.1.json
 5 0.0 1.0 2.0
 -2.0 3.0 3.0
 ```
+
+## 263. plotnine
+
+[263_plotnine.py](263_plotnine.py)
+
+Только сопоставление двух имён столбцов осям и чтение словаря; без отрисовки.
+
+```text
+{'x': 'time', 'y': 'value'}
+time value 2
+```

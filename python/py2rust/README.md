@@ -6070,6 +6070,33 @@ print(float(step[0]), float(step[1]), float(step[2]))
 pandas 3.1.2 и его зависимости (точные хеши в `tests/mizani_conformance.py`).
 
 
+## plotnine: ограниченное чтение aesthetic mapping (0.15.9)
+
+```python
+from plotnine import aes
+
+mapping = aes(x="time", y="value")
+print(mapping)  # {'x': 'time', 'y': 'value'}
+print(mapping['x'], mapping['y'], len(mapping))  # time value 2
+```
+
+Поддерживается именно `aes(x=..., y=...)` на уровне модуля; ровно два обязательных
+именованных аргумента, в любом порядке, каждый — буквальная ASCII-строка длиной
+1..64, форма `[A-Za-z_][A-Za-z0-9_]{0,63}`. Результат — нативный неизменяемый
+Rust `Mapping` с двумя собственными строками, фиксированным порядком x, y.
+Разрешены сохранение результата, псевдонимы, `len`, `bool`, `print`, `str`,
+чтение `mapping['x']` и `mapping['y']`. Вызов может быть непосредственным.
+Поддерживаются `import plotnine` или `from plotnine import aes`, также с
+псевдонимами. Динамические имена, выражения, позиционные аргументы, дополнительные
+эстетики, изменение словаря, другие ключи, перебор, сравнение/identity,
+построение графиков и другие API не входят в это подмножество. Генерируемый Rust
+не загружает Python или Plotnine. Проверено против официального wheel
+`plotnine-0.15.9-py3-none-any.whl` SHA-256
+`36f4526235b3ddd9ea379dd677093ea2ee1b58ab98adec1bde891930283448cd`,
+CPython 3.12.16 Linux x86_64; точные версии и хеши всех 17 reference wheels
+в `tests/plotnine_conformance.py`.
+
+
 ## cycler: конечный перебор одного свойства (0.12.1)
 
 ~~~python
@@ -8097,6 +8124,7 @@ python3 tests/contourpy_conformance.py --wheel-dir /path/to/verified/wheels
 python3 tests/kiwisolver_conformance.py --reference /path/to/kiwisolver-1.4.9-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl --extracted /path/to/extracted-wheel
 python3 tests/palettable_conformance.py --reference /path/to/palettable-3.3.3-py2.py3-none-any.whl
 python3 tests/mizani_conformance.py --reference /directory/with/5/pinned/mizani/wheels
+python3 tests/plotnine_conformance.py --reference /directory/with/17/pinned/plotnine/wheels --rustc /path/to/rustc
 python3 tests/cycler_conformance.py --reference /path/to/cycler-0.12.1-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory

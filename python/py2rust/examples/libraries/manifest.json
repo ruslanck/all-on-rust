@@ -5621,5 +5621,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 263,
+    "module": "plotnine",
+    "filename": "263_plotnine.py",
+    "expected_stdout": "{'x': 'time', 'y': 'value'}\ntime value 2\n",
+    "notes": "Только сопоставление двух имён столбцов осям и чтение словаря; без отрисовки.",
+    "fixture_requirements": [],
+    "first_api": "Explicit bounded plotnine.aes(x=literal,y=literal) readonly mapping projections",
+    "distribution": "plotnine",
+    "reference_version": "0.15.9",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 263,
+      "module": "plotnine",
+      "source_sha256": "7b01fc6027d8a1d53c78cd0bd395178bccf3d28e1561bdb394612b64e960ef7c",
+      "compiler_sha256": "adfbae4db82e7625645da794347379895e2f92ac6f81618ef9945a68974df6b1",
+      "rust_sha256": "87f65aa048279eccc295124893b59b3af1e8c46b772c587d5ef67eababf84296",
+      "stdout_sha256": "4c22a53fbc7f1760de77cb5da1e4e3ca91339ee4a7656e0ce600112501b24d1b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
