@@ -5955,6 +5955,43 @@ print(Grammar('start = "ab" / "a"').parse("a").start)
 
 Нет произвольных правил, регулярных выражений, quantifier, callbacks, dynamic grammar/input, execution, файлов или сети. Не обещается общая совместимость библиотеки/PEG. Эталон — официальный [parsimonious 0.11.0](https://pypi.org/project/parsimonious/0.11.0/) wheel SHA-256 `32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2` и pinned regex-2026.1.15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl SHA-256 `c32bef3e7aeee75746748643667668ef941d28b003bfc89994ecf09a10f7a1b5`. CPython 3.12.16 и Rust 1.96 Linux x86_64 debug/optimized; Windows не проверен. Нативное исполнение без Python/сторонних crate.
 
+## bokeh: снимки колонок ColumnDataSource (3.10.2)
+
+~~~python
+from bokeh.models import ColumnDataSource
+# Получаем названия по порядку вставки, без создания графика.
+print(ColumnDataSource({"z": [1, 2], "a": [3, 4]}).column_names)  # ['z', 'a']
+# Читаем выбранную колонку как отдельный список.
+print(ColumnDataSource({"z": [1, 2], "a": [3, 4]}).data["a"])  # [3, 4]
+~~~
+
+Только непосредственные ColumnDataSource(один позиционный inline литерал
+словаря).column_names или .data[существующий литеральный ключ] на уровне модуля:
+0–64 различных печатных ASCII-ключа 0–128 байт, все плоские inline списки
+одинаковой длины, всего <=4096 элементов. Допустимы обычные целочисленные
+литералы signed i128, необязательный один унарный +/-, bool исключён.
+Имена сохраняют исходный порядок; неизменяемый нативный снимок имён
+поддерживает print/str/len/bool и скалярный индекс, без сравнения/изменения.
+Выбранная колонка — самостоятельный обычный список int (не живой Bokeh-объект).
+Дубликаты, динамические входы, отсутствующий ключ, неодинаковые длины явно
+отклоняются как границы подмножества (сам Bokeh принимает несовпадающие длины
+с BokehUserWarning, а не выбрасывает ошибку конструктора). Без сохранения
+источника или словаря .data, изменения исходного объекта, динамических
+ключей, кортежей, иных аргументов/свойств, рендеринга, сериализации, сети.
+
+Эталон: официальный Bokeh 3.10.2 wheel, SHA-256
+511f0c3ecbd396012b65b677826c92ccfa4e951a25484da068fed46b1183b154,
+в изолированном reference-каталоге CPython 3.12.16 Linux x86_64.
+Jinja2 3.1.6 pure wheel, SHA-256
+85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67;
+MarkupSafe 3.0.3 pure fallback из sdist, SHA-256
+722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698;
+Narwhals 2.31.0 pure wheel, SHA-256
+0c24d825592f8dee23e9fc869d7a129456481f6e7708def3091d04f68efafde6;
+NumPy 2.3.5, pandas 2.2.3, Packaging 26.4, Pillow 13.0.0, PyYAML 6.0.3
+из проверенного локального окружения. Независимый нативный Rust; пакеты
+нужны только для эталонной проверки. Windows не проверен.
+
 ## plotly: проекции координат Scatter (7.3.0)
 
 ~~~python
@@ -7856,6 +7893,7 @@ python3 tests/dask_conformance.py --wheel-dir /path/to/verified/wheels --dask-re
 python3 tests/joblib_conformance.py --wheel-dir /path/to/verified/wheels --joblib-reference-dir /path/to/verified/joblib
 python3 tests/seaborn_conformance.py --wheel-dir /path/to/verified/wheels --seaborn-reference-dir /path/to/verified/merged-reference
 python3 tests/plotly_conformance.py --wheel-dir /path/to/verified/wheels
+python3 tests/bokeh_conformance.py --reference-dir /path/to/verified/reference --narwhals-wheel /path/to/narwhals-2.31.0-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory
 python3 tests/reportlab_conformance.py --reference /path/to/pinned-reportlab-wheels-directory

@@ -5467,5 +5467,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 256,
+    "module": "bokeh",
+    "filename": "256_bokeh.py",
+    "expected_stdout": "['z', 'a']\n[3, 4]\n",
+    "notes": "Только ограниченный источник данных с равными по длине целочисленными столбцами, чтение имён и значений; без браузера, графиков или изменения модели.",
+    "fixture_requirements": [],
+    "first_api": "Strict native immediate ColumnDataSource(literal int columns).column_names/.data[literal key]",
+    "distribution": "bokeh",
+    "reference_version": "3.10.2",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 256,
+      "module": "bokeh",
+      "source_sha256": "1a1a140d9eb556792969ba0570e03ae1a869864efb1b4c529f9869f290e891df",
+      "compiler_sha256": "b0229251de26b562b6db57b44f26139590e2008745fb3c40b5ca564ec2d6449f",
+      "rust_sha256": "6d98db6937957ce1c2c6b06a39918344a7b210723b171cdc99fb7d160de64b16",
+      "stdout_sha256": "df7baed9696a91bf2c10031e813e2de5ac6c3c2ad0b8e738c3750141742081ea",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

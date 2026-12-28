@@ -128,6 +128,7 @@ class Type(Enum):
     SYS_ARGV = ("sys.argv list[str]", "py_sys::Arguments")
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
+    BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
     DOTENV_MAP = ("dotenv OrderedDict[str, str]", "py_dotenv::Map")
     NUMPY_ARRAY = ("numpy int64 array", "py_numpy::Array")
     NUMPY_SHAPE = ("numpy 1D shape tuple", "py_numpy::Shape")
@@ -371,6 +372,8 @@ MATPLOTLIB_IMPORT = "matplotlib.pyplot"
 MATPLOTLIB_PACKAGE = ("matplotlib", "<package>")
 PLOTLY_IMPORT = "plotly.graph_objects"
 PLOTLY_PACKAGE = ("plotly", "<package>")
+BOKEH_IMPORT = "bokeh.models"
+BOKEH_PACKAGE = ("bokeh", "<package>")
 COLORLOG_REQUIRED_USE = 'immediate ColoredFormatter([literal fixed %-format], [force_color=literal bool]).format(logging.LogRecord(literal ASCII name, INFO or 20, literal ASCII pathname, literal nonnegative lineno, str, (), None)); message <=65536 UTF-8 bytes; four literal formats with optional %(reset)s suffix, default green INFO/reset and FORCE_COLOR/NO_COLOR presence; no stored formatter/record, other levels/options/fields or logging I/O'
 TYPER_REQUIRED_USE = 'static Typer() or Typer(add_completion=False), one top-level @app.command() function with required unshadowed positional str and None/omitted return annotation, final app() or exact __main__ guard; Linux explicit original script argv[0], basename 1..128 ASCII [A-Za-z0-9._-], one positional 0..4096 UTF-8 byte str or -- followed by str; no options/help/completion, dynamic command registration or other APIs'
 WRAPT_REQUIRED_USE = 'immediate ObjectProxy(one positional int/i128, bool, str, or list[int] expression).__wrapped__; evaluate once and return original supported value, list aliases retained; 0..65536 UTF-8 bytes for str, 0..4096 list items; no stored proxy, forwarded attributes, proxy mutation, other types/options or APIs'
@@ -683,6 +686,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "joblib": ModuleAdapter({}, {"Parallel": 0, "delayed": 1}),
     "seaborn": ModuleAdapter({}, {"color_palette": 1}),
     "plotly": ModuleAdapter({}, {"Scatter": 0}),
+    "bokeh": ModuleAdapter({}, {"ColumnDataSource": 1}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
     "html2text": ModuleAdapter({}, {"html2text": 1}),
@@ -906,6 +910,7 @@ def capabilities() -> dict:
                 **({"required_use": 'immediate Parallel(n_jobs=ordinary literal int 1)(delayed(direct named top-level plain typed function)(target) for target in literal flat list[0..256 signed integer literals -1000000..1000000]), module scope only, exactly one generator with public nonbuiltin target not shadowing imported/declared names, no filters/async/other options. Function one public required ordinary named int parameter and -> int return, exactly one return parameter + signed ordinary integer literal -1000000..1000000, no decorators/defaults/posonly/kwonly/varargs/generics/async/other operations or statements. Optional one unary +/- on integer literals, no bool/dynamic/aliased callable or kwargs beyond n_jobs=1. Native bounded sequential task array evaluated in input order, fresh ordinary native list[int] with existing supported print/str/len/bool/index/aliases. No stored Parallel/delayed objects, arbitrary callbacks, dynamic Python execution, external runtime/parallel processes/scheduler/serialization/files/network'} if name == "joblib" else {}),
                 **({"required_use": 'color_palette(exact positional literal "deep", exact keyword n_colors=ordinary integer literal 3) only, at module scope. Native versioned first three RGB colors from 8-bit channel values divided by 255 as binary64, readonly stored palette or aliases and immediate; len(palette), len(palette[signed literal color index]), palette[signed literal color index][signed literal channel index], both index ranges -16..15 with native Python bounds and negative-index handling; unshadowed len. No whole palette/tuple formatting, truth/comparison/identity, dynamic inputs/index/slices/mutation, other palettes/counts/options/plots, external runtime/I/O/network'} if name == "seaborn" else {}),
                 **({"required_use": 'immediate graph_objects.Scatter(x=literal flat integer list, y=literal flat integer list).to_plotly_json()[literal "x"/"y"/"type"], module scope only. Both exactly once in either keyword order; no positional/extra keywords; lengths 0..4096 independently, ordinary signed i128 integer literals with optional single unary +/-, nonbool. Fresh ordinary list[int] for x/y, str "scatter" for type. No dynamic input/tuples, omitted axes, other fields, stored Scatter or dict, other methods/options, browser/rendering/serialization/files/network'} if name == "plotly" else {}),
+                **({"required_use": 'immediate models.ColumnDataSource(one positional inline literal dict).column_names or .data[literal existing key], module scope only. 0..64 distinct literal ASCII printable keys 0..128 bytes, equal-length flat inline integer lists, total <=4096 cells, ordinary signed i128 integer literals with optional single unary +/-, nonbool. Names retain insertion order, read-only snapshot supports print/str/len/bool/index; column projection is a fresh ordinary list[int]. No dynamic data/keys, duplicate names, tuples, kwargs, unequal lengths, stored source/dict, source mutation, comparison of names, other attributes/options, rendering/serialization/files/network'} if name == "bokeh" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
                 **({"required_use": 'QRCode(version=1,error_correction=imported ERROR_CORRECT_L,box_size=1,border=0,mask_pattern=0) exact five literal keywords; named inferred QRCode, aliases share state; one add_data(QRData(one positional literal bytes 1..17 ASCII,mode=imported MODE_8BIT_BYTE),optimize=0), then one make(fit=False), get_matrix() after explicit make. Native QR Model2 version1-L byte mode, 19 data and7 RS ECC words GF256, finder/separators/timing/format/dark module, mask0 zigzag, 21x21 bool entries. Read-only distinct matrix/row snapshots, aliases, print/str/plain interpolation, len/truth and known signed literal -21..20 index -> row/bool. No auto mode/fit/mask selection, dynamic settings/data, empty/high-byte payload, repeated mutation, stored QRData, comparisons/identity, matrix mutation/iteration, image/export/files/network or other API'} if name == "qrcode" else {}),
@@ -1129,6 +1134,8 @@ class Scope:
             self.compiler.error(name, "cannot use rpds.HashTrieMap as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.DASK_TASK:
             self.compiler.error(name,"cannot use dask values as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.BOKEH_NAMES:
+            self.compiler.error(name,"cannot use bokeh names as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.SEABORN_PALETTE:
             self.compiler.error(name,"cannot use seaborn values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.SPARSE_DENSE:
@@ -1388,6 +1395,7 @@ class Compiler:
         self.needs_joblib = False
         self.needs_seaborn = False
         self.needs_plotly = False
+        self.needs_bokeh = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
         self.treelib_mutation_count=0
@@ -1630,6 +1638,11 @@ class Compiler:
                     continue
                 if alias.name == "rich":
                     self.error(alias, "import the supported rich.text module explicitly")
+                if alias.name == BOKEH_IMPORT:
+                    bindings.append((alias, ("bokeh", None) if alias.asname else BOKEH_PACKAGE))
+                    continue
+                if alias.name == "bokeh":
+                    self.error(alias, "import the supported bokeh.models submodule explicitly")
                 if alias.name == PLOTLY_IMPORT:
                     bindings.append((alias, ("plotly", None) if alias.asname else PLOTLY_PACKAGE))
                     continue
@@ -1861,6 +1874,16 @@ class Compiler:
                     if alias.name != "text":
                         self.error(alias, "rich exposes only the text module in this subset")
                     bindings.append((alias, ("rich", None)))
+            elif module == "bokeh":
+                for alias in node.names:
+                    if alias.name != "models":
+                        self.error(alias,"bokeh exposes only models in this subset")
+                    bindings.append((alias,("bokeh",None)))
+            elif module == BOKEH_IMPORT:
+                for alias in node.names:
+                    if alias.name != "ColumnDataSource":
+                        self.error(alias,"bokeh.models exposes only ColumnDataSource")
+                    bindings.append((alias,("bokeh","ColumnDataSource")))
             elif module == "plotly":
                 for alias in node.names:
                     if alias.name != "graph_objects":
@@ -1982,6 +2005,10 @@ class Compiler:
             self.error(node, "place imports before executable statements")
         for alias, binding in bindings:
             name = binding[0] if binding in (REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE) else alias.asname or alias.name
+            if binding == BOKEH_PACKAGE:
+                name = "bokeh"
+            if binding[0] == "bokeh" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"bokeh imports need a public ASCII name not shadowing builtins")
             if binding == PLOTLY_PACKAGE:
                 name = "plotly"
             if binding[0] == "plotly" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2481,7 +2508,7 @@ class Compiler:
     def module_member(self, node: ast.AST) -> tuple[str, str] | None:
         if isinstance(node, ast.Name):
             binding = self.imports.get(node.id)
-            if binding is not None and binding[1] is not None and binding not in (PLOTLY_PACKAGE, REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
+            if binding is not None and binding[1] is not None and binding not in (BOKEH_PACKAGE, PLOTLY_PACKAGE, REPORTLAB_PACKAGE, PDFMINER_PACKAGE, FONTTOOLS_PACKAGE, IMAGEIO_PACKAGE, PIL_PACKAGE, MAKO_PACKAGE, DEFUSEDXML_PACKAGE, DOCUTILS_PACKAGE, STRIPRTF_PACKAGE, LXML_PACKAGE, XML_PACKAGE, EMAIL_PACKAGE, URLLIB_PACKAGE, CONCURRENT_PACKAGE, MATPLOTLIB_PACKAGE, RICH_PACKAGE, BOLTONS_PACKAGE, BABEL_PACKAGE, PACKAGING_PACKAGE, DATEUTIL_PACKAGE, RUAMEL_PACKAGE, MSGSPEC_PACKAGE):
                 return binding[0], binding[1]
         elif isinstance(node, ast.Attribute):
             receiver = node.value
@@ -2608,6 +2635,10 @@ class Compiler:
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == RICH_PACKAGE):
                 return "rich", node.attr
+            elif (isinstance(receiver, ast.Attribute) and receiver.attr == "models"
+                    and isinstance(receiver.value, ast.Name)
+                    and self.imports.get(receiver.value.id) == BOKEH_PACKAGE):
+                return "bokeh", node.attr
             elif (isinstance(receiver, ast.Attribute) and receiver.attr == "graph_objects"
                     and isinstance(receiver.value, ast.Name)
                     and self.imports.get(receiver.value.id) == PLOTLY_PACKAGE):
@@ -2751,6 +2782,10 @@ class Compiler:
             items = [self.require(self.expr(e, scope), Type.INT, e) for e in node.elts]
             return Value(Type.INT_LIST, f"py_rt::IntList::new(vec![{', '.join(items)}])")
         if isinstance(node, ast.Attribute):
+            if self.bokeh_source(node.value):
+                if node.attr != "column_names":
+                    self.error(node,"bokeh supports only immediate .column_names or .data[literal key]")
+                return self.bokeh_projection(node.value,None,scope)
             if (isinstance(node.value,ast.Attribute) and node.value.attr=="fn"
                     and isinstance(parsed:=node.value.value,ast.Call)
                     and self.module_member(parsed.func)==("vobject","readOne")):
@@ -3024,6 +3059,9 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if (isinstance(node.value,ast.Attribute) and node.value.attr=="data"
+                    and self.bokeh_source(node.value.value)):
+                return self.bokeh_projection(node.value.value,key,scope)
             if self.plotly_json_call(node.value):
                 return self.plotly_projection(node.value,key,scope)
             if isinstance(node.value,ast.Subscript) and self.seaborn_result(node.value.value,scope):
@@ -3307,6 +3345,10 @@ class Compiler:
                     self.error(node, "toolz group slices are not supported" if obj.kind == Type.TOOLZ_GROUP else "SortedList slices are not supported")
                 idx = self.require(self.expr(key, scope), Type.INT, key)
                 return Value(Type.INT, f"({obj.text}).at({idx}, {self.location(node)})")
+            if obj.kind==Type.BOKEH_NAMES:
+                if isinstance(key,ast.Slice):self.error(node,"bokeh column name slices are unsupported")
+                idx=self.require(self.expr(key,scope),Type.INT,key)
+                return Value(Type.STR,f"({obj.text}).at({idx}, {self.location(node)})")
             if obj.kind in (Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.STRUCT_TIME, Type.HSV):
                 if isinstance(key, ast.Slice):
                     which = {Type.DIGITS: "digit tuple", Type.COUNT_PAIR: "pair", Type.BYTES: "bytes", Type.STRUCT_ONE: "tuple", Type.SQL_ROW: "tuple", Type.PATH_PARTS: "tuple", Type.STRUCT_TIME: "struct_time", Type.HSV: "tuple"}.get(obj.kind, "list")
@@ -3446,6 +3488,8 @@ class Compiler:
             return f"!({s}).is_empty()"
         if value.kind == Type.FROZEN_LIST:
             return f"({s}).len() != 0"
+        if value.kind == Type.BOKEH_NAMES:
+            return f"({s}).len() != 0"
         if value.kind == Type.YARL_URL:
             return f"{{ let _ = {s}; true }}"
         if value.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.DOTENV_MAP, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.INT_LIST, Type.COUNT_PAIRS, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.BYTE_ARRAY, Type.CONFIG):
@@ -3557,6 +3601,8 @@ class Compiler:
             self.error(node, "a whole BytesIO buffer cannot be formatted in this subset")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
+        if value.kind == Type.BOKEH_NAMES:
+            return f"({value.text}).text()"
         if value.kind in (Type.BYTES, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.PATH_PARTS):
             return f"({value.text}).text()"
         if value.kind == Type.CSV_ROW:
@@ -3707,6 +3753,7 @@ class Compiler:
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
         if Type.DASK_TASK in (left.kind,right.kind):self.error(node,"dask task comparison and identity are unsupported")
+        if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
         if Type.SEABORN_PALETTE in (left.kind,right.kind):self.error(node,"seaborn palette comparison and identity are unsupported")
         if Type.SPARSE_DENSE in (left.kind,right.kind):self.error(node,"sparse matrix comparison and identity are unsupported")
         if Type.EINOPS_MATRIX in (left.kind,right.kind):self.error(node,"einops matrix comparison and identity are unsupported")
@@ -4319,6 +4366,8 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
+            if arg.kind == Type.BOKEH_NAMES:
+                return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.YARL_QUERY, Type.YARL_VALUES, Type.MULTI_DICT, Type.FROZEN_DICT, Type.DOTENV_MAP, Type.IMMUTABLE_MAP, Type.RPDS_MAP, Type.BIDICT, Type.LRU_CACHE, Type.PVECTOR, Type.SORTED_LIST, Type.TOOLZ_GROUP, Type.DECIMAL_TUPLE, Type.DIGITS, Type.INT_LIST, Type.COUNT_PAIRS, Type.COUNT_PAIR, Type.CSV_ROW, Type.TOKENS, Type.SQLPARSE_NAMES, Type.SYS_ARGV, Type.ZIP_NAMES, Type.TAR_NAMES, Type.TRACEBACK_LINES, Type.SQL_ROW, Type.PATH_PARTS, Type.BYTES, Type.STRUCT_ONE, Type.MONTH_RANGE, Type.STRUCT_TIME, Type.BYTE_ARRAY, Type.CONFIG, Type.HSV):
                 return Value(Type.INT, f"({arg.text}).len()")
             value = self.require(arg, Type.STR, node.args[0])
@@ -8249,6 +8298,52 @@ class Compiler:
     def networkx_graph(self,node:ast.AST,scope:Scope)->bool:
         return isinstance(node,ast.Name) and node.id in scope.variables and scope.variables[node.id].kind==Type.NETWORKX_GRAPH
 
+    def bokeh_source(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("bokeh","ColumnDataSource")
+
+    def bokeh_projection(self,ctor:ast.Call,key:ast.AST|None,scope:Scope)->Value:
+        invalid="bokeh requires immediate ColumnDataSource(one positional inline literal dict).column_names or .data[literal existing key], at module scope"
+        if scope.signature is not None or len(ctor.args)!=1 or ctor.keywords or not isinstance(ctor.args[0],ast.Dict):
+            self.error(ctor,invalid)
+        mapping=ctor.args[0]
+        if len(mapping.keys)>64 or any(k is None for k in mapping.keys):
+            self.error(mapping,"bokeh requires 0..64 distinct explicit columns")
+        names=[]
+        columns=[]
+        rows=None
+        total=0
+        for name,value in zip(mapping.keys,mapping.values):
+            if (not isinstance(name,ast.Constant) or type(name.value) is not str
+                    or len(name.value)>128 or any(not 32<=ord(c)<=126 for c in name.value)):
+                self.error(name,"bokeh column names must be printable ASCII literals of 0..128 bytes")
+            if name.value in names:self.error(name,"duplicate bokeh column name outside subset")
+            if not isinstance(value,ast.List):
+                self.error(value,"bokeh columns must be flat inline integer lists")
+            n=len(value.elts)
+            if rows is None:rows=n
+            if n!=rows:self.error(value,"unequal bokeh column lengths outside subset; reference emits BokehUserWarning")
+            total+=n
+            if total>4096:self.error(value,"bokeh data exceeds subset cell cap 4096")
+            integers=[]
+            for item in value.elts:
+                literal=item;sign=1
+                if isinstance(literal,ast.UnaryOp) and isinstance(literal.op,(ast.UAdd,ast.USub)):
+                    sign=-1 if isinstance(literal.op,ast.USub) else 1;literal=literal.operand
+                if (not isinstance(literal,ast.Constant) or type(literal.value) is not int
+                        or not -(1<<127)<=sign*literal.value<(1<<127)):
+                    self.error(item,"bokeh column value must be a nonbool signed i128 integer literal")
+                nvalue=sign*literal.value
+                integers.append("i128::MIN" if nvalue==-(1<<127) else f"{nvalue}_i128")
+            names.append(name.value)
+            columns.append("&["+', '.join(integers)+"]")
+        self.needs_bokeh=True
+        args="&["+', '.join("("+rust_string(n)+", "+v+")" for n,v in zip(names,columns))+"]"
+        if key is None:
+            return Value(Type.BOKEH_NAMES,f"py_bokeh::names({args}, {self.location(ctor)})")
+        if not isinstance(key,ast.Constant) or type(key.value) is not str or key.value not in names:
+            self.error(key,"bokeh projection requires a literal existing column name")
+        return Value(Type.INT_LIST,f"py_bokeh::column({args}, {rust_string(key.value)}, {self.location(ctor)})")
+
     def plotly_json_call(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
                 and isinstance(ctor:=node.func.value,ast.Call)
@@ -10377,6 +10472,8 @@ class Compiler:
             self.needs_bsdiff4=True
             self.used_byte_codecs.add("bz2")
             return Value(Type.BYTES,f"py_bsdiff4::roundtrip({x.text}, {y.text}, {self.location(node)})")
+        if binding==("bokeh","ColumnDataSource"):
+            self.error(node,"bokeh ColumnDataSource must be consumed by immediate .column_names or .data[literal key]")
         if binding==("plotly","Scatter"):
             self.error(node,"plotly Scatter must be consumed by immediate to_plotly_json()[literal x/y/type]")
         if binding==("seaborn","color_palette"):
@@ -13370,6 +13467,7 @@ class Compiler:
                                          (self.needs_joblib, "py_joblib", "joblib.rs"),
                                          (self.needs_seaborn, "py_seaborn", "seaborn.rs"),
                                          (self.needs_plotly, "py_plotly", "plotly.rs"),
+                                         (self.needs_bokeh, "py_bokeh", "bokeh.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
                                          (self.needs_markupsafe, "py_markupsafe", "markupsafe.rs"),
