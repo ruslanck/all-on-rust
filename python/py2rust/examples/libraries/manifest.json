@@ -5753,5 +5753,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 269,
+    "module": "numcodecs",
+    "filename": "269_numcodecs.py",
+    "expected_stdout": "True\n",
+    "notes": "Нативный ограниченный кодек Zlib(level=1) для bytes. Совместимое восстановление данных; размер и точные сжатые байты не гарантируются.",
+    "fixture_requirements": [],
+    "first_api": "Zlib(level=1).encode(bytes) и decode(bytes)",
+    "distribution": "numcodecs",
+    "reference_version": "0.17.1",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 269,
+      "module": "numcodecs",
+      "source_sha256": "4add70175d5c4eef9e778d872127fd7a410554211ab97bb57cd2d72373c1228e",
+      "compiler_sha256": "dc8595b836b10814a1ea530971ae51f2fad2c2498f8cb325eb517d41c60bcdce",
+      "rust_sha256": "fc369ede1dfe9a398bde42c2e3dffe0dad308b6e081505c8bb2337471ba8d990",
+      "stdout_sha256": "a9ac0c3ac83c40e1b4c3416066d63d324ee9f8c144641dfeed72d140b6557245",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

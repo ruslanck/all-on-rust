@@ -6132,6 +6132,19 @@ f.close()
 
 Сверка с официальным [h5py 3.16.0](https://pypi.org/project/h5py/3.16.0/) wheel Linux x86_64 CPython 3.12 SHA256 `dfc21898ff025f1e8e67e194965a95a8d4754f452f83454538f98f8a3fcb207e`, HDF5 2.0.0 и NumPy 2.5.5 wheel SHA256 `704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507`: `python3 tests/h5py_conformance.py --wheel-dir /path/to/verified/wheels --rustc /path/to/rustc`. Сравниваются все байты канонического файла, реальные значения после открытия эталонной библиотекой, результаты строгого декодера, debug/optimized Rust и атомарные отказы. Windows не проверен.
 
+## numcodecs: ограниченный Zlib
+
+Нативные вызовы `Zlib(level=1).encode(bytes)` и `Zlib(level=1).decode(bytes)` с непосредственным конструктором, явным целым литералом 1 и одним позиционным аргументом типа bytes. Прямой импорт `from numcodecs import Zlib` или `import numcodecs` (включая псевдонимы). Возвращаются неизменяемые bytes; можно передавать их между вызовами и хранить в переменной:
+
+```python
+from numcodecs import Zlib
+payload = b'hello hello'
+wire = Zlib(level=1).encode(payload)
+print(Zlib(level=1).decode(wire) == payload)
+```
+
+Вывод: `True`. Rust формирует настоящий поток RFC1950 со stored-блоками DEFLATE и Adler32 через проверенный нативный zlib-кодек, без FFI и Python. **Не** обещаются идентичность сжатых байтов, размер, коэффициент сжатия, реальное уменьшение размера или скорость уровня 1: stored-блоки только совместимы с декодером. Сравнение восстановленных bytes, а не сжатого представления. Входные raw ≤65536 байт, wire ≤131072 байт, восстановленные bytes ≤65536; декодируется только полный одиночный поток без словаря и с окном 32 КиБ, строгий контроль структуры и Adler32. Другие уровни, кодеки, параметры, buffer-protocol/ndarray, `out` и хранение экземпляра кодека не поддерживаются. Эталон numcodecs 0.17.1, wheel SHA256 `8e3c08f6f4074eb92b3312efbf293afbbae5697d6b9d009435671a3a18e22ba5`. `python3 tests/numcodecs_conformance.py --wheel-dir /path/to/verified/wheels --rustc /path/to/rustc` проверяет interoperability, roundtrip, реальные debug/optimized Rust и атомарные отказы. Windows не проверен.
+
 ## zarr: настоящий ограниченный хранилищем памяти Zarr v3
 
 Поддерживается точная последовательность для одномерного массива int32 и фиксированных размеров: `MemoryStore()`, `zeros(shape=(N,), dtype='int32', chunks=(C,), store=s, zarr_format=3, codecs=[BytesCodec(endian='little')])` (N от 0 до 256, C от 1 до 256), чтение через `print(a[:].tolist())`, присваивание полному срезу `a[:] = [литералы int32]`, повторное чтение, вывод `a.nbytes_stored()` и `a.nchunks_initialized`, затем `open_array(s, mode='r', zarr_format=3)` и чтение вновь открытого массива. Допустимо ещё одно полное присваивание исходному массиву и чтение, число байт и число записанных чанков через общий повторно открытый массив. До 16 полных независимых последовательностей. Поддерживаются прямые импорты `from zarr.storage import MemoryStore`, `from zarr.codecs import BytesCodec`, `from zarr import zeros, open_array` и `import zarr`, в том числе с псевдонимами; только указанные вызовы. Никаких произвольных срезов, сжатия, внешних хранилищ, записи на диск, динамических значений или других типов/форматов.

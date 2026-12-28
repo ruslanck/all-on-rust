@@ -637,6 +637,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "xlwt": ModuleAdapter({}, {"Workbook": 0}),
     "h5netcdf": ModuleAdapter({}, {"File": 2}),
     "netCDF4": ModuleAdapter({}, {"Dataset": 2}),
+    "numcodecs": ModuleAdapter({}, {"Zlib": 1}),
     "zarr": ModuleAdapter({}, {"zeros": 1, "open_array": 1}),
     "h5py": ModuleAdapter({}, {"File": 2}),
     "openpyxl": ModuleAdapter({}, {"Workbook": 0}),
@@ -1055,6 +1056,7 @@ def capabilities() -> dict:
                 **({"required_use": SQLITE3_REQUIRED_USE} if name == "sqlite3" else {}),
                 **({"required_use": ZIPFILE_REQUIRED_USE} if name == "zipfile" else {}),
                 **({"required_use": LZMA_REQUIRED_USE} if name == "lzma" else {}),
+                **({"required_use": 'Immediate Zlib(level=1).encode(one positional bytes) or .decode(one positional bytes), explicit literal nonbool level 1; bytes expressions/typed bytes arguments and immutable named bytes, no stored codec or out buffer. Native RFC1950 stored DEFLATE blocks and Adler32; semantic roundtrip/interoperability only, no compressed-byte identity, length/ratio parity or actual size reduction. Raw <=65536 bytes, wire <=131072 bytes, decode only complete dictionary-free default 32KiB window single stream, output <=65536 bytes. No other levels/codecs/options/buffer protocols/FFI/runtime.'} if name == "numcodecs" else {}),
                 **({"required_use": ZLIB_REQUIRED_USE} if name == "zlib" else {}),
                 **({"required_use": GZIP_REQUIRED_USE} if name == "gzip" else {}),
                 **({"required_use": SHUTIL_REQUIRED_USE} if name == "shutil" else {}),
@@ -2309,6 +2311,8 @@ class Compiler:
                 self.error(alias,"docx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "h5py" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"h5py imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "numcodecs" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"numcodecs imports need a public ASCII name not shadowing builtins")
             if binding[0] == "zarr" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"zarr imports need a public ASCII name not shadowing builtins")
             if binding[0] == "netCDF4" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -9223,6 +9227,23 @@ class Compiler:
         return Value(Type.PLOTNINE_MAPPING,f"py_plotnine::Mapping::new({rust_string(cols['x'])}, {rust_string(cols['y'])}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func, ast.Attribute)
+                and isinstance(ctor := node.func.value, ast.Call)
+                and self.module_member(ctor.func) == ("numcodecs", "Zlib")):
+            if (ctor.args or len(ctor.keywords) != 1 or ctor.keywords[0].arg != "level"
+                    or not isinstance(level := ctor.keywords[0].value, ast.Constant)
+                    or type(level.value) is not int or level.value != 1):
+                self.error(ctor, "numcodecs requires explicit Zlib(level=1) with literal integer 1")
+            if (node.func.attr not in ("encode", "decode") or len(node.args) != 1
+                    or node.keywords or isinstance(node.args[0], ast.Starred)):
+                self.error(node, "numcodecs Zlib supports encode/decode with one positional bytes argument only")
+            arg = node.args[0]
+            value = self.require(self.expr(arg, scope), Type.BYTES, arg)
+            self.needs_bytes = True
+            self.used_byte_codecs.update(("zlib", "numcodecs"))
+            return Value(Type.BYTES, f"py_numcodecs::{node.func.attr}({value}, {self.location(node)})")
+        if self.module_member(node.func) == ("numcodecs", "Zlib"):
+            self.error(node, "numcodecs Zlib requires immediate encode/decode, no stored codec")
         if self.module_member(node.func)==("plotnine","aes"):return self.plotnine_mapping(node,scope)
         if self.patsy_call(node):return self.patsy_matrix(node,scope)
         if isinstance(node.func,ast.Name) and node.func.id in ("len","float") and len(node.args)==1:
@@ -14594,6 +14615,7 @@ class Compiler:
                                          (self.needs_keyword, "py_keyword", "keyword.rs"),
                                          (self.needs_inspect, "py_inspect", "inspect.rs"),
                                          ("zlib" in self.used_byte_codecs, "py_zlib", "zlib.rs"),
+                                         ("numcodecs" in self.used_byte_codecs, "py_numcodecs", "numcodecs_zlib.rs"),
                                          ("bz2" in self.used_byte_codecs, "py_bz2", "bz2.rs"),
                                          ("lzma" in self.used_byte_codecs, "py_lzma", "lzma.rs"),
                                          (self.needs_struct, "py_struct", "struct.rs")):
