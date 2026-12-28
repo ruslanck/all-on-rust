@@ -5987,6 +5987,52 @@ updateVariables; начальный +0.0 и знак литерала -0.0 со�
 Эталон: официальный Linux CPython 3.12.16 wheel kiwisolver-1.4.9-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl, SHA-256
 f6008a4919fdbc0b0097089f67a1eb55d950ed7e90ce2cc3e640abadd2757a04. Windows не проверен.
 
+## palettable: чтение RGB палитры Set1_3 (3.3.3)
+
+~~~python
+from palettable.colorbrewer.qualitative import Set1_3
+
+colors = Set1_3.colors
+print(colors)
+print(len(colors), len(colors[-1]))
+print(colors[0][0], colors[-1][-1])
+~~~
+
+Ожидается:
+~~~
+[[228, 26, 28], [55, 126, 184], [77, 175, 74]]
+3 3
+228 74
+~~~
+
+Ограниченный нативный адаптер: только непосредственное свойство
+`colorbrewer.qualitative.Set1_3.colors` на уровне модуля; разрешён прямой
+импорт Set1_3 (включая псевдоним), полный импорт модуля
+`palettable.colorbrewer.qualitative` с псевдонимом или без, или
+`from palettable.colorbrewer import qualitative`. Rust хранит девять
+версионных RGB u8-значений, целые проекции и отдельные неизменяемые
+типы списка и строки. Доступны print/str/len/bool, сохранение
+результатов и псевдонимов, обычные целочисленные литеральные индексы
+-16..15 (одиночный знак +/-); индексы -3..2 допустимы,
+остальные в заявленном диапазоне дают точную ошибку списка Python.
+Нет изменяемых списков, сравнения/идентичности, динамических индексов,
+срезов, итерации, иных палитр/атрибутов, рендеринга или внешнего runtime.
+В эталоне Python палитра и строки — общие изменяемые объекты; в этом
+подмножестве изменение и идентичность намеренно не поддерживаются.
+
+Эталон: официальный [palettable 3.3.3](https://pypi.org/project/palettable/3.3.3/)
+wheel `palettable-3.3.3-py2.py3-none-any.whl`, SHA-256
+`74e9e7d7fe5a9be065e02397558ed1777b2df0b793a6f4ce1a5ee74f74fb0caa`,
+CPython 3.12.16 Linux. Тест сравнивает фактический вывод
+эталона с собранными Rust-программами, без установки библиотеки,
+проверяет весь набор допустимых знаковых индексов, ошибки и отказы.
+В исполняемый Rust не встраиваются файлы пакета или код Python.
+
+This product includes color specifications and designs developed by Cynthia Brewer (http://colorbrewer.org/).
+Уведомление и условия лицензии ColorBrewer сохранены в комментарии
+`native/palettable.rs` по точному файлу лицензии из эталонного wheel
+(SHA-256 `5234708d1b321285ceb71a1fa2475a8ea515226fa626cd3cd71cbee48e0db8d6`).
+
 ## cycler: конечный перебор одного свойства (0.12.1)
 
 ~~~python
@@ -8012,6 +8058,7 @@ python3 tests/bokeh_conformance.py --reference-dir /path/to/verified/reference -
 python3 tests/altair_conformance.py --wheel-dir /path/to/verified/wheels --altair-reference-dir /path/to/verified/merged-reference
 python3 tests/contourpy_conformance.py --wheel-dir /path/to/verified/wheels
 python3 tests/kiwisolver_conformance.py --reference /path/to/kiwisolver-1.4.9-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl --extracted /path/to/extracted-wheel
+python3 tests/palettable_conformance.py --reference /path/to/palettable-3.3.3-py2.py3-none-any.whl
 python3 tests/cycler_conformance.py --reference /path/to/cycler-0.12.1-py3-none-any.whl
 python3 tests/pyparsing_conformance.py --reference /path/to/pyparsing-3.3.4-py3-none-any.whl
 python3 tests/fpdf_conformance.py --reference /path/to/pinned-fpdf-wheels-directory

@@ -318,6 +318,7 @@ def main():
                 "altair": ([], ["Chart"]),
                 "contourpy": ([], ["contour_generator"]),
                 "kiwisolver": ([], ["Variable", "Solver"]),
+                "palettable": (["Set1_3"], []),
                 "cycler": ([], ["cycler"]),
                 "html2text": ([], ["html2text"]),
                 "html5lib": ([], ["parseFragment"]),
@@ -632,6 +633,8 @@ def main():
                     expected["required_use"] = 'html2text(one positional literal Unicode str), exact lowercase <p>label</p> or <p><a href="#id">label</a></p> with ASCII [a-z][a-z0-9_-]{0,31} local id, default skips link and emits label. No attrs besides exact local href, no other nesting/exterior. Input<=4096 UTF8 bytes, label0..64 scalars default78 width (no wrapping), or0..256 scalars with exact keyword bodywidth=0. Raw ASCII32..126 excluding angle brackets, ampersand, slash/backslash, colon/@, square brackets/backtick/pipe; U+00A0..00FF and U+0400..04FF only. No entities/TAB/LF. Collapse ASCII SP/NBSP runs, leading trim, escape initial + before SP, - before SP or -, ASCII digits plus dot before SP. Default trailing trim except unescaped leading - or * not ** (skipwrap), append LF LF; bodywidth=0 preserve one trailing SP when nonempty, append LF. Empty/all spaces only suffix. Exact static/native parser, no arbitrary HTML/URI/external links/resources/dynamic input/other kwargs/files/network'
                 if name == "kiwisolver":
                     expected["required_use"] = '1..16 independent top-level workflows with only kiwisolver imports: named Variable(one literal ASCII identifier 1..64 bytes, starting ASCII letter) and named default Solver(); optional print(v.value()) before addConstraint and before updateVariables; one standalone s.addConstraint(v == ordinary nonbool signed int or integral finite float literal -1000000..1000000), standalone s.updateVariables(), required print(v.value()). Distinct public nonbuiltin names within each workflow; may reuse names in later groups. Native shared Variable state, initial +0.0, solved value visible only after updateVariables, preserves literal float negative zero. No dynamic values, aliases of objects, extra equations, strengths, edits, repeated updates, other uses or APIs.'
+                if name == "palettable":
+                    expected["required_use"] = 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'
                 if name == "cycler":
                     expected["required_use"] = 'cycler(two positional arguments: literal printable ASCII key 0..128 bytes, inline list of 0..4096 literal printable ASCII strings 0..128 bytes each), module scope only. Native immutable snapshot, ordered values including duplicates, immediate or stored aliases, each direct for with a single ordinary name gets a fresh finite iterator and readonly one-key row snapshots. Cycler and rows support print/str, len/bool; row[literal printable ASCII key] returns str or KeyError. No dynamic input, tuple/kwargs/copy, slices/indices of Cycler, mutation, comparison/identity, iter/next/list conversion, multiple keys, arithmetic or other APIs'
                 if name == "contourpy":
@@ -9835,6 +9838,25 @@ print(p({"x":1},[{"op":"add","path":"/x","value":None}])["x"])
             path.write_text('import kiwisolver as K\nfrom kiwisolver import Variable as V, Solver as S\n'+"print(1)\n");b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_kiwisolver" not in b.stdout
         check("kiwisolver: unused imports do not change output",kiwisolver_inert)
+        def palettable_native():
+            folder,path=case('from palettable.colorbrewer.qualitative import Set1_3 as P\nimport palettable.colorbrewer.qualitative as Q\nimport palettable.colorbrewer.qualitative\nfrom palettable.colorbrewer import qualitative as C\nx=P.colors\na=x\nr=a[-1]\nprint(x,len(a),bool(a))\nprint(r,len(r),bool(r),str(r))\nprint(Q.Set1_3.colors[0][-3],palettable.colorbrewer.qualitative.Set1_3.colors[-1][-1],C.Set1_3.colors[1][1])\n')
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            out=run([sys.executable,converter,path,"-o",rust],folder);assert out.returncode==0,desc(out)
+            assert b"mod py_palettable" in rust.read_bytes()
+            comp=run([rustc,"--edition=2021",rust,"-o",binary],folder);assert comp.returncode==0,desc(comp)
+            elapsed["native"]+=1;path.unlink();got=run([binary],folder,run_env=native_env)
+            assert (got.returncode,got.stdout,got.stderr)==(0,b"[[228, 26, 28], [55, 126, 184], [77, 175, 74]] 3 True\n[77, 175, 74] 3 True [77, 175, 74]\n228 74 126\n",b""),desc(got)
+        check("palettable: native readonly Set1_3 RGB rows and projections",palettable_native)
+        palettable_head='from palettable.colorbrewer.qualitative import Set1_3 as P\n'
+        for idx,statement in enumerate(['print(P.colors[3])','print(P.colors[-4])','print(P.colors[0][3])','print(P.colors[0][-4])','print(P.colors[3][3])','print(len(P.colors[-4]))']):
+            check("palettable: list index runtime bounds "+str(idx),runtime_reject,palettable_head+statement+"\n",2,b"IndexError: list index out of range")
+        for idx,(statement,line) in enumerate([('print(P)',2),('print(P())',2),('print(P.hex_colors)',2),('print(P.mpl_colors)',2),('from palettable.colorbrewer.qualitative import Set1_4',2),('from palettable import Set1_3',2),('from palettable.colorbrewer.qualitative import *',2),('from palettable.colorbrewer.qualitative import Set1_3 as len',2),('import palettable',2),('x=P.colors\nx[0]=1',3),('x=P.colors[0]\nx[0]=42',3),('x=P.colors\nx.append(1)',3),('x=P.colors[0]\nx.append(42)',3),('print(P.colors[True])',2),('print(P.colors[0][1.0])',2),('print(P.colors[0:1])',2),('print(P.colors[0,0])',2),('i=0\nprint(P.colors[i])',3),('print(P.colors[16])',2),('print(P.colors[-17])',2),('print(P.colors[open("MUST_NOT_EXIST","w")])',2),('print(P.colors==P.colors)',2),('print(P.colors[0] is P.colors[0])',2),('print(P.colors+P.colors)',2),('for row in P.colors:\n    print(row)',2),('print(list(P.colors))',2),('__annotations__=P.colors',2),('__builtins__=P.colors',2),('def f()->str:\n    return str(P.colors)\nprint(f())',3)]):
+            check("palettable: atomic reject "+str(idx),rejection,palettable_head+statement+"\n",line=line,marker="MUST_NOT_EXIST")
+        def palettable_inert():
+            folder,path=case("print(1)\n");a=run([sys.executable,converter,path],folder)
+            path.write_text(palettable_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_palettable" not in b.stdout
+        check("palettable: unused imports do not change output",palettable_inert)
         def cycler_native():
             folder,path=case('import cycler\nimport cycler as C\nfrom cycler import cycler as make\nfrom cycler import cycler as gen\nx=make("color",["r","r","g"])\nalias=x\nprint(x,len(x),bool(x))\nfor row in alias:\n    print(row,row["color"],len(row),bool(row))\n    if row["color"]=="r":\n        continue\n    break\nlast=row\nfor row in gen("color",[]):\n    print("never")\nprint(last,row)\nfor row in cycler.cycler("color",["v"]):\n    print(row)\nfor outer in C.cycler("k",["a","b"]):\n    for inner in alias:\n        print(outer["k"],inner["color"])\n        break\nprint(str(gen("",[])),bool(gen("",[])))\n')
             rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")

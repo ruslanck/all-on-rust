@@ -2727,3 +2727,15 @@ point https://vega.github.io/schema/vega-lite/v6.4.1.json
 0.0
 -7.0
 ```
+
+## 261. palettable
+
+[261_palettable.py](261_palettable.py)
+
+Только чтение RGB-значений фиксированной палитры ColorBrewer Set1_3; без изменения списков, других палитр и отрисовки.
+
+```text
+[[228, 26, 28], [55, 126, 184], [77, 175, 74]]
+3 3
+228 74
+```

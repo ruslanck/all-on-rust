@@ -5577,5 +5577,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 261,
+    "module": "palettable",
+    "filename": "261_palettable.py",
+    "expected_stdout": "[[228, 26, 28], [55, 126, 184], [77, 175, 74]]\n3 3\n228 74\n",
+    "notes": "Только чтение RGB-значений фиксированной палитры ColorBrewer Set1_3; без изменения списков, других палитр и отрисовки.",
+    "fixture_requirements": [],
+    "first_api": "Read-only colorbrewer.qualitative.Set1_3.colors integer RGB rows",
+    "distribution": "palettable",
+    "reference_version": "3.3.3",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 261,
+      "module": "palettable",
+      "source_sha256": "9f81b4a3999ea0f081439c8fc5e9d07155a3d2c2fae8f39e4b1cc627a10f4bad",
+      "compiler_sha256": "0c03d0b08f0c0d66f651d0ff91fdf36e9443097cd9cd75085eba4a005aff2894",
+      "rust_sha256": "8fa6df50f7625fa7f0d9d4f3ddb1d725f19364c43e060391db4300efb95cee8b",
+      "stdout_sha256": "0c312deced02e41022b5dae24951993344cfa62157ab5012a9044168fd6c8782",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

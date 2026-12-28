@@ -129,6 +129,8 @@ class Type(Enum):
     TOKENS = ("shlex list[str]", "py_shlex::Tokens")
     SQLPARSE_NAMES = ("sqlparse list[str]", "py_sqlparse::Names")
     BOKEH_NAMES = ("bokeh column name list[str]", "py_bokeh::Names")
+    PALETTABLE_PALETTE = ("palettable readonly RGB list", "py_palettable::Palette")
+    PALETTABLE_ROW = ("palettable readonly RGB row", "py_palettable::Row")
     CYCLER = ("cycler single-property cycle", "py_cycler::Cycle")
     CYCLER_ROW = ("cycler single-property dict row", "py_cycler::Row")
     ALTAIR_SPEC = ("altair point spec", "py_altair::Spec")
@@ -694,6 +696,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "altair": ModuleAdapter({}, {"Chart": 1}),
     "contourpy": ModuleAdapter({}, {"contour_generator": 0}),
     "kiwisolver": ModuleAdapter({}, {"Variable": 1, "Solver": 0}),
+    "palettable": ModuleAdapter({"Set1_3": Value(Type.NONE, "()")}, {}),
     "cycler": ModuleAdapter({}, {"cycler": 2}),
     "pyparsing": ModuleAdapter({"nums": Value(Type.STR, '"0123456789".to_owned()')}, {"Word": 1}),
     "markdownify": ModuleAdapter({}, {"markdownify": 1}),
@@ -922,6 +925,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Chart(one positional inline literal dict with exact distinct keys "name","values").mark_point().to_dict(), default zero args to both methods, module scope. Explicit ASCII identifier name [A-Za-z_][A-Za-z0-9_]{0,31}, 0..64 inline literal rows, each exact distinct x/y integer fields, ordinary signed literal -1000000..1000000 with optional single unary +/-, nonbool. Named inline data unchanged (no default unnamed dataset consolidation); readonly stored spec/aliases or immediate, scalar literal paths ["$schema"], ["mark"]["type"], ["config"]["view"]["continuousWidth"/"continuousHeight"], ["data"]["name"], ["data"]["values"][signed literal index -64..63]["x"/"y"], len(spec), len(spec["data"]["values"]) with unshadowed len. Native bounded point specification with Vega-Lite6.4.1 versions/defaults and Python index errors. No generic dict/row formatting, whole spec formatting/truth/comparison/identity, dynamic data/keys, other chart methods/options/marks/encoding, unnamed data, generic schema/serialization/render/browser/I/O/network'} if name == "altair" else {}),
                 **({"required_use": 'immediate contour_generator(z=literal 2x2 integer list).lines(one positional literal int/float level), default serial Separate/implicit unit coordinates, module scope. Ordinary nonbool signed integer z values -1000000..1000000 with optional single unary +/-, level same range exact half-step, all four abs(2*z-2*level) equal positive; no equality or diagonal saddle. Native CCW marching-square midpoint crossings oriented high-z on left, exact binary64 coordinates 0/0.5/1, zero or one (2,2) contour. Readonly stored lines/aliases or immediate, len(lines), len(lines[signed literal line index]), float(lines[signed literal line index][signed literal row,col]) only, each index -16..15, unshadowed len/float, exact supported Python list/NumPy axis bounds. No whole result/ndarray formatting/truth/comparison/identity, dynamic grid/level/indices, masks, x/y, other options/levels/filled methods/rendering/I/O/network or general contouring'} if name == "contourpy" else {}),
                 **({"required_use": '1..16 independent top-level workflows with only kiwisolver imports: named Variable(one literal ASCII identifier 1..64 bytes, starting ASCII letter) and named default Solver(); optional print(v.value()) before addConstraint and before updateVariables; one standalone s.addConstraint(v == ordinary nonbool signed int or integral finite float literal -1000000..1000000), standalone s.updateVariables(), required print(v.value()). Distinct public nonbuiltin names within each workflow; may reuse names in later groups. Native shared Variable state, initial +0.0, solved value visible only after updateVariables, preserves literal float negative zero. No dynamic values, aliases of objects, extra equations, strengths, edits, repeated updates, other uses or APIs.'} if name == "kiwisolver" else {}),
+                **({"required_use": 'Immediate colorbrewer.qualitative.Set1_3.colors, module scope only, direct imported Set1_3 or exact qualitative module import forms. Fixed versioned 3x3 RGB integer list and row values, readonly immediate/stored alias projections: print/str/len/bool and signed literal nonbool indices -16..15 with native Python list bounds and negative-index handling. No bare palette object, mutation, comparison/identity, dynamic indexing/slices, iteration, other palettes/attributes/options or external runtime/rendering/I/O/network'} if name == "palettable" else {}),
                 **({"required_use": 'cycler(two positional arguments: literal printable ASCII key 0..128 bytes, inline list of 0..4096 literal printable ASCII strings 0..128 bytes each), module scope only. Native immutable snapshot, ordered values including duplicates, immediate or stored aliases, each direct for with a single ordinary name gets a fresh finite iterator and readonly one-key row snapshots. Cycler and rows support print/str, len/bool; row[literal printable ASCII key] returns str or KeyError. No dynamic input, tuple/kwargs/copy, slices/indices of Cycler, mutation, comparison/identity, iter/next/list conversion, multiple keys, arithmetic or other APIs'} if name == "cycler" else {}),
                 **({"required_use": LXML_REQUIRED_USE} if name == "lxml" else {}),
                 **({"required_use": "immediate get_barcode_class('ean13')(one positional literal str of exactly 12 or 13 ASCII digits).get_fullcode() -> str; lower-case ean13 literal, no other args/options, first 12 digits preserved including leading zero, check digit computed with alternating left-to-right weights 1 and 3, (10-sum%10)%10; a supplied 13th ASCII digit is ignored and recomputed per reference (not validation). No Unicode digits, shorter/longer/dynamic data, stored class/barcode/writer, other symbologies, images/SVG, files/paths/network/rendering or other API"} if name == "barcode" else {}),
@@ -1150,6 +1154,8 @@ class Scope:
             self.compiler.error(name,"cannot use contourpy lines as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.ALTAIR_SPEC:
             self.compiler.error(name,"cannot use altair values as special module state")
+        if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW):
+            self.compiler.error(name,"cannot use palettable values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind in (Type.CYCLER,Type.CYCLER_ROW):
             self.compiler.error(name,"cannot use cycler values as special module state")
         if self.signature is None and name.id in {"__annotations__", "__builtins__", "__name__", "__warningregistry__"} and kind==Type.BOKEH_NAMES:
@@ -1417,6 +1423,7 @@ class Compiler:
         self.needs_altair = False
         self.needs_contourpy = False
         self.needs_kiwisolver = False
+        self.needs_palettable = False
         self.needs_cycler = False
         self.treelib_constructors=set()
         self.treelib_mutators=set()
@@ -1708,6 +1715,11 @@ class Compiler:
                 if alias.name == IMAGEIO_IMPORT or alias.name=="imageio":
                     bindings.append((alias,("imageio",None) if alias.name==IMAGEIO_IMPORT and alias.asname else IMAGEIO_PACKAGE))
                     continue
+                if alias.name == "palettable.colorbrewer.qualitative":
+                    bindings.append((alias,("palettable","<qualitative>" if alias.asname else "<root>")))
+                    continue
+                if alias.name == "palettable" or alias.name.startswith("palettable."):
+                    self.error(alias,"import the explicit palettable.colorbrewer.qualitative module")
                 if alias.name=="skimage":
                     self.error(alias,"import explicit skimage.color module")
                 if alias.name=="skimage.color":
@@ -1820,6 +1832,16 @@ class Compiler:
                     if module=="llvmlite" and alias.name=="ir":bindings.append((alias,("llvmlite","<ir>")))
                     elif module=="llvmlite.ir" and alias.name=="IntType":bindings.append((alias,("llvmlite","IntType")))
                     else:self.error(alias,"llvmlite exposes only ir.IntType")
+            elif module == "palettable.colorbrewer.qualitative":
+                for alias in node.names:
+                    if alias.name!="Set1_3":self.error(alias,"palettable exposes only qualitative.Set1_3")
+                    bindings.append((alias,("palettable","Set1_3")))
+            elif module == "palettable.colorbrewer":
+                for alias in node.names:
+                    if alias.name!="qualitative":self.error(alias,"palettable exposes only colorbrewer.qualitative")
+                    bindings.append((alias,("palettable","<qualitative>")))
+            elif module == "palettable" or module.startswith("palettable."):
+                self.error(node,"import the explicit palettable.colorbrewer.qualitative module")
             elif module in ("scipy","scipy.special"):
                 for alias in node.names:
                     if module=="scipy" and alias.name=="special":bindings.append((alias,("scipy","<special>")))
@@ -2031,6 +2053,10 @@ class Compiler:
                 name = "bokeh"
             if binding[0] == "kiwisolver" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"kiwisolver imports need a public ASCII name not shadowing builtins")
+            if binding==("palettable","<root>") and not alias.asname:
+                name="palettable"
+            if binding[0] == "palettable" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"palettable imports need a public ASCII name not shadowing builtins")
             if binding[0] == "cycler" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"cycler imports need a public ASCII name not shadowing builtins")
             if binding[0] == "contourpy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2788,6 +2814,18 @@ class Compiler:
         chosen = "None" if index is None else f"Some({index}usize)"
         return Value(Type.INT, f"py_munch::field(&[{', '.join(values)}], {chosen}, {rust_string(node.attr)}, {self.location(node)})")
 
+    def palettable_selector(self,node:ast.AST)->bool:
+        if isinstance(node,ast.Name):
+            return self.imports.get(node.id)==("palettable","Set1_3")
+        if not isinstance(node,ast.Attribute) or node.attr!="Set1_3":return False
+        q=node.value
+        if isinstance(q,ast.Name):
+            return self.imports.get(q.id)==("palettable","<qualitative>")
+        if not isinstance(q,ast.Attribute) or q.attr!="qualitative":return False
+        c=q.value
+        return (isinstance(c,ast.Attribute) and c.attr=="colorbrewer"
+                and isinstance(c.value,ast.Name) and self.imports.get(c.value.id)==("palettable","<root>"))
+
     def expr(self, node: ast.expr, scope: Scope) -> Value:
         if isinstance(node, ast.Await):
             if scope.signature is None or not isinstance(scope.signature.node, ast.AsyncFunctionDef):
@@ -2811,7 +2849,16 @@ class Compiler:
         if isinstance(node, ast.List):
             items = [self.require(self.expr(e, scope), Type.INT, e) for e in node.elts]
             return Value(Type.INT_LIST, f"py_rt::IntList::new(vec![{', '.join(items)}])")
+        if self.palettable_selector(node):
+            self.error(node,"palettable requires immediate Set1_3.colors")
         if isinstance(node, ast.Attribute):
+            if self.palettable_selector(node.value):
+                if node.attr!="colors" or scope.signature is not None:
+                    self.error(node,"palettable requires immediate Set1_3.colors at module scope")
+                if any(self.declared(n) or n in self.main_builtin_stores for n in ("__builtins__","print","len","bool","str")):
+                    self.error(node,"palettable requires unshadowed print/len/bool/str and __builtins__")
+                self.needs_palettable=True
+                return Value(Type.PALETTABLE_PALETTE,"py_palettable::Palette::set1_3()")
             if self.bokeh_source(node.value):
                 if node.attr != "column_names":
                     self.error(node,"bokeh supports only immediate .column_names or .data[literal key]")
@@ -3287,6 +3334,10 @@ class Compiler:
                 method = ("table" if isinstance(field, TomlTableType) else
                           {Type.INT: "int", Type.BOOL: "boolean", Type.STR: "string"}[field])
                 return Value(field, f"({obj.text}).{method}({rust_string(key.value)})")
+            if obj.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW):
+                index=self.cssselect2_index(key,-16,15,"palettable RGB list")
+                kind=Type.PALETTABLE_ROW if obj.kind==Type.PALETTABLE_PALETTE else Type.INT
+                return Value(kind,f"({obj.text}).at({index}_i128, {self.location(node)})")
             if obj.kind in (Type.QRMATRIX,Type.QRROW):
                 index=self.cssselect2_index(key,-21,20,"qrcode matrix")
                 return Value(Type.QRROW if obj.kind==Type.QRMATRIX else Type.BOOL,
@@ -3529,6 +3580,8 @@ class Compiler:
             return f"!({s}).is_empty()"
         if value.kind == Type.FROZEN_LIST:
             return f"({s}).len() != 0"
+        if value.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW):
+            return f"({s}).len() != 0"
         if value.kind in (Type.CYCLER,Type.CYCLER_ROW):
             return f"({s}).len() != 0"
         if value.kind == Type.BOKEH_NAMES:
@@ -3646,6 +3699,8 @@ class Compiler:
             self.error(node, "a whole BytesIO buffer cannot be formatted in this subset")
         if value.kind == Type.BYTE_ARRAY:
             self.error(node, "a whole array cannot be formatted in this subset; use .tobytes()")
+        if value.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW):
+            return f"({value.text}).text()"
         if value.kind in (Type.CYCLER,Type.CYCLER_ROW):
             return f"({value.text}).text()"
         if value.kind == Type.BOKEH_NAMES:
@@ -3800,6 +3855,7 @@ class Compiler:
         if Type.RPDS_MAP in (left.kind, right.kind):
             self.error(node, "rpds.HashTrieMap comparison and membership are unsupported")
         if Type.DASK_TASK in (left.kind,right.kind):self.error(node,"dask task comparison and identity are unsupported")
+        if any(v.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW) for v in (left,right)):self.error(node,"palettable list comparison and identity are unsupported")
         if any(v.kind in (Type.CYCLER,Type.CYCLER_ROW) for v in (left,right)):self.error(node,"cycler/row comparison and identity are unsupported")
         if Type.BOKEH_NAMES in (left.kind,right.kind):self.error(node,"bokeh column names comparison and identity are unsupported")
         if Type.CONTOURPY_LINES in (left.kind,right.kind):self.error(node,"contourpy lines comparison and identity are unsupported")
@@ -4416,6 +4472,8 @@ class Compiler:
                 return Value(Type.INT, f"({arg.text}).len()")
             if isinstance(arg.kind, (TomlTableType, AttrMapType, PydanticMapType)):
                 return Value(Type.INT, f"({arg.text}).len()")
+            if arg.kind in (Type.PALETTABLE_PALETTE,Type.PALETTABLE_ROW):
+                return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind in (Type.CYCLER,Type.CYCLER_ROW):
                 return Value(Type.INT,f"({arg.text}).len()")
             if arg.kind == Type.BOKEH_NAMES:
@@ -11798,6 +11856,8 @@ class Compiler:
                 self.error(node,"module annotations with contourpy require unshadowed __annotations__")
             if any(mod == "altair" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with altair require unshadowed __annotations__")
+            if any(mod == "palettable" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with palettable require unshadowed __annotations__")
             if any(mod == "seaborn" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with seaborn require unshadowed __annotations__")
             if any(mod == "joblib" for mod, _ in self.imports.values()):
@@ -13771,6 +13831,7 @@ class Compiler:
                                          (self.needs_altair, "py_altair", "altair.rs"),
                                          (self.needs_contourpy, "py_contourpy", "contourpy.rs"),
                                          (self.needs_kiwisolver, "py_kiwisolver", "kiwisolver.rs"),
+                                         (self.needs_palettable, "py_palettable", "palettable.rs"),
                                          (self.needs_cycler, "py_cycler", "cycler.rs"),
                                          (self.needs_bsdiff4, "py_bsdiff4", "bsdiff4.rs"),
                                          (self.needs_html2text, "py_html2text", "html2text.rs"),
