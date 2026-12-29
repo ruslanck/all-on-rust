@@ -812,6 +812,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "stringprep": ModuleAdapter({}, {"in_table_a1": 1}),
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "weakref": ModuleAdapter({}, {"ref": 1}),
+    "anyio": ModuleAdapter({}, {"run": 1, "sleep": 1}),
     "asyncio": ModuleAdapter({}, {"run": 1, "sleep": 1}),
     "matplotlib": ModuleAdapter({}, {"plot": 2, "savefig": 1}),
     "random": ModuleAdapter({}, {"Random": 1}),
@@ -1068,6 +1069,7 @@ def capabilities() -> dict:
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
                 **({"required_use": 'Strict whole module with only aiosignal/asyncio public nonbuiltin imports, exactly one top-level plain async def receiver(one required public int argument)->None, 1..8 operations limited to print(parameter or parameter +/- bounded signed integer literal) and await asyncio.sleep(literal integer 0), at least one print; no other callback body, decorators or dynamic code. One simple public named Signal(one positional literal printable ASCII owner 0..128 bytes), exactly one append(named receiver) before freeze/send, 0..16 zero-arg freezes and 1..16 direct asyncio.run(signal.send(one bounded nonbool signed literal integer -1000000..1000000)), optional print(run(...)) reports None; print one/two projections len(signal), signal.frozen. Native actual single stored callback, frozen flag, sequential awaited Rust Future; non-frozen send raises RuntimeError, repeat freeze idempotent. No aliases, additional receivers, arbitrary callback, arbitrary send values, dynamic dispatch, list mutation, executor concurrency, network/transport/files or Python runtime.'} if name == "aiosignal" else {}),
+                **({"required_use": "Strict named typed module-scope async def with 0..4 required positional int parameters, public distinct ASCII identifiers <=64, 1..16 direct await anyio.sleep(literal integer 0) statements and optional terminal return for None or required terminal bounded signed literal int / parameter / parameter + or - bounded signed literal int. No decorators/defaults/other statements/calls, unshadowed int/module builtins; at most 16 such definitions. anyio.run(function name, exact positional literal signed int args within +/-1000000[, backend='asyncio']) at module-level expressions only, no coroutine object, dynamic args or other options. Native single-task self-waking Rust Future, at most 17 polls; sequential runs, int result or None (no binding None); no stored coroutine, arbitrary await, timers, tasks, event loop access, cancellation, concurrency, other backends, I/O or Python runtime"} if name == "anyio" else {}),
                 **({"required_use": ASYNCIO_REQUIRED_USE} if name == "asyncio" else {}),
                 **({"required_use": MATPLOTLIB_REQUIRED_USE} if name == "matplotlib" else {}),
                 **({"required_use": RANDOM_REQUIRED_USE} if name == "random" else {}),
@@ -1373,6 +1375,7 @@ class Compiler:
         self.needs_bytes = False
         self.needs_array = False
         self.needs_weakref = False
+        self.needs_anyio = False
         self.needs_asyncio = False
         self.needs_aiosignal = False
         self.needs_matplotlib = False
@@ -1642,6 +1645,7 @@ class Compiler:
         self.needs_a1 = False
         self.functions: dict[str, Function] = {}
         self.async_functions: dict[str, Function] = {}
+        self.anyio_functions: set[str] = set()
         # (module, None) binds the module; (module, member) binds one symbol.
         self.imports: dict[str, tuple[str, str | None]] = {}
         self.enums: dict[str, dict[str, str]] = {}
@@ -2536,6 +2540,8 @@ class Compiler:
                 self.error(alias, "msgspec imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "anyio" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"anyio imports need a public ASCII name not shadowing builtins")
             if binding[0] == "typing" and (
                     name in vars(builtins) or (name.startswith("__") and name.endswith("__"))):
                 # For example, binding __annotations__ would change the behavior
@@ -2696,9 +2702,82 @@ class Compiler:
             self.error(node, "IntEnum requires at least one integer literal member")
         self.enums[node.name] = members
 
+    @staticmethod
+    def anyio_int(node:ast.AST)->bool:
+        sign=1
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+            sign=-1 if isinstance(node.op,ast.USub) else 1
+            node=node.operand
+        return isinstance(node,ast.Constant) and type(node.value) is int and -1000000<=sign*node.value<=1000000
+
+    def anyio_await(self,node:ast.AST)->bool:
+        return (isinstance(node,ast.Await) and isinstance(node.value,ast.Call)
+                and self.module_member(node.value.func)==("anyio","sleep"))
+
+    def register_anyio_function(self,node:ast.AsyncFunctionDef)->None:
+        error="anyio requires a plain typed 0..4 int positional coroutine, 1..16 direct await sleep(0), and a bounded pure int or None return"
+        args=node.args
+        if (node.decorator_list or getattr(node,"type_params",[]) or args.defaults or args.kwonlyargs or args.kw_defaults or args.vararg or args.kwarg
+                or len(args.posonlyargs)+len(args.args)>4 or not self.public_record_name(node.name)
+                or len(node.name)>64 or node.name in vars(builtins) or len(self.anyio_functions)>=16):
+            self.error(node,error)
+        parameters=[*args.posonlyargs,*args.args]
+        names=[]
+        for a in parameters:
+            if (not self.public_record_name(a.arg) or len(a.arg)>64 or a.arg in vars(builtins)
+                    or a.arg==node.name or a.arg in names or not isinstance(a.annotation,ast.Name)
+                    or a.annotation.id!="int"):
+                self.error(a,error)
+            self.check_bindable(a,a.arg);names.append(a.arg)
+        returns_none=isinstance(node.returns,ast.Constant) and node.returns.value is None
+        if not returns_none and not (isinstance(node.returns,ast.Name) and node.returns.id=="int"):
+            self.error(node,error)
+        body=list(self.strip_docstring(node.body))
+        ret=body.pop() if body and isinstance(body[-1],ast.Return) else None
+        if not 1<=len(body)<=16:self.error(node,error)
+        for stmt in body:
+            if (not isinstance(stmt,ast.Expr) or not self.anyio_await(stmt.value)
+                    or len(stmt.value.value.args)!=1 or stmt.value.value.keywords
+                    or not isinstance(stmt.value.value.args[0],ast.Constant)
+                    or type(stmt.value.value.args[0].value) is not int or stmt.value.value.args[0].value!=0):
+                self.error(stmt,error)
+        if returns_none:
+            if ret is not None and ret.value is not None and not (isinstance(ret.value,ast.Constant) and ret.value.value is None):
+                self.error(ret,error)
+        else:
+            if ret is None or ret.value is None:self.error(node,error)
+            v=ret.value
+            name=lambda n:isinstance(n,ast.Name) and n.id in names
+            if not (self.anyio_int(v) or name(v) or
+                    (isinstance(v,ast.BinOp) and isinstance(v.op,(ast.Add,ast.Sub))
+                    and name(v.left) and self.anyio_int(v.right))):
+                self.error(ret,error)
+        self.anyio_functions.add(node.name)
+        self.async_functions[node.name]=Function(node,self.ident("f",node.name),tuple((n,Type.INT) for n in names),Type.NONE if returns_none else Type.INT)
+
+    def anyio_run(self,node:ast.Call,scope:Scope)->Value:
+        error="anyio.run requires a direct declared bounded AnyIO coroutine function, literal positional ints, optional backend='asyncio' only"
+        if scope.signature is not None:self.error(node,"anyio.run is supported only at module level")
+        if (not node.args or not isinstance(node.args[0],ast.Name) or node.args[0].id not in self.anyio_functions
+                or len(node.keywords)>1 or (node.keywords and
+                (node.keywords[0].arg!="backend" or not isinstance(node.keywords[0].value,ast.Constant)
+                 or type(node.keywords[0].value.value) is not str or node.keywords[0].value.value!="asyncio"))):
+            self.error(node,error)
+        fn=self.async_functions[node.args[0].id]
+        if len(node.args)!=len(fn.arguments)+1 or any(not self.anyio_int(a) for a in node.args[1:]):
+            self.error(node,error)
+        if self.declared("int") or self.declared("__builtins__") or "int" in self.main_builtin_stores or "__builtins__" in self.main_builtin_stores:
+            self.error(node,"anyio requires unshadowed int annotation and module builtins")
+        values=[self.require(self.expr(a,scope),Type.INT,a) for a in node.args[1:]]
+        self.needs_anyio=True
+        return Value(fn.result,f"py_anyio::run({fn.rust_name}({', '.join(values)}), {self.location(node)})")
+
     def register_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self.check_bindable(node, node.name)
         is_async = isinstance(node, ast.AsyncFunctionDef)
+        if is_async and any(self.anyio_await(n) for n in ast.walk(node)):
+            self.register_anyio_function(node)
+            return
         if is_async:
             if not any(mod == "asyncio" for mod, _ in self.imports.values()):
                 self.error(node, "async def requires an explicit preceding asyncio import")
@@ -3093,6 +3172,11 @@ class Compiler:
             if scope.signature is None or not isinstance(scope.signature.node, ast.AsyncFunctionDef):
                 self.error(node, "await is supported only inside a declared async function")
             source = node.value
+            if self.anyio_await(node):
+                if scope.signature.node.name not in self.anyio_functions:
+                    self.error(node,"anyio sleep requires a declared bounded AnyIO coroutine")
+                self.needs_anyio=True
+                return Value(Type.NONE,"py_anyio::sleep_zero().await")
             if (not isinstance(source, ast.Call) or self.module_member(source.func) != ("asyncio", "sleep")
                     or len(source.args) != 1 or source.keywords
                     or not isinstance(source.args[0], ast.Constant)
@@ -11080,6 +11164,10 @@ class Compiler:
         binding = self.module_member(node.func)
         if binding == ("aiosignal", "Signal"):
             self.error(node,"aiosignal requires complete module-scope literal Signal workflow")
+        if binding == ("anyio","run"):
+            return self.anyio_run(node,scope)
+        if binding == ("anyio","sleep"):
+            self.error(node,"anyio sleep requires direct await sleep(literal integer 0) in a declared bounded coroutine")
         if binding == ("asyncio", "run"):
             if scope.signature is not None:
                 self.error(node, "asyncio.run is supported only at module level, not within a function")
@@ -11090,6 +11178,8 @@ class Compiler:
                     or source.func.id not in self.async_functions):
                 self.error(source, "asyncio.run requires a direct call of a declared async function")
             fn = self.async_functions[source.func.id]
+            if source.func.id in self.anyio_functions:
+                self.error(source,"bounded AnyIO coroutine requires anyio.run")
             if source.keywords or len(source.args) != len(fn.arguments) or any(
                     isinstance(arg, ast.Starred) for arg in source.args):
                 self.error(source, "coroutine call requires the declared positional arguments only")
@@ -13974,6 +14064,9 @@ class Compiler:
         return False
 
     def compile_function(self, fn: Function) -> list[str]:
+        if fn.node.name in self.anyio_functions:
+            if self.declared("int") or self.declared("__builtins__") or "int" in self.main_builtin_stores or "__builtins__" in self.main_builtin_stores:
+                self.error(fn.node,"anyio requires unshadowed int annotation and module builtins")
         arguments = [*fn.node.args.posonlyargs, *fn.node.args.args]
         for arg in arguments:
             self.check_bindable(arg, arg.arg)
@@ -15675,6 +15768,7 @@ class Compiler:
         for needed, module, filename in ((self.needs_bytes, "py_bytes", "bytes.rs"),
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
+                                         (self.needs_anyio, "py_anyio", "anyio.rs"),
                                          (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
                                          (self.needs_aiosignal, "py_aiosignal", "aiosignal.rs"),
                                          (self.needs_matplotlib, "py_matplotlib", "matplotlib.rs"),

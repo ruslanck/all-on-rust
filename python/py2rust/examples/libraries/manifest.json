@@ -6127,5 +6127,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 286,
+    "module": "anyio",
+    "filename": "286_anyio.py",
+    "expected_stdout": "5\n",
+    "notes": "Одна типизированная корутина, anyio.run и await sleep(0) в ограниченном нативном исполнителе; нет сети/параллельных задач.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native anyio.run(function, immediate positional ints), await sleep(0)",
+    "distribution": "anyio",
+    "reference_version": "4.14.2",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 286,
+      "module": "anyio",
+      "source_sha256": "a9b1e62ba7512a60e0baad0381c75c101f2b6c37c3bd57192c9254e7b9491d09",
+      "compiler_sha256": "c77fe2236f2eb0f5b9ea7106ae42d558b2a963af44d32549bca55bcd02445712",
+      "rust_sha256": "cac213e9831d246516335e9e8642a4336cf6380b86ace6b3f76ecead034fdf82",
+      "stdout_sha256": "f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
