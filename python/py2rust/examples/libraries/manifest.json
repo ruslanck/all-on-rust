@@ -5885,5 +5885,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 275,
+    "module": "geopy",
+    "filename": "275_geopy.py",
+    "expected_stdout": "0.0\n111195.08372419143\n",
+    "notes": "Только ограниченное сферическое расстояние great_circle для двух литеральных пар координат; км или метры, без сетевого геокодирования.",
+    "fixture_requirements": [],
+    "first_api": "Bounded great_circle(two literal pairs).km/.meters",
+    "distribution": "geopy",
+    "reference_version": "2.5.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 275,
+      "module": "geopy",
+      "source_sha256": "9072b86db5c2353621f076da68da5273e8746141f517c4bea59b7f3086f4a7e7",
+      "compiler_sha256": "5ee0a0e28201eb5bdb99f5b765dd0bf611f59902075bd4c14976118368d98f9c",
+      "rust_sha256": "8228c30bc0f9731107fb4119653c2a2a0b3ec399942ac2116f03f36c8b922a98",
+      "stdout_sha256": "431af845c39da2334624041a13652cf0041ebcb6ad3741aa14f7c6694255f8cd",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

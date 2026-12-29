@@ -328,6 +328,7 @@ def main():
                 "mizani": ([], ["rescale"]),
                 "shapely": ([], ["Point"]),
                 "affine": ([], ["Affine"]),
+                "geopy": ([], ["great_circle"]),
                 "geographiclib": ([], ["Geodesic"]),
                 "pyproj": ([], ["Transformer"]),
                 "patsy": ([], ["dmatrix"]),
@@ -654,6 +655,8 @@ def main():
                     expected["required_use"] = 'Strict Shapely geometry.Point(x,y) with two positional ordinary signed finite literal int/float coordinates within +/-1000000; immutable native module-scope points and named aliases; distance(one supported planar Point) scalar only, binary64 sqrt(dx*dx+dy*dy), exact positive zero including square underflow, nonzero rel_tol=1e-12 abs_tol=0.0; no general geometries, dynamic or Z coordinates, arrays, other attributes/methods, formatting/truth/comparison/identity, GEOS/Python runtime, FFI, filesystem or network'
                 if name == "affine":
                     expected["required_use"] = 'Strict fixed Affine.translation(two positional finite ordinary int/float literals +/-1e6); module-scope immutable native translation and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic including signed zeros. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, Python runtime/network'
+                if name == "geopy":
+                    expected["required_use"] = 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'
                 if name == "geographiclib":
                     expected["required_use"] = "Strict direct from geographiclib.geodesic import Geodesic (optional public alias), module scope; immediate Geodesic.WGS84.Inverse(four ordinary finite int/float literals lat1,lon1,lat2,lon2)['s12'], no kwargs. Coordinates lat +/-80, lon +/-180; same numeric longitude meridional WGS84 arc or both latitude zero with absolute longitude difference <=170 deg equatorial arc. Native Simpson 1024 intervals compensated meridional integration or A*delta_rad; distance m, abs_tol 1e-6 m or rel_tol 1e-12, coincident +0.0. No other geodesic pairs/wrapping/poles/antipodes, dynamic inputs, bool, NaN/Inf, stored dict, other keys/options/methods, Python runtime/external geodesic library/network"
                 if name == "pyproj":
@@ -10122,6 +10125,27 @@ print(p({"x":1},[{"op":"add","path":"/x","value":None}])["x"])
             path.write_text(affine_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_affine" not in b.stdout
         check("affine: unused imports do not change output",affine_inert)
+        def geopy_native():
+            import math
+            folder,path=case('from geopy.distance import great_circle as G\nsame=G((-0.0,0),(0,-0.0)).km\nprint(same)\nprint(G((0,0),(0,1)).meters)\nprint(G([0,0],[0,180]).kilometers)\nprint(G((90,0),(90,180)).m)\nprint(G((12,180),(12,-180)).km)\n')
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            out=run([sys.executable,converter,path,"-o",rust],folder);assert out.returncode==0,desc(out)
+            assert b"mod py_geopy" in rust.read_bytes()
+            comp=run([rustc,"--edition=2021",rust,"-o",binary],folder);assert comp.returncode==0,desc(comp)
+            elapsed["native"]+=1;path.unlink();got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and got.stderr==b"",desc(got)
+            vals=[float(v) for v in got.stdout.splitlines()]
+            expected=[0.0, 111195.08372419143, 20015.115070354455, 7.80223577918898e-10, 1.5263476415546309e-12]
+            assert len(vals)==len(expected) and all(math.isclose(x,y,abs_tol=(1e-6 if i in (1,3) else 1e-9),rel_tol=1e-12) and (y!=0 or (x==0 and math.copysign(1,x)==1)) for i,(x,y) in enumerate(zip(vals,expected))),vals
+        check("geopy: bounded spherical native distance",geopy_native)
+        geopy_head='from geopy.distance import great_circle as G\n'
+        for i,(statement,line) in enumerate([('x=G((91,0),(0,0)).km', 1), ('x=G((0,181),(0,0)).km', 1), ('x=G((0,0),(-91,0)).km', 1), ('x=G((0,0),(0,-181)).km', 1), ('x=G((0,1e999),(0,0)).km', 1), ('x=G((False,0),(0,0)).km', 1), ('x=G((0,0,0),(0,0)).km', 1), ('x=G((0,),(0,0)).km', 1), ("x=G('0,0',(0,0)).km", 1), ('x=G((0,0),(0,0),radius=1).km', 1), ('x=G((0,0),(0,0),(1,1)).km', 1), ('x=G((0,0),(0,0)).miles', 1), ('x=G((0,0),(0,0))', 1), ('print(G((0,0),(0,0)))', 1), ('x=G((0,0),(0,0)).destination((0,0),0)', 1), ("x=G((0,0),(0,open('MUST_NOT_EXIST','w'))).km", 1), ('v=0\nx=G((0,v),(0,1)).km', 2), ('x=G((0,-(-1)),(0,1)).km', 1), ("x=G((0,0),(0,0))['km']", 1), ('from geopy import great_circle', 1), ('import geopy.distance', 1), ('from geopy.distance import great_circle as print', 1), ('from geopy.distance import *', 1), ('from geopy.distance import geodesic', 1), ('x=G(1).km', 1)]):
+            check("geopy: atomic reject "+str(i),rejection,geopy_head+statement+"\n",line=line+1,marker="MUST_NOT_EXIST")
+        def geopy_inert():
+            folder,path=case("print(1)\n");a=run([sys.executable,converter,path],folder)
+            path.write_text(geopy_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_geopy" not in b.stdout
+        check("geopy: unused imports do not change output",geopy_inert)
         def geographiclib_native():
             import math
             folder,path=case("from geographiclib.geodesic import Geodesic as G\nsame=G.WGS84.Inverse(-0.0,0,0,-0.0)['s12']\nprint(same)\nprint(G.WGS84.Inverse(0,0,0,1)['s12'])\nprint(G.WGS84.Inverse(-80,10,80,10)['s12'])\nprint(G.WGS84.Inverse(-30,-10,40,-10)['s12'])\nprint(G.WGS84.Inverse(0,-85,0,85)['s12'])\n")

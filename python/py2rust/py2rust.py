@@ -712,6 +712,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "mizani": ModuleAdapter({}, {"rescale": 3}),
     "shapely": ModuleAdapter({}, {"Point": 2}),
     "affine": ModuleAdapter({}, {"Affine": 2}),
+    "geopy": ModuleAdapter({}, {"great_circle": 2}),
     "geographiclib": ModuleAdapter({}, {"Geodesic": 0}),
     "pyproj": ModuleAdapter({}, {"Transformer": 2}),
     "patsy": ModuleAdapter({}, {"dmatrix": 2}),
@@ -953,6 +954,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Strict mizani.bounds.rescale(x,to=(c,d),_from=(a,b)) with one positional flat literal list of 0..256 ordinary int/float literals or immediate numpy.array(same,dtype=numpy.float64); both explicit literal range tuples, finite integral-valued binary64 input and bounds within +/-1000000, a<=b including equal endpoints; either output direction, clamp and exact signed-zero endpoints. Module scope, read-only result and aliases, len(result) and explicit float(result[signed literal i64 index]) only. No defaults, dynamic data/indices, bool, fractions, NaN/Inf, reversed input range, bare ndarray formatting/truth/identity/comparison, slices, mutation, other APIs or Python/NumPy runtime'} if name == "mizani" else {}),
                 **({"required_use": 'Strict Shapely geometry.Point(x,y) with two positional ordinary signed finite literal int/float coordinates within +/-1000000; immutable native module-scope points and named aliases; distance(one supported planar Point) scalar only, binary64 sqrt(dx*dx+dy*dy), exact positive zero including square underflow, nonzero rel_tol=1e-12 abs_tol=0.0; no general geometries, dynamic or Z coordinates, arrays, other attributes/methods, formatting/truth/comparison/identity, GEOS/Python runtime, FFI, filesystem or network'} if name == "shapely" else {}),
                 **({"required_use": 'Strict fixed Affine.translation(two positional finite ordinary int/float literals +/-1e6); module-scope immutable native translation and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic including signed zeros. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, Python runtime/network'} if name == "affine" else {}),
+                **({"required_use": 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'} if name == "geopy" else {}),
                 **({"required_use": "Strict direct from geographiclib.geodesic import Geodesic (optional public alias), module scope; immediate Geodesic.WGS84.Inverse(four ordinary finite int/float literals lat1,lon1,lat2,lon2)['s12'], no kwargs. Coordinates lat +/-80, lon +/-180; same numeric longitude meridional WGS84 arc or both latitude zero with absolute longitude difference <=170 deg equatorial arc. Native Simpson 1024 intervals compensated meridional integration or A*delta_rad; distance m, abs_tol 1e-6 m or rel_tol 1e-12, coincident +0.0. No other geodesic pairs/wrapping/poles/antipodes, dynamic inputs, bool, NaN/Inf, stored dict, other keys/options/methods, Python runtime/external geodesic library/network"} if name == "geographiclib" else {}),
                 **({"required_use": 'Strict fixed pyproj Transformer.from_crs(4326,3857,always_xy=True) or exact EPSG strings; native module-scope immutable transformer and aliases; immediate .transform(literal longitude, literal latitude) unpacked into two distinct names, finite ordinary signed int/float literals, longitude +/-180, latitude +/-85.0511287798066, positive output zeros. Numeric tolerance absolute 1e-8 m or relative 1e-12; no general CRS, poles/wrapping, dynamic coordinates, bool, arrays, NaN/Inf, options, stored result tuple, other object APIs or Python/PROJ runtime/network/grid access'} if name == "pyproj" else {}),
                 **({"required_use": "Strict patsy.dmatrix('1 + x', {'x':literal list}) or dmatrix('1 + x',data={'x':literal list}); exact formula literal, single x key, 0..256 flat ordinary signed int or finite float64 literals within +/-1000000, fractional/subnormal and signed zero preserved, no bool. Module scope, native readonly DesignMatrix subset and aliases, len(matrix), shape[signed literal i64 axis], float(matrix[signed literal i64 row,col]); [1.0,x] rows in input order and empty shape (0,2). No other formulas/options, dynamic/array input, categories, NaN/Inf, design_info, mutation, formatting/truth/identity/comparison of matrix, slices, other APIs or Python/Patsy/NumPy runtime"} if name == "patsy" else {}),
@@ -1476,6 +1478,7 @@ class Compiler:
         self.needs_mizani = False
         self.needs_shapely = False
         self.needs_affine = False
+        self.needs_geopy = False
         self.needs_geographiclib = False
         self.needs_pyproj = False
         self.needs_patsy = False
@@ -1690,6 +1693,8 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name=="geopy" or alias.name.startswith("geopy."):
+                    self.error(alias,"use explicit from geopy.distance import great_circle")
                 if alias.name=="geographiclib" or alias.name.startswith("geographiclib."):
                     self.error(alias,"use explicit from geographiclib.geodesic import Geodesic")
                 if alias.name in ("qrcode.util","qrcode.constants"):
@@ -1860,7 +1865,13 @@ class Compiler:
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            if module=="geographiclib.geodesic":
+            if module=="geopy.distance":
+                for alias in node.names:
+                    if alias.name!="great_circle":self.error(alias,"geopy.distance exposes only great_circle")
+                    bindings.append((alias,("geopy","great_circle")))
+            elif module=="geopy" or module.startswith("geopy."):
+                self.error(node,"use explicit from geopy.distance import great_circle")
+            elif module=="geographiclib.geodesic":
                 for alias in node.names:
                     if alias.name!="Geodesic":self.error(alias,"geographiclib.geodesic exposes only Geodesic")
                     bindings.append((alias,("geographiclib","Geodesic")))
@@ -2159,6 +2170,8 @@ class Compiler:
                     self.error(alias,"Shapely imports need a public ASCII name not shadowing builtins")
             if binding[0] == "affine" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"affine imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "geopy" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"geopy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "geographiclib" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"geographiclib imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pyproj" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3121,6 +3134,8 @@ class Compiler:
             wire,count=self.feedparser_literal(entry.value.value)
             if not count:self.error(entry,"feedparser entries[0] requires at least one item")
             return Value(Type.STR,f"py_feedparser::first_title({wire}, {self.location(node)})")
+        if isinstance(node,ast.Attribute) and self.geopy_call(node.value):
+            return self.geopy_projection(node,scope)
         if isinstance(node,ast.Attribute) and self.frontmatter_call(node.value):
             if node.attr!="content":self.error(node,"frontmatter requires immediate content or known metadata projection")
             wire,_=self.frontmatter_literal(node.value)
@@ -9274,6 +9289,38 @@ class Compiler:
         obj=self.require(self.expr(node.left,scope),Type.AFFINE_TRANSLATION,node.left)
         return f"({obj}).apply({', '.join(values)}, {self.location(node)})"
 
+    def geopy_call(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("geopy","great_circle")
+
+    def geopy_projection(self,node:ast.Attribute,scope:Scope)->Value:
+        import struct
+        if scope.signature is not None:self.error(node,"geopy supports module scope only")
+        for name in ("print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"geopy requires unshadowed print and __builtins__")
+        call=node.value
+        invalid="geopy requires immediate great_circle(two literal latitude/longitude pairs).km or .meters"
+        if node.attr not in ("km","kilometers","m","meters") or len(call.args)!=2 or call.keywords:
+            self.error(node,invalid)
+        coords=[]
+        for point in call.args:
+            if not isinstance(point,(ast.Tuple,ast.List)) or len(point.elts)!=2:
+                self.error(point,invalid)
+            for item,bound in zip(point.elts,(90.,180.)):
+                literal=item;sign=1
+                if isinstance(item,ast.UnaryOp) and isinstance(item.op,(ast.UAdd,ast.USub)):
+                    sign=-1 if isinstance(item.op,ast.USub) else 1;literal=item.operand
+                if not isinstance(literal,ast.Constant) or type(literal.value) not in (int,float):
+                    self.error(item,invalid)
+                n=literal.value if sign==1 else -literal.value
+                if not -bound<=n<=bound or (type(n) is float and not math.isfinite(n)):
+                    self.error(item,invalid)
+                coords.append(float(n))
+        args=[f"f64::from_bits(0x{int.from_bytes(struct.pack('>d',v),'big'):016x}_u64)" for v in coords]
+        self.needs_geopy=True
+        meters="true" if node.attr in ("m","meters") else "false"
+        return Value(Type.FLOAT,f"py_geopy::distance({', '.join(args)}, {meters}, {self.location(call)})")
+
     def geographiclib_inverse_call(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
                 and isinstance(wgs:=node.func.value,ast.Attribute)
@@ -9490,6 +9537,8 @@ class Compiler:
         if self.affine_constructor(node):return self.affine_create(node,scope)
         if self.module_member(node.func)==("affine","Affine"):
             self.error(node,"affine requires explicit Affine.translation")
+        if self.geopy_call(node):
+            self.error(node,"geopy requires immediate great_circle(...).km or .meters")
         if self.geographiclib_inverse_call(node):
             self.error(node,"geographiclib requires immediate Geodesic.WGS84.Inverse(...)['s12']")
         if self.module_member(node.func)==("geographiclib","Geodesic"):
@@ -12401,6 +12450,8 @@ class Compiler:
                 self.error(node,"module annotations with Shapely require unshadowed __annotations__")
             if any(mod == "affine" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with affine require unshadowed __annotations__")
+            if any(mod == "geopy" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with geopy require unshadowed __annotations__")
             if any(mod == "geographiclib" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with geographiclib require unshadowed __annotations__")
             if any(mod == "pyproj" for mod, _ in self.imports.values()):
@@ -14881,6 +14932,7 @@ class Compiler:
                                          (self.needs_mizani, "py_mizani", "mizani.rs"),
                                          (self.needs_shapely, "py_shapely", "shapely.rs"),
                                          (self.needs_affine, "py_affine", "affine.rs"),
+                                         (self.needs_geopy, "py_geopy", "geopy.rs"),
                                          (self.needs_geographiclib, "py_geographiclib", "geographiclib.rs"),
                                          (self.needs_pyproj, "py_pyproj", "pyproj.rs"),
                                          (self.needs_patsy, "py_patsy", "patsy.rs"),
