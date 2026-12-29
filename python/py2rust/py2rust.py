@@ -723,6 +723,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "aiodns": ModuleAdapter({}, {"DNSResolver": 1}),
     "outcome": ModuleAdapter({}, {"Value": 1, "Error": 1, "AlreadyUsedError": 1}),
     "aiosignal": ModuleAdapter({}, {"Signal": 1}),
+    "dns": ModuleAdapter({}, {"from_text": 1}),
     "aiohttp": ModuleAdapter({}, {"Response": 1}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
     "geojson": ModuleAdapter({}, {"Point": 1, "Feature": 0, "dumps": 1, "loads": 1}),
@@ -1048,6 +1049,7 @@ def capabilities() -> dict:
                 **({"required_use": IDNA_REQUIRED_USE} if name == "idna" else {}),
                 **({"required_use": YARL_REQUIRED_USE} if name == "yarl" else {}),
                 **({"required_use": MULTIDICT_REQUIRED_USE} if name == "multidict" else {}),
+                **({"required_use": 'Strict module-scope immediate dns.name.from_text(one positional literal printable ASCII str 1..1024 bytes with explicit final unescaped dot).to_text() zero args; only explicit import dns.name (module or alias), from dns import name or from dns.name import from_text (aliases allowed). Root dot supported, no middle empty labels, decoded label 1..63 octets and total wire length including length octets and root <=255. Backslash quotes one nondigit byte or exactly three decimal digits 000..255; case preserved, default canonical escaping of special characters and nonprintable octets, ordinary str output. Native local parse/format, malformed absolute name rejected with class/message and source location. No relative/origin/IDNA/raw bytes/dynamic arguments, other methods/options/stored Name, DNS packets/queries/network/I/O or Python runtime'} if name == "dns" else {}),
                 **({"required_use": FROZENDICT_REQUIRED_USE} if name == "frozendict" else {}),
                 **({"required_use": IMMUTABLES_REQUIRED_USE} if name == "immutables" else {}),
                 **({"required_use": 'HashTrieMap() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins, all pairs evaluated once in order; positional insert(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, membership, mutation or other APIs'} if name == "rpds" else {}),
@@ -1525,6 +1527,7 @@ class Compiler:
         self.needs_httpx = False
         self.needs_httpcore = False
         self.needs_h11 = False
+        self.needs_dns = False
         self.needs_aiohttp = False
         self.needs_geopy = False
         self.needs_geojson = False
@@ -1744,6 +1747,11 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name == "dns.name":
+                    bindings.append((alias,("dns","<name>" if alias.asname else "<root>")))
+                    continue
+                if alias.name=="dns" or alias.name.startswith("dns."):
+                    self.error(alias,"dnspython exposes only explicit dns.name.from_text(...).to_text()")
                 if alias.name == "aiohttp.web":
                     bindings.append((alias,("aiohttp","<web>" if alias.asname else "<root>")))
                     continue
@@ -1931,7 +1939,14 @@ class Compiler:
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            if module in ("aiohttp","aiohttp.web"):
+            if module in ("dns","dns.name"):
+                for alias in node.names:
+                    if module=="dns" and alias.name=="name":bindings.append((alias,("dns","<name>")))
+                    elif module=="dns.name" and alias.name=="from_text":bindings.append((alias,("dns","from_text")))
+                    else:self.error(alias,"dnspython exposes only dns.name.from_text(...).to_text()")
+            elif module.startswith("dns."):
+                self.error(node,"dnspython exposes only dns.name.from_text(...).to_text()")
+            elif module in ("aiohttp","aiohttp.web"):
                 for alias in node.names:
                     if module=="aiohttp" and alias.name=="web":bindings.append((alias,("aiohttp","<web>")))
                     elif module=="aiohttp.web" and alias.name=="Response":bindings.append((alias,("aiohttp","Response")))
@@ -2274,6 +2289,10 @@ class Compiler:
                 self.error(alias,"httpx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "httpcore" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"httpcore imports need a public ASCII name not shadowing builtins")
+            if binding[0]=="dns":
+                if alias.name=="dns.name" and alias.asname is None:name="dns"
+                if not self.public_record_name(name) or name in vars(builtins):
+                    self.error(alias,"dnspython imports need a public ASCII name not shadowing builtins")
             if binding[0]=="aiohttp":
                 if alias.name=="aiohttp.web" and alias.asname is None:name="aiohttp"
                 if not self.public_record_name(name) or name in vars(builtins):
@@ -2971,6 +2990,8 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("dns","<name>") and node.attr=="from_text":
+                    return "dns","from_text"
                 if binding==("aiohttp","<web>") and node.attr=="Response":
                     return "aiohttp","Response"
                 if binding==("urllib3","<util>") and node.attr=="parse_url":
@@ -3005,6 +3026,10 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="name"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("dns","<root>") and node.attr=="from_text"):
+                return "dns","from_text"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="web"
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==("aiohttp","<root>") and node.attr=="Response"):
@@ -9790,6 +9815,28 @@ class Compiler:
         self.needs_urllib3=True
         return Value(kind,f"py_urllib3::{helper}({rust_string(url)}, py_urllib3::Field::{enum}, {self.location(node)})")
 
+    def dns_constructor(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("dns","from_text")
+
+    def dns_to_text(self,node:ast.Call,scope:Scope)->Value:
+        ctor=node.func.value
+        invalid="dnspython requires immediate dns.name.from_text(one printable ASCII literal absolute name).to_text()"
+        if scope.signature is not None:self.error(node,"dnspython supports module scope only")
+        for name in ("print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"dnspython requires unshadowed print and __builtins__")
+        if node.func.attr!="to_text" or node.args or node.keywords or len(ctor.args)!=1 or ctor.keywords:
+            self.error(node,invalid)
+        arg=ctor.args[0]
+        if not isinstance(arg,ast.Constant) or type(arg.value) is not str:
+            self.error(arg,invalid)
+        text=arg.value
+        if (not 1<=len(text)<=1024 or any(not 32<=ord(c)<=126 for c in text) or not text.endswith(".")
+                or (len(text[:-1])-len(text[:-1].rstrip("\\")))%2):
+            self.error(arg,invalid)
+        self.needs_dns=True
+        return Value(Type.STR,f"py_dns::normalize({rust_string(text)}, {self.location(ctor)})")
+
     def aiohttp_response(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("aiohttp","Response")
 
@@ -10312,6 +10359,10 @@ class Compiler:
         return Value(Type.PLOTNINE_MAPPING,f"py_plotnine::Mapping::new({rust_string(cols['x'])}, {rust_string(cols['y'])}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if isinstance(node.func,ast.Attribute) and self.dns_constructor(node.func.value):
+            return self.dns_to_text(node,scope)
+        if self.dns_constructor(node):
+            self.error(node,"dnspython requires immediate dns.name.from_text(...).to_text(), no stored Name")
         if self.module_member(node.func)==("aiohttp","Response"):
             self.error(node,"aiohttp requires immediate Response(text=literal str[,status=literal int]).status or .text")
         if isinstance(node.func,ast.Attribute) and self.h11_connection(node.func.value):
@@ -13319,6 +13370,8 @@ class Compiler:
                 self.error(node,"module annotations with httpx require unshadowed __annotations__")
             if any(mod == "httpcore" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with httpcore require unshadowed __annotations__")
+            if any(mod == "dns" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with dnspython require unshadowed __annotations__")
             if any(mod == "aiohttp" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with aiohttp require unshadowed __annotations__")
             if any(mod == "h11" for mod, _ in self.imports.values()):
@@ -16267,6 +16320,7 @@ class Compiler:
                                          (self.needs_httpx, "py_httpx", "httpx.rs"),
                                          (self.needs_httpcore, "py_httpcore", "httpcore.rs"),
                                          (self.needs_h11, "py_h11", "h11.rs"),
+                                         (self.needs_dns, "py_dns", "dns.rs"),
                                          (self.needs_aiohttp, "py_aiohttp", "aiohttp.rs"),
                                          (self.needs_geopy, "py_geopy", "geopy.rs"),
                                          (self.needs_geojson, "py_geojson", "geojson.rs"),

@@ -8576,3 +8576,17 @@ print(asyncio.run(signal.send(7)))
 Strict whole module with only aiosignal/asyncio public nonbuiltin imports, exactly one top-level plain async def receiver(one required public int argument)->None, 1..8 operations limited to print(parameter or parameter +/- bounded signed integer literal) and await asyncio.sleep(literal integer 0), at least one print; no other callback body, decorators or dynamic code. One simple public named Signal(one positional literal printable ASCII owner 0..128 bytes), exactly one append(named receiver) before freeze/send, 0..16 zero-arg freezes and 1..16 direct asyncio.run(signal.send(one bounded nonbool signed literal integer -1000000..1000000)), optional print(run(...)) reports None; print one/two projections len(signal), signal.frozen. Native actual single stored callback, frozen flag, sequential awaited Rust Future; non-frozen send raises RuntimeError, repeat freeze idempotent. No aliases, additional receivers, arbitrary callback, arbitrary send values, dynamic dispatch, list mutation, executor concurrency, network/transport/files or Python runtime.
 
 Эталон: aiosignal 1.4.0, frozenlist 1.8.0, typing-extensions 4.16.0; точные закреплённые колёса проверяет тест tests/aiosignal_conformance.py. Windows не проверен.
+
+## dnspython: абсолютное DNS-имя в текстовом виде
+
+~~~python
+# Только локальный разбор имени: никакие DNS-запросы не отправляются.
+import dns.name
+print(dns.name.from_text("Mixed.Example.").to_text())
+print(dns.name.from_text(r"a\046b.\065.").to_text())
+print(dns.name.from_text(".").to_text())
+~~~
+
+Strict module-scope immediate dns.name.from_text(one positional literal printable ASCII str 1..1024 bytes with explicit final unescaped dot).to_text() zero args; only explicit import dns.name (module or alias), from dns import name or from dns.name import from_text (aliases allowed). Root dot supported, no middle empty labels, decoded label 1..63 octets and total wire length including length octets and root <=255. Backslash quotes one nondigit byte or exactly three decimal digits 000..255; case preserved, default canonical escaping of special characters and nonprintable octets, ordinary str output. Native local parse/format, malformed absolute name rejected with class/message and source location. No relative/origin/IDNA/raw bytes/dynamic arguments, other methods/options/stored Name, DNS packets/queries/network/I/O or Python runtime
+
+Эталон: dnspython 2.9.2, точное закреплённое колесо (SHA-256 af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8) проверяет `tests/dns_conformance.py`. Windows не проверен.

@@ -6237,5 +6237,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 291,
+    "module": "dns",
+    "filename": "291_dns.py",
+    "expected_stdout": "Mixed.Example.\na\\.b.A.\n.\n",
+    "notes": "Абсолютные DNS-имена, перевод escape-последовательностей и корневой точки без DNS-запросов.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native absolute DNS name from_text(...).to_text()",
+    "distribution": "dnspython",
+    "reference_version": "2.9.2",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 291,
+      "module": "dns",
+      "source_sha256": "718208f24db1f365b5c79e6c71e643c92d592fff350f17127df7002308b4f232",
+      "compiler_sha256": "6effd7cd911faeea33aa1fc717d7c604fbf60374b4bb77bbaf00c0d2d8ceb4da",
+      "rust_sha256": "c17896adf83c2852095a00baa1421837895bafe6e4a85772058a70574e5a43f9",
+      "stdout_sha256": "e41ff6134304c9ef1f0c86f1579a73f4455cf0bd3b38fa259c205e3d0012c2b7",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
