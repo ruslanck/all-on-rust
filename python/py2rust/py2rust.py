@@ -724,6 +724,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "outcome": ModuleAdapter({}, {"Value": 1, "Error": 1, "AlreadyUsedError": 1}),
     "aiosignal": ModuleAdapter({}, {"Signal": 1}),
     "dns": ModuleAdapter({}, {"from_text": 1}),
+    "starlette": ModuleAdapter({}, {"PlainTextResponse": 1}),
     "aiohttp": ModuleAdapter({}, {"Response": 1}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
     "geojson": ModuleAdapter({}, {"Point": 1, "Feature": 0, "dumps": 1, "loads": 1}),
@@ -978,6 +979,7 @@ def capabilities() -> dict:
                 **({"required_use": "Strict module-scope immediate str(Request('GET', literal ASCII HTTPS URL 1..2048 bytes, params=literal dict unique string keys or list of two-item scalar pairs).url), unshadowed str/print/__builtins__; ordinary dotted ASCII LDH DNS hostname 2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH and no extra #. Native lowercase scheme/host, canonical port (lowercase https default omitted), raw dot-segment removal, case-preserved existing escapes, empty path retained, original query replaced; empty params removes query, nonempty dict of empty sequences yields '?'. params0..64 entries string keys <=256 UTF8 bytes, scalar str<=256 UTF8 bytes/signed64 int/bool/None or dict value one list/tuple0..16 scalars, <=256 emitted pairs and <=20000 bytes before form encoding; quote_plus, first key order/grouped duplicate list keys, bool lowercase, None empty, no lone surrogates, dynamic values, stored Request/URL, other fields/methods/options/client/transport/DNS/network/I/O/Python runtime"} if name == "httpx" else {}),
                 **({"required_use": 'Strict module-scope immediate URL(literal ordinary ASCII HTTPS str/bytes1..2048).scheme/host/port/target/origin.scheme/origin.host/origin.port or bytes(URL(...)); Request(literal GET str/bytes, same literal URL or direct inline URL(...)).method or .url same scalar projections or bytes(Request(...).url). Exact positional or exact named arguments url/method, public module/direct aliases, unshadowed bytes/print/__builtins__. Dotted ordinary LDH hostname2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH. Native lowercase scheme/host, canonical decimal port with explicit zero retained, absent port None, origin port defaults443 for zero or absent; case-preserved escapes and raw dot segments, only final segment semicolon parameters and fragment discarded, default slash, nonempty query retained. Ordinary bytes or int and immediate None (no stored None). No stored URL/Request/Origin, dynamically built URI, other methods/options, explicit pre-parsed components, headers/body/extensions, auth/connection/transport/DNS/network/I/O/Python runtime'} if name == "httpcore" else {}),
                 **({"required_use": 'Strict module-scope fresh immediate Connection(CLIENT).send(Request(method=literal GET,target=literal origin-form ASCII 1..2048,headers=literal list of 1..64 two-item list/tuple pairs[,http_version=literal 1.1])); literal str/bytes ASCII mixed, exact keyword Request, CLIENT contextual sentinel, public direct/module aliases. Target starts / not //, RFC3986 chars and valid %HH preserved verbatim/no fragment. Exactly one Host ordinary dotted LDH DNS name/no IDNA/IP/credentials, optional decimal port1..65535 1..5 digits preserved. Safe header name allowlist Host/Accept/Accept-Language/Accept-Encoding/User-Agent/X-Demo-[a-z0-9][a-z0-9-]{0,56} case-insensitive, names1..64 bytes; values0..4096 printable ASCII with internal SP/HTAB/no outer whitespace. Wire<=65536 bytes native GET request line, raw Host first, other names/case/value/order/duplicates preserved, CRLF and final blank line. Ordinary bytes result, unshadowed bytes/print/len/__builtins__. No stored Request/Connection/CLIENT, dynamic input, methods/options, body/framing/cookies/auth/protocol switching/state lifetime/transport/DNS/network/I/O/Python runtime'} if name == "h11" else {}),
+                **({"required_use": "Strict whole-module local HTTP ASGI workflow using explicit from starlette.responses import PlainTextResponse (public alias optional), asyncio import, exactly two plain named unannotated local async callbacks: receive() with pass or raise RuntimeError('receive must not run'), send(message) with exactly one print(message) and zero to two direct await asyncio.sleep(0) checkpoints. 1..16 direct or named PlainTextResponse(one positional valid UTF-8 literal str 0..65536 bytes[,status_code=ordinary literal int 100..599]); 1..32 direct asyncio.run(response({'type':'http'},receive,send)) calls; all named responses must be dispatched, no other statements or imports. Native ordered typed start/body events, default content-length except <200/204/304, content-type text/plain; charset=utf-8, Python bytes repr, awaited separate callback sends and no receive. No headers customization, bytes content argument, non-HTTP scopes, other callbacks or projections, event loop concurrency, network/I/O or Python runtime."} if name == "starlette" else {}),
                 **({"required_use": 'Strict module-scope immediate aiohttp.web.Response(text=literal UTF-8 Unicode str 0..65536 bytes[,status=literal ordinary nonbool int100..599]).status or .text; exact keywords in either order; default status200, default text/plain UTF-8; explicit import aiohttp.web (optional public alias), from aiohttp import web (optional public alias), or from aiohttp.web import Response (optional public alias). Native encodes UTF-8 body and projects decoded text or status; ordinary str/int result may be stored. No lone surrogates, positional/dynamic values, bare aiohttp package import, stored Response, other options/fields/setters/methods, headers/cookies, body payload dispatch, transport/socket/event loop/network/I/O/Python runtime'} if name == "aiohttp" else {}),
                 **({"required_use": 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'} if name == "geopy" else {}),
                 **({"required_use": "Strict geojson Point integer lon +/-180 lat +/-90 literal tuple/list inside immediate Feature(geometry=Point(...),properties={'name':literal printable ASCII <=64 excluding quote/backslash}), exact default dumps. Immediate loads(canonical Feature str literal/name/dumps) projects type, geometry type, coordinate index 0/1 or properties name. Native canonical serializer and runtime parser reject malformed/noncanonical JSON. No other shapes/fields/options, float/dynamic coordinates, stored GeoJSON object, external runtime/I/O/network"} if name == "geojson" else {}),
@@ -1528,6 +1530,7 @@ class Compiler:
         self.needs_httpcore = False
         self.needs_h11 = False
         self.needs_dns = False
+        self.needs_starlette = False
         self.needs_aiohttp = False
         self.needs_geopy = False
         self.needs_geojson = False
@@ -1661,6 +1664,8 @@ class Compiler:
         self.needs_a1 = False
         self.functions: dict[str, Function] = {}
         self.async_functions: dict[str, Function] = {}
+        self.starlette_functions: dict[str, ast.AsyncFunctionDef] = {}
+        self.starlette_rust_functions: list[list[str]] = []
         self.trio_functions: set[str] = set()
         self.anyio_functions: set[str] = set()
         # (module, None) binds the module; (module, member) binds one symbol.
@@ -1711,7 +1716,7 @@ class Compiler:
         return f"py_{tag}_{self.serial}" + (f"_{tail}" if tail else "")
 
     def declared(self, name: str) -> bool:
-        return name == self.typer_app or name in self.functions or name in self.async_functions or name in self.imports or name in self.enums or name in self.records or name in self.pydantic_models
+        return name == self.typer_app or name in self.functions or name in self.async_functions or name in self.imports or name in self.starlette_functions or name in self.enums or name in self.records or name in self.pydantic_models
 
     def check_bindable(self, node: ast.AST, name: str) -> None:
         if self.declared(name) or name in INTRINSICS or name == "__debug__":
@@ -1752,6 +1757,8 @@ class Compiler:
                     continue
                 if alias.name=="dns" or alias.name.startswith("dns."):
                     self.error(alias,"dnspython exposes only explicit dns.name.from_text(...).to_text()")
+                if alias.name=="starlette" or alias.name.startswith("starlette."):
+                    self.error(alias,"Starlette requires explicit from starlette.responses import PlainTextResponse")
                 if alias.name == "aiohttp.web":
                     bindings.append((alias,("aiohttp","<web>" if alias.asname else "<root>")))
                     continue
@@ -1946,6 +1953,12 @@ class Compiler:
                     else:self.error(alias,"dnspython exposes only dns.name.from_text(...).to_text()")
             elif module.startswith("dns."):
                 self.error(node,"dnspython exposes only dns.name.from_text(...).to_text()")
+            elif module=="starlette.responses":
+                for alias in node.names:
+                    if alias.name!="PlainTextResponse":self.error(alias,"Starlette exposes only PlainTextResponse")
+                    bindings.append((alias,("starlette","PlainTextResponse")))
+            elif module=="starlette" or module.startswith("starlette."):
+                self.error(node,"Starlette requires explicit from starlette.responses import PlainTextResponse")
             elif module in ("aiohttp","aiohttp.web"):
                 for alias in node.names:
                     if module=="aiohttp" and alias.name=="web":bindings.append((alias,("aiohttp","<web>")))
@@ -2293,6 +2306,8 @@ class Compiler:
                 if alias.name=="dns.name" and alias.asname is None:name="dns"
                 if not self.public_record_name(name) or name in vars(builtins):
                     self.error(alias,"dnspython imports need a public ASCII name not shadowing builtins")
+            if binding[0]=="starlette" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"Starlette imports require public nonbuiltin aliases")
             if binding[0]=="aiohttp":
                 if alias.name=="aiohttp.web" and alias.asname is None:name="aiohttp"
                 if not self.public_record_name(name) or name in vars(builtins):
@@ -10363,6 +10378,8 @@ class Compiler:
             return self.dns_to_text(node,scope)
         if self.dns_constructor(node):
             self.error(node,"dnspython requires immediate dns.name.from_text(...).to_text(), no stored Name")
+        if self.module_member(node.func)==("starlette","PlainTextResponse"):
+            self.error(node,"Starlette requires a complete bounded local ASGI response workflow")
         if self.module_member(node.func)==("aiohttp","Response"):
             self.error(node,"aiohttp requires immediate Response(text=literal str[,status=literal int]).status or .text")
         if isinstance(node.func,ast.Attribute) and self.h11_connection(node.func.value):
@@ -15582,6 +15599,94 @@ class Compiler:
         self.used_byte_codecs.add("base64")
         return out
 
+    def starlette_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and self.module_member(n.func)==('starlette','PlainTextResponse')]
+        if not calls:
+            if self.starlette_functions:self.error(next(iter(self.starlette_functions.values())),"Starlette callbacks require a complete local response workflow")
+            return None
+        error="Starlette requires bounded literal PlainTextResponse and fixed local HTTP ASGI receive/send callbacks"
+        if (len(calls)>16 or self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod not in ('starlette','asyncio') for mod,_ in self.imports.values()) or len(self.starlette_functions)!=2
+                or not 1<=len(main_nodes)<=48):self.error(calls[0],error)
+        def name(n,s):return isinstance(n,ast.Name) and n.id==s
+        def literal(n,value):return isinstance(n,ast.Constant) and type(n.value) is type(value) and n.value==value
+        def public(s):return self.public_record_name(s) and len(s)<=64 and s not in vars(builtins) and s not in INTRINSICS
+        if any(not public(s) for s in self.imports):self.error(calls[0],error)
+        recv=None;sender=None;send_ops=[];receive_op=""
+        for fn in self.starlette_functions.values():
+            args=fn.args
+            if (not public(fn.name) or args.posonlyargs or args.defaults or args.kwonlyargs or args.vararg or args.kwarg
+                    or args.kw_defaults or fn.decorator_list or getattr(fn,"type_params",[]) or fn.returns is not None):self.error(fn,error)
+            body=self.strip_docstring(fn.body)
+            if not args.args:
+                if recv is not None or len(body)!=1: self.error(fn,error)
+                r=body[0]
+                if not isinstance(r,ast.Pass):
+                    if (not isinstance(r,ast.Raise) or r.cause is not None or not isinstance(c:=r.exc,ast.Call)
+                            or not name(c.func,'RuntimeError') or len(c.args)!=1 or c.keywords
+                            or not literal(c.args[0],'receive must not run')):self.error(r,error)
+                    receive_op=' panic!("receive must not run");'
+                recv=fn.name
+            elif len(args.args)==1:
+                arg=args.args[0]
+                if (sender is not None or not public(arg.arg) or self.declared(arg.arg) or arg.annotation is not None
+                        or arg.type_comment is not None or not 1<=len(body)<=3):self.error(fn,error)
+                sender=fn.name;prints=0;sleeps=0
+                for stmt in body:
+                    if not isinstance(stmt,ast.Expr):self.error(stmt,error)
+                    v=stmt.value
+                    if isinstance(v,ast.Await):
+                        c=v.value
+                        if (not isinstance(c,ast.Call) or self.module_member(c.func)!=('asyncio','sleep') or len(c.args)!=1
+                                or c.keywords or not literal(c.args[0],0) or sleeps>=2):self.error(stmt,error)
+                        sleeps+=1;send_ops.append('py_asyncio::sleep_zero().await;')
+                    elif (isinstance(v,ast.Call) and name(v.func,'print') and len(v.args)==1 and not v.keywords and name(v.args[0],arg.arg)):
+                        prints+=1;send_ops.append('py_rt::print(&[py_message.text()], " ", "\\n");')
+                    else:self.error(stmt,error)
+                if prints!=1:self.error(fn,error)
+            else:self.error(fn,error)
+        if recv is None or sender is None:self.error(calls[0],error)
+        out=[];responses={};used=set();constructed=0;dispatched=0
+        def ctor(node):
+            nonlocal constructed
+            if (not isinstance(node,ast.Call) or self.module_member(node.func)!=('starlette','PlainTextResponse')
+                    or len(node.args)!=1 or len(node.keywords)>1):self.error(node,error)
+            text=node.args[0]
+            if not isinstance(text,ast.Constant) or type(text.value) is not str:self.error(text,error)
+            try:n=len(text.value.encode('utf-8'))
+            except UnicodeEncodeError:self.error(text,"Starlette text requires valid Unicode scalar values")
+            if n>65536:self.error(text,"Starlette UTF-8 body exceeds 65536 bytes")
+            status=200
+            if node.keywords:
+                kw=node.keywords[0];value=kw.value
+                if kw.arg!='status_code' or not isinstance(value,ast.Constant) or type(value.value) is not int or not 100<=value.value<=599:self.error(kw,"Starlette status_code requires literal integer 100..599")
+                status=value.value
+            constructed+=1
+            return f'py_starlette::PlainTextResponse::new({rust_string(text.value)}, {status}_i128, {self.location(node)})'
+        for stmt in main_nodes:
+            if isinstance(stmt,ast.Assign) and len(stmt.targets)==1 and isinstance(t:=stmt.targets[0],ast.Name):
+                if not public(t.id) or self.declared(t.id) or t.id in responses:self.error(t,error)
+                r=self.ident('starlette_response',t.id);out.append(f'let {r}={ctor(stmt.value)};');responses[t.id]=r
+                continue
+            if (not isinstance(stmt,ast.Expr) or not isinstance(run:=stmt.value,ast.Call)
+                    or self.module_member(run.func)!=('asyncio','run') or len(run.args)!=1 or run.keywords
+                    or not isinstance(c:=run.args[0],ast.Call) or len(c.args)!=3 or c.keywords):self.error(stmt,error)
+            d,a,b=c.args
+            if (not isinstance(d,ast.Dict) or len(d.keys)!=1 or not literal(d.keys[0],'type') or not literal(d.values[0],'http')
+                    or not name(a,recv) or not name(b,sender)):self.error(c,error)
+            if isinstance(c.func,ast.Name) and c.func.id in responses:
+                used.add(c.func.id);r=responses[c.func.id]
+            else:
+                r=self.ident('starlette_response');out.append(f'let {r}={ctor(c.func)};')
+            dispatched+=1
+            if dispatched>32:self.error(c,"Starlette allows at most 32 local dispatches")
+            out.append(f'py_asyncio::run({r}.dispatch(py_starlette_receive, py_starlette_send));')
+        if not dispatched or set(responses)!=used or constructed!=len(calls):self.error(calls[0],error)
+        self.starlette_rust_functions=[['async fn py_starlette_receive() {'+receive_op+' }'],['async fn py_starlette_send(py_message: py_starlette::Event) {', *('    '+op for op in send_ops), '}']]
+        self.needs_starlette=self.needs_asyncio=self.needs_bytes=True
+        return out
+
+
     def outcome_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
                and self.module_member(n.func) in (("outcome","Value"),("outcome","Error"))]
@@ -16015,7 +16120,11 @@ class Compiler:
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if main_nodes:
                     self.error(node, "place typed function definitions before executable statements")
-                self.register_function(node)
+                if any(mod=="starlette" for mod,_ in self.imports.values()):
+                    if not isinstance(node,ast.AsyncFunctionDef):self.error(node,"Starlette supports only local async receive/send callbacks")
+                    self.check_bindable(node,node.name)
+                    self.starlette_functions[node.name]=node
+                else:self.register_function(node)
             elif isinstance(node, ast.ClassDef):
                 if main_nodes:
                     self.error(node, "place class declarations before executable statements")
@@ -16152,7 +16261,9 @@ class Compiler:
         kiwisolver_body = self.kiwisolver_main(tree,main_nodes,scope)
         aiosignal_body = self.aiosignal_main(tree,main_nodes,scope)
         outcome_body = self.outcome_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and shapefile_body is None and fsspec_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None and aiosignal_body is None and outcome_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,shapefile_body,fsspec_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body,aiosignal_body,outcome_body) if body is not None)
+        starlette_body = self.starlette_main(tree,main_nodes,scope)
+        funcs.extend(self.starlette_rust_functions)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and shapefile_body is None and fsspec_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None and aiosignal_body is None and outcome_body is None and starlette_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,shapefile_body,fsspec_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body,aiosignal_body,outcome_body,starlette_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -16321,6 +16432,7 @@ class Compiler:
                                          (self.needs_httpcore, "py_httpcore", "httpcore.rs"),
                                          (self.needs_h11, "py_h11", "h11.rs"),
                                          (self.needs_dns, "py_dns", "dns.rs"),
+                                         (self.needs_starlette, "py_starlette", "starlette.rs"),
                                          (self.needs_aiohttp, "py_aiohttp", "aiohttp.rs"),
                                          (self.needs_geopy, "py_geopy", "geopy.rs"),
                                          (self.needs_geojson, "py_geojson", "geojson.rs"),

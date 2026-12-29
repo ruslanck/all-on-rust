@@ -6259,5 +6259,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 292,
+    "module": "starlette",
+    "filename": "292_starlette.py",
+    "expected_stdout": "{'type': 'http.response.start', 'status': 200, 'headers': [(b'content-length', b'2'), (b'content-type', b'text/plain; charset=utf-8')]}\n{'type': 'http.response.body', 'body': b'ok'}\n",
+    "notes": "Локальные ASGI-события ответа, их порядок и заголовки; без запуска HTTP-сервера.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native PlainTextResponse local HTTP ASGI send events",
+    "distribution": "starlette",
+    "reference_version": "1.6.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 292,
+      "module": "starlette",
+      "source_sha256": "81e0042e16f33f44df1646404188a5e21576a507c5263b176db2bf73acfb393a",
+      "compiler_sha256": "0a130b8f844abbe52cda917b6a81e62335aecc3365af8066bdaa94851a0dff5b",
+      "rust_sha256": "73007839b17962d6680714619e2b3a5215c8ef67e93db32b5044314dad443e3c",
+      "stdout_sha256": "ac293c0b18e8fb0baea2479a7d2e8534952ab7ef4fcc8a4f14b01412657c10e5",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

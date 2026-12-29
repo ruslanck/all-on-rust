@@ -6355,6 +6355,24 @@ except ValueError as caught:
 
 Переводчик допускает полный ограниченный сценарий верхнего уровня: до 16 контейнеров с уникальными именами либо немедленным извлечением, `Value` с целым литералом ±1000000, печатной строкой ASCII до 128 байт, bool/None, `Error` с ранее именованным или непосредственно созданным `ValueError` с печатным ASCII-сообщением до 128 байт. До 32 вызовов `unwrap()`, отдельно или внутри `print`; простой `try` только с одной такой операцией и одним обработчиком `except ValueError as имя` либо `except AlreadyUsedError as имя`, где 1–4 команды вывода: литерал, `str(имя)`, сравнение `имя is исходное_исключение`. Нативный Rust хранит `Option<Result>`, извлекает его один раз, сохраняет идентичность исключения через `Rc`, при повторе выдаёт `AlreadyUsedError` с пустым сообщением. Неперехваченное исключение завершает программу с диагностикой класса/сообщения и позиции исходника (не полная трассировка CPython). Проверено против outcome 1.3.0.post0 и attrs 26.1.0; нет общего механизма исключений, динамических значений, алиасов контейнеров, send/asend, capture/acapture, внешнего ввода или Python runtime.
 
+## starlette: локальные события текстового ASGI-ответа
+
+```python
+import asyncio
+from starlette.responses import PlainTextResponse
+
+async def receive():
+    raise RuntimeError("receive must not run")
+
+async def send(message):
+    print(message)
+
+response = PlainTextResponse("ok")
+asyncio.run(response({"type": "http"}, receive, send))
+```
+
+Ограниченный сценарий верхнего уровня: до 16 именованных или немедленных `PlainTextResponse` с одним строковым UTF-8 литералом до 65536 **байт** и необязательным `status_code` (целый литерал 100–599); до 32 локальных вызовов `asyncio.run(response({"type":"http"}, receive, send))`. `receive` — простой локальный async callback без параметров с `pass` либо с `raise RuntimeError("receive must not run")`; его обычный HTTP-ответ не вызывает. `send` — локальный async callback с одним неаннотированным параметром и ровно `print(message)`, с 0–2 непосредственными `await asyncio.sleep(0)` до/после вывода. Нативный Rust хранит байты UTF-8 и упорядоченные заголовки, фактически создаёт два типизированных ASGI-события и последовательно вызывает и ожидает `send`. `content-length` соответствует количеству UTF-8 байт и отсутствует при кодах ниже 200, 204 и 304; `content-type` — `text/plain; charset=utf-8`. Вывод словаря и байтов совпадает с CPython. Нет настоящего сервера, сетевых запросов, файлов, пользовательских заголовков/cookies, фоновых задач, других ASGI scope, произвольных callback или Python runtime. Проверены Starlette 1.6.0 и pin AnyIO 4.14.2, typing-extensions 4.16.0, idna 3.22.
+
 ## h11: ограниченные байты начального GET HTTP/1.1 без сети
 
 Поддерживается немедленное `Connection(CLIENT).send(Request(method="GET", target="/demo?x=1", headers=[("X-Demo-Tag","one"),("Host","example.invalid")]))` с импортом `from h11 import Connection, CLIENT, Request`, импортом модуля и публичными псевдонимами. Только верхний уровень, новый Connection, позиционный селектор CLIENT, один позиционный Request в send, точные именованные параметры method/target/headers и необязательный http_version="1.1". Метод GET; ASCII литералы str/bytes можно смешивать. Ограниченный origin-form target 1–2048 байт, первый символ / (не //), символы RFC3986 и корректные %HH сохраняются как есть, без декодирования, фрагментов, пробелов или сырых управляющих байтов.
