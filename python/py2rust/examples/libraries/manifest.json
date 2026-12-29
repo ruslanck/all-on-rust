@@ -5951,5 +5951,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 278,
+    "module": "rasterio",
+    "filename": "278_rasterio.py",
+    "expected_stdout": "2.0 -3.0 100.0 200.0\n108.0 185.0\n",
+    "notes": "Только from_origin с четырьмя конечными литералами и ограниченные проекции коэффициентов/координат; без GDAL, файлов, сети.",
+    "fixture_requirements": [],
+    "first_api": "Explicit transform.from_origin with six coefficients and literal planar pair",
+    "distribution": "rasterio",
+    "reference_version": "1.5.2",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 278,
+      "module": "rasterio",
+      "source_sha256": "373f9befdb7ef249136a19fb8cac30ffff1c60fec23ee3ceea73315ae8355528",
+      "compiler_sha256": "45f5f04ca2364640b9b0661961cc7570b69686724409906365046c5980661e71",
+      "rust_sha256": "e3a9b2556514f6d99146d8c8cd374cb0de3f765c12c27065500573e7146d9259",
+      "stdout_sha256": "b7f9a235060228af8471e11b6cc35d9947b1422c947294e5fd478331cc0dd11d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
