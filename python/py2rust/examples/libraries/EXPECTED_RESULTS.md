@@ -2948,3 +2948,18 @@ Park
 ```text
 https://example.invalid/search?source=demo&q=hello+world&tag=a%2Bb&tag=%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9&tag=last#results
 ```
+
+## 280. urllib3
+
+[280_urllib3.py](280_urllib3.py)
+
+Только разбор ограниченных литеральных HTTPS URL и проекции полей Url; без сетевых операций, авторизации, иных схем и API.
+
+```text
+example.invalid
+443
+https://example.invalid:443/b%7E?x=%2F#End
+/?
+None
+part
+```

@@ -5995,5 +5995,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 280,
+    "module": "urllib3",
+    "filename": "280_urllib3.py",
+    "expected_stdout": "example.invalid\n443\nhttps://example.invalid:443/b%7E?x=%2F#End\n/?\nNone\npart\n",
+    "notes": "Только разбор ограниченных литеральных HTTPS URL и проекции полей Url; без сетевых операций, авторизации, иных схем и API.",
+    "fixture_requirements": [],
+    "first_api": "Strict native immediate urllib3.util.parse_url(literal HTTPS URI).field/[literal index]",
+    "distribution": "urllib3",
+    "reference_version": "2.8.1",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 280,
+      "module": "urllib3",
+      "source_sha256": "c867c3a5d6667885d20aefe3b9b7f8743d91ff1973fe2b20d7ca7e851f25168c",
+      "compiler_sha256": "445144d8217381a51a8597e05d8ef739f5c3a7005ca897f9be0b29fd9456d151",
+      "rust_sha256": "0da8b2f86f1e598dff34b771069a8089116f66385bf3a6878aa176dabc79737d",
+      "stdout_sha256": "6ed3b0cff03797956c7998c740950babee3fbcfcebd797cfc606d18ad1aec486",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

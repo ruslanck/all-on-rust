@@ -716,6 +716,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "rasterio": ModuleAdapter({}, {"from_origin": 4}),
     "affine": ModuleAdapter({}, {"Affine": 2}),
     "requests": ModuleAdapter({}, {"Request": 2}),
+    "urllib3": ModuleAdapter({}, {"parse_url": 1}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
     "geojson": ModuleAdapter({}, {"Point": 1, "Feature": 0, "dumps": 1, "loads": 1}),
     "geographiclib": ModuleAdapter({}, {"Geodesic": 0}),
@@ -962,6 +963,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Strict fixed rasterio.transform.from_origin(four positional finite ordinary int/float literals +/-1e6); exact six binary64 Affine coefficients a..f with ordered matrix composition including signed zeros; module-scope immutable native origin and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, inverse, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, GDAL, files, Python runtime/network'} if name == "rasterio" else {}),
                 **({"required_use": 'Strict fixed Affine.translation(two positional finite ordinary int/float literals +/-1e6); module-scope immutable native translation and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic including signed zeros. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, Python runtime/network'} if name == "affine" else {}),
                 **({"required_use": "Strict module-scope immediate Request('GET', literal ASCII HTTPS URL 1..2048 bytes, params=literal dict unique string keys or list of two-item pairs).prepare().url, zero prepare args; ordinary dotted ASCII LDH DNS hostname 2+ labels/no IDNA/IP/credentials, optional decimal port1..65535, bounded RFC3986 path/query/fragment with valid %HH and no raw dot segments or extra #. Native canonical case, port, slash, query/fragment, percent escapes; params0..64 entries string keys <=256 UTF8 bytes, scalar str<=256 UTF8 bytes/signed64 int/bool/None or one list/tuple0..16 scalars, <=256 emitted pairs and <=131072 bytes before form encoding; quote_plus, order/duplicate list keys, omit None, no lone surrogates, no dynamic values/other methods or options/stored Request/PreparedRequest/session/transport/DNS/network/I/O/Python runtime"} if name == "requests" else {}),
+                **({"required_use": 'Strict module-scope immediate urllib3.util.parse_url(one positional literal ASCII HTTPS URI 1..2048 bytes).field or [signed literal nonbool index -7..6], direct parse_url import or urllib3/util aliases; dotted ordinary LDH hostname 2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 with 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH and no extra #. Native lowercase scheme/host, canonical decimal port, raw dot-segment removal, uppercase escapes without decoding, missing path/optional fields distinct from empty, empty query/fragment delimiters retained. Seven tuple fields scheme/auth/host/port/path/query/fragment and derived url/request_uri/hostname/netloc/authority; ordinary str/int or immediate None (no stored None). No stored Url, dynamic values, general tuple operations, URL builders, other methods/options, authentication/HTTP/transport/DNS/network/I/O/Python runtime'} if name == "urllib3" else {}),
                 **({"required_use": 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'} if name == "geopy" else {}),
                 **({"required_use": "Strict geojson Point integer lon +/-180 lat +/-90 literal tuple/list inside immediate Feature(geometry=Point(...),properties={'name':literal printable ASCII <=64 excluding quote/backslash}), exact default dumps. Immediate loads(canonical Feature str literal/name/dumps) projects type, geometry type, coordinate index 0/1 or properties name. Native canonical serializer and runtime parser reject malformed/noncanonical JSON. No other shapes/fields/options, float/dynamic coordinates, stored GeoJSON object, external runtime/I/O/network"} if name == "geojson" else {}),
                 **({"required_use": "Strict direct from geographiclib.geodesic import Geodesic (optional public alias), module scope; immediate Geodesic.WGS84.Inverse(four ordinary finite int/float literals lat1,lon1,lat2,lon2)['s12'], no kwargs. Coordinates lat +/-80, lon +/-180; same numeric longitude meridional WGS84 arc or both latitude zero with absolute longitude difference <=170 deg equatorial arc. Native Simpson 1024 intervals compensated meridional integration or A*delta_rad; distance m, abs_tol 1e-6 m or rel_tol 1e-12, coincident +0.0. No other geodesic pairs/wrapping/poles/antipodes, dynamic inputs, bool, NaN/Inf, stored dict, other keys/options/methods, Python runtime/external geodesic library/network"} if name == "geographiclib" else {}),
@@ -1492,6 +1494,7 @@ class Compiler:
         self.needs_rasterio = False
         self.needs_affine = False
         self.needs_requests = False
+        self.needs_urllib3 = False
         self.needs_geopy = False
         self.needs_geojson = False
         self.needs_geographiclib = False
@@ -1708,6 +1711,11 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name in ("urllib3","urllib3.util"):
+                    bindings.append((alias,("urllib3","<util>" if alias.name=="urllib3.util" and alias.asname else "<root>")))
+                    continue
+                if alias.name.startswith("urllib3."):
+                    self.error(alias,"urllib3 exposes only util.parse_url")
                 if alias.name in ("rasterio","rasterio.transform"):
                     bindings.append((alias,("rasterio","<transform>" if alias.name=="rasterio.transform" and alias.asname else "<root>")))
                     continue
@@ -1885,7 +1893,14 @@ class Compiler:
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            if module in ("rasterio","rasterio.transform"):
+            if module in ("urllib3","urllib3.util"):
+                for alias in node.names:
+                    if module=="urllib3" and alias.name=="util":bindings.append((alias,("urllib3","<util>")))
+                    elif module=="urllib3.util" and alias.name=="parse_url":bindings.append((alias,("urllib3","parse_url")))
+                    else:self.error(alias,"urllib3 exposes only util.parse_url")
+            elif module.startswith("urllib3."):
+                self.error(node,"urllib3 exposes only util.parse_url")
+            elif module in ("rasterio","rasterio.transform"):
                 for alias in node.names:
                     if module=="rasterio" and alias.name=="transform":bindings.append((alias,("rasterio","<transform>")))
                     elif module=="rasterio.transform" and alias.name=="from_origin":bindings.append((alias,("rasterio","from_origin")))
@@ -2195,6 +2210,9 @@ class Compiler:
                 if alias.name=="shapely.geometry" and alias.asname is None:name="shapely"
                 if not self.public_record_name(name) or name in vars(builtins):
                     self.error(alias,"Shapely imports need a public ASCII name not shadowing builtins")
+            if binding[0]=="urllib3":
+                if alias.name=="urllib3.util" and alias.asname is None:name="urllib3"
+                if not self.public_record_name(name) or name in vars(builtins):self.error(alias,"urllib3 imports need a public ASCII name not shadowing builtins")
             if binding[0]=="rasterio":
                 if alias.name=="rasterio.transform" and alias.asname is None:name="rasterio"
                 if not self.public_record_name(name) or name in vars(builtins):self.error(alias,"rasterio imports need a public ASCII name not shadowing builtins")
@@ -2739,6 +2757,8 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("urllib3","<util>") and node.attr=="parse_url":
+                    return "urllib3","parse_url"
                 if binding==("rasterio","<transform>") and node.attr=="from_origin":
                     return "rasterio","from_origin"
                 if binding==("shapely","<geometry>") and node.attr=="Point":
@@ -2769,6 +2789,10 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="util"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("urllib3","<root>") and node.attr=="parse_url"):
+                return "urllib3","parse_url"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="transform"
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==("rasterio","<root>") and node.attr=="from_origin"):
@@ -3177,6 +3201,8 @@ class Compiler:
         if (isinstance(node,ast.Attribute) and isinstance(node.value,ast.Call)
                 and isinstance(node.value.func,ast.Attribute) and self.requests_constructor(node.value.func.value)):
             return self.requests_projection(node,scope)
+        if isinstance(node,ast.Attribute) and self.urllib3_call(node.value):
+            return self.urllib3_projection(node,scope)
         if isinstance(node,ast.Attribute) and self.geopy_call(node.value):
             return self.geopy_projection(node,scope)
         if isinstance(node,ast.Attribute) and self.frontmatter_call(node.value):
@@ -3333,6 +3359,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if self.urllib3_call(node.value):
+                return self.urllib3_projection(node,scope)
             if (geojson_path:=self.geojson_path(node)) is not None:
                 return self.geojson_projection(node,scope,geojson_path)
             if self.geographiclib_inverse_call(node.value):
@@ -9465,6 +9493,67 @@ class Compiler:
         self.needs_requests=True
         return Value(Type.STR,f"py_requests::prepare_url({rust_string(url)}, &[{', '.join(rust_entries)}], {self.location(node)})")
 
+    def urllib3_call(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("urllib3","parse_url")
+
+    def urllib3_projection(self,node:ast.Attribute|ast.Subscript,scope:Scope)->Value:
+        invalid="urllib3 requires immediate parse_url(one literal ordinary HTTPS URI).field or [signed literal index -7..6]"
+        if scope.signature is not None:self.error(node,"urllib3 supports module scope only")
+        for name in ("print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"urllib3 requires unshadowed print and __builtins__")
+        call=node.value
+        if len(call.args)!=1 or call.keywords or not isinstance(arg:=call.args[0],ast.Constant) or type(arg.value) is not str:
+            self.error(node,invalid)
+        url=arg.value
+        if not url.isascii() or not 1<=len(url)<=2048 or url[:8].lower()!="https://":
+            self.error(arg,"urllib3 requires bounded ordinary HTTPS URI")
+        rest,hashmark,fragment=url[8:].partition("#");rest,qmark,query=rest.partition("?");authority,slash,path=rest.partition("/")
+        host,colon,port=authority.partition(":")
+        labels=host.split(".")
+        valid_label=r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+        if (len(host)>253 or len(labels)<2 or not re.match(r"[A-Za-z]",labels[-1])
+                or any(not re.fullmatch(valid_label,l) or l.lower().startswith("xn--") for l in labels)
+                or (colon and (not re.fullmatch(r"[0-9]{1,8}",port) or not 0<=int(port)<=65535))):
+            self.error(arg,"urllib3 requires an ordinary DNS hostname and optional decimal port")
+        component=r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/\-]|%[0-9a-fA-F]{2})*"
+        extended=r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/?\-]|%[0-9a-fA-F]{2})*"
+        if not re.fullmatch(component,path) or not re.fullmatch(extended,query) or not re.fullmatch(extended,fragment):
+            self.error(arg,"urllib3 URI path, query or fragment outside supported grammar")
+        # Only infer presence and therefore scalar type here; the native parser
+        # performs normalization and derives the complete field at runtime.
+        present=bool(qmark or hashmark)
+        if slash:
+            raw="/"+path
+            stack=[]
+            for piece in raw.split("/"):
+                if piece==".":continue
+                if piece=="..":
+                    if stack:stack.pop()
+                else:stack.append(piece)
+            if not stack or stack[0]:stack.insert(0,"")
+            if raw.endswith(("/.","/..")):stack.append("")
+            present=present or len(stack)>1 or bool(stack[0])
+        base=("scheme","auth","host","port","path","query","fragment")
+        fields=base+("url","request_uri","hostname","netloc","authority")
+        if isinstance(node,ast.Subscript):
+            idx=node.slice;sign=1
+            if isinstance(idx,ast.UnaryOp) and isinstance(idx.op,(ast.UAdd,ast.USub)):
+                sign=-1 if isinstance(idx.op,ast.USub) else 1;idx=idx.operand
+            if not isinstance(idx,ast.Constant) or type(idx.value) is not int or not -7<=sign*idx.value<=6:
+                self.error(node.slice,invalid)
+            field=base[(sign*idx.value)%7]
+        else:
+            field=node.attr
+            if field not in fields:self.error(node,invalid)
+        missing=(field=="auth" or (field=="port" and not colon) or (field=="path" and not present)
+                 or (field=="query" and not qmark) or (field=="fragment" and not hashmark))
+        kind=Type.NONE if missing else Type.INT if field=="port" else Type.STR
+        helper={Type.NONE:"project_none",Type.INT:"project_int",Type.STR:"project_str"}[kind]
+        enum="".join(word.capitalize() for word in field.split("_"))
+        self.needs_urllib3=True
+        return Value(kind,f"py_urllib3::{helper}({rust_string(url)}, py_urllib3::Field::{enum}, {self.location(node)})")
+
     def geopy_call(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("geopy","great_circle")
 
@@ -9772,6 +9861,8 @@ class Compiler:
             self.error(node,"affine requires explicit Affine.translation")
         if self.requests_constructor(node):
             self.error(node,"requests requires immediate Request(...).prepare().url")
+        if self.urllib3_call(node):
+            self.error(node,"urllib3 requires immediate parse_url(...).field or [literal index]")
         if self.geopy_call(node):
             self.error(node,"geopy requires immediate great_circle(...).km or .meters")
         if self.module_member(node.func)==("geojson","dumps"):
@@ -15283,6 +15374,7 @@ class Compiler:
                                          (self.needs_rasterio, "py_rasterio", "rasterio.rs"),
                                          (self.needs_affine, "py_affine", "affine.rs"),
                                          (self.needs_requests, "py_requests", "requests.rs"),
+                                         (self.needs_urllib3, "py_urllib3", "urllib3.rs"),
                                          (self.needs_geopy, "py_geopy", "geopy.rs"),
                                          (self.needs_geojson, "py_geojson", "geojson.rs"),
                                          (self.needs_geographiclib, "py_geographiclib", "geographiclib.rs"),
