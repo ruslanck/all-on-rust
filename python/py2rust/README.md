@@ -6394,6 +6394,37 @@ asyncio.run(app({'type':'http','method':'GET','path':'/hello','headers':[],'quer
 Pinned reference: FastAPI 0.141.1, Starlette 1.6.0, Pydantic 2.14.4, Pydantic Core 2.50.5, AnyIO 4.14.2, typing-extensions 4.16.0, typing-inspection 0.4.5, annotated-types 0.9.0, annotated-doc 0.0.7, idna 3.22 (321 wheel files, SHA-256 pins in `tests/fastapi_conformance.py`). Genuine reference invoked locally and compared to compiled Rust.
 
 
+## Flask: ограниченный локальный GET-обработчик и тестовый клиент
+
+```python
+from flask import Flask
+app = Flask(__name__)
+
+@app.get('/hello')
+def hello():
+    return 'Привет, Rust!'
+
+client = app.test_client()
+response = client.get('/hello')
+print(response.status_code)
+print(response.headers['Content-Type'])
+print(response.headers['Content-Length'])
+print(response.get_data(as_text=True))
+```
+
+Результат:
+
+```text
+200
+text/html; charset=utf-8
+19
+Привет, Rust!
+```
+
+Проверенный профиль Flask 3.1.3: один `import flask` или `from flask import Flask` (публичный алиас разрешён), создание одного `Flask(__name__)`, от 1 до 8 разных простых статических GET-маршрутов. Допустим путь `/` или `/` с 1–63 ASCII буквами/цифрами/`_`/`-` (первый символ буква/цифра, `/static` исключён). Каждый обработчик — непараметризованная функция с одним `@app.get('...')` и одним возвратом литеральной Unicode-строки размером до 65536 байт UTF-8. После `app.test_client()` разрешены 1–16 GET к зарегистрированным маршрутам и 1–64 печатных проекций ранее полученных ответов: `status_code`, `status`, заголовки `Content-Type` и `Content-Length` (регистр ASCII не важен), `get_data(as_text=True)`. Каждый маршрут должен быть вызван, каждый ответ использован. Имена уникальны, без подмены встроенных имён; обработчик не может называться `static` (Flask уже использует этот endpoint). Нативная модель регистрирует таблицу маршрутов и вызывает отдельный скомпилированный Rust-обработчик для локального GET; строковый ответ даёт статус 200, тип HTML/UTF-8 и длину в байтах.
+
+Не поддерживаются другие методы/пути, обработка отсутствующих маршрутов, динамический ввод, параметры, сложные функции, конфигурация/шаблоны, произвольные объекты Response, HTTP-сервер, реальные запросы, сеть, файловый ввод-вывод или запуск Python. Эталонные синтетические тесты сравниваются с настоящим `flask.test_client()` из закреплённого колеса, без подключения сети.
+
 ## h11: ограниченные байты начального GET HTTP/1.1 без сети
 
 Поддерживается немедленное `Connection(CLIENT).send(Request(method="GET", target="/demo?x=1", headers=[("X-Demo-Tag","one"),("Host","example.invalid")]))` с импортом `from h11 import Connection, CLIENT, Request`, импортом модуля и публичными псевдонимами. Только верхний уровень, новый Connection, позиционный селектор CLIENT, один позиционный Request в send, точные именованные параметры method/target/headers и необязательный http_version="1.1". Метод GET; ASCII литералы str/bytes можно смешивать. Ограниченный origin-form target 1–2048 байт, первый символ / (не //), символы RFC3986 и корректные %HH сохраняются как есть, без декодирования, фрагментов, пробелов или сырых управляющих байтов.

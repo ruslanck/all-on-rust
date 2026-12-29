@@ -3116,3 +3116,16 @@ a\.b.A.
 {'type': 'http.response.start', 'status': 200, 'headers': [(b'content-length', b'43'), (b'content-type', b'application/json')]}
 {'type': 'http.response.body', 'body': b'{"hello":"\xd0\xbc\xd0\xb8\xd1\x80","x":true,"y":null,"z":-5}'}
 ```
+
+## 294. flask
+
+[294_flask.py](294_flask.py)
+
+Локальный Flask test_client: статический GET-маршрут, UTF-8 тело, статус и заголовки. Без запуска сервера.
+
+```text
+200
+text/html; charset=utf-8
+19
+Привет, Rust!
+```

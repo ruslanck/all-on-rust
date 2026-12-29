@@ -725,6 +725,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "aiosignal": ModuleAdapter({}, {"Signal": 1}),
     "dns": ModuleAdapter({}, {"from_text": 1}),
     "fastapi": ModuleAdapter({}, {"FastAPI": 1}),
+    "flask": ModuleAdapter({}, {"Flask": 1}),
     "starlette": ModuleAdapter({}, {"PlainTextResponse": 1}),
     "aiohttp": ModuleAdapter({}, {"Response": 1}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
@@ -981,6 +982,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Strict module-scope immediate URL(literal ordinary ASCII HTTPS str/bytes1..2048).scheme/host/port/target/origin.scheme/origin.host/origin.port or bytes(URL(...)); Request(literal GET str/bytes, same literal URL or direct inline URL(...)).method or .url same scalar projections or bytes(Request(...).url). Exact positional or exact named arguments url/method, public module/direct aliases, unshadowed bytes/print/__builtins__. Dotted ordinary LDH hostname2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH. Native lowercase scheme/host, canonical decimal port with explicit zero retained, absent port None, origin port defaults443 for zero or absent; case-preserved escapes and raw dot segments, only final segment semicolon parameters and fragment discarded, default slash, nonempty query retained. Ordinary bytes or int and immediate None (no stored None). No stored URL/Request/Origin, dynamically built URI, other methods/options, explicit pre-parsed components, headers/body/extensions, auth/connection/transport/DNS/network/I/O/Python runtime'} if name == "httpcore" else {}),
                 **({"required_use": 'Strict module-scope fresh immediate Connection(CLIENT).send(Request(method=literal GET,target=literal origin-form ASCII 1..2048,headers=literal list of 1..64 two-item list/tuple pairs[,http_version=literal 1.1])); literal str/bytes ASCII mixed, exact keyword Request, CLIENT contextual sentinel, public direct/module aliases. Target starts / not //, RFC3986 chars and valid %HH preserved verbatim/no fragment. Exactly one Host ordinary dotted LDH DNS name/no IDNA/IP/credentials, optional decimal port1..65535 1..5 digits preserved. Safe header name allowlist Host/Accept/Accept-Language/Accept-Encoding/User-Agent/X-Demo-[a-z0-9][a-z0-9-]{0,56} case-insensitive, names1..64 bytes; values0..4096 printable ASCII with internal SP/HTAB/no outer whitespace. Wire<=65536 bytes native GET request line, raw Host first, other names/case/value/order/duplicates preserved, CRLF and final blank line. Ordinary bytes result, unshadowed bytes/print/len/__builtins__. No stored Request/Connection/CLIENT, dynamic input, methods/options, body/framing/cookies/auth/protocol switching/state lifetime/transport/DNS/network/I/O/Python runtime'} if name == "h11" else {}),
                 **({"required_use": "Strict whole-module local FastAPI workflow: import asyncio then explicit from fastapi import FastAPI (public alias optional), one zero-argument constructor, one @app.get('/hello') named zero-argument async def returning literal flat dict of 0..32 unique UTF-8 string keys <=256 bytes, string values <=4096 bytes, aggregate text <=8192 bytes, signed64 nonbool integers, bool or None. Named zero-arg receive callback pass or raise RuntimeError('receive must not run'), named one-arg send callback exactly print(message) and zero to two await asyncio.sleep(0), 1..32 direct asyncio.run(app(exact synthetic HTTP GET /hello scope with empty headers and query_string,receive,send)). Native static route dispatch invokes async handler and sends ordered start/body, compact UTF-8 JSON, exact content-length/content-type application/json, omits case-sensitive _sa-prefixed keys matching sqlalchemy_safe encoder; no actual server/network, other routes/methods, dependency injection, dynamic inputs, arbitrary callbacks, other APIs or Python runtime."} if name == "fastapi" else {}),
+                **({"required_use": "Strict whole-module local Flask test-client workflow: one explicit import flask [as alias] or from flask import Flask [as alias], one named app=Flask(__name__), 1..8 distinct public unannotated no-parameter def handlers with exactly one @app.get(literal static path) and a single literal UTF-8 string return (0..65536 bytes); paths '/' or ASCII '/[A-Za-z0-9][A-Za-z0-9_-]{0,62}' excluding '/static'. One named client=app.test_client(), 1..16 named response=client.get(literal registered path), 1..64 print projections on prior named responses: .status_code, .status, .headers[literal ASCII case-insensitive Content-Type or Content-Length], .get_data(as_text=True). All registered routes requested, all responses projected, unique nonbuiltin names, handler name static excluded (Flask reserves endpoint), no other statements/imports. Native checked static route table and actual local handler dispatch, UTF-8 body, status 200 / 200 OK, text/html; charset=utf-8, byte content length. No missing/unregistered route, query strings, variables/parameters, arbitrary Python callbacks, real server/network/I/O or Python runtime."} if name == "flask" else {}),
                 **({"required_use": "Strict whole-module local HTTP ASGI workflow using explicit from starlette.responses import PlainTextResponse (public alias optional), asyncio import, exactly two plain named unannotated local async callbacks: receive() with pass or raise RuntimeError('receive must not run'), send(message) with exactly one print(message) and zero to two direct await asyncio.sleep(0) checkpoints. 1..16 direct or named PlainTextResponse(one positional valid UTF-8 literal str 0..65536 bytes[,status_code=ordinary literal int 100..599]); 1..32 direct asyncio.run(response({'type':'http'},receive,send)) calls; all named responses must be dispatched, no other statements or imports. Native ordered typed start/body events, default content-length except <200/204/304, content-type text/plain; charset=utf-8, Python bytes repr, awaited separate callback sends and no receive. No headers customization, bytes content argument, non-HTTP scopes, other callbacks or projections, event loop concurrency, network/I/O or Python runtime."} if name == "starlette" else {}),
                 **({"required_use": 'Strict module-scope immediate aiohttp.web.Response(text=literal UTF-8 Unicode str 0..65536 bytes[,status=literal ordinary nonbool int100..599]).status or .text; exact keywords in either order; default status200, default text/plain UTF-8; explicit import aiohttp.web (optional public alias), from aiohttp import web (optional public alias), or from aiohttp.web import Response (optional public alias). Native encodes UTF-8 body and projects decoded text or status; ordinary str/int result may be stored. No lone surrogates, positional/dynamic values, bare aiohttp package import, stored Response, other options/fields/setters/methods, headers/cookies, body payload dispatch, transport/socket/event loop/network/I/O/Python runtime'} if name == "aiohttp" else {}),
                 **({"required_use": 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'} if name == "geopy" else {}),
@@ -11342,6 +11344,8 @@ class Compiler:
             if node not in self.sniffio_calls:self.error(node,"sniffio requires a validated bounded direct context lookup")
             self.needs_sniffio=self.needs_asyncio=True
             return Value(Type.STR,f"py_sniffio::current({self.location(node)})")
+        if binding == ("flask", "Flask"):
+            self.error(node,"Flask requires the complete bounded static GET route and local test-client workflow")
         if binding == ("aiodns", "DNSResolver"):
             self.error(node,"aiodns supports only the explicit bounded local Mock DNSResolver.query A-record fixture")
         if binding in (("outcome", "Value"), ("outcome", "Error"), ("outcome", "AlreadyUsedError")):
@@ -16047,6 +16051,98 @@ class Compiler:
         self.sniffio_calls=seen
         self.sniffio_runs=runs
 
+    def flask_fixture(self, tree: ast.Module, runtime: str) -> str | None:
+        # Only a wholly validated local test-client workflow is lowered.
+        # No Python callbacks or request execution occur at conversion time.
+        aliases=set()
+        for entry in tree.body:
+            if isinstance(entry,ast.Import):
+                aliases.update(a.asname or a.name for a in entry.names if a.name=="flask" or a.name.startswith("flask."))
+            elif isinstance(entry,ast.ImportFrom) and not entry.level and entry.module and (entry.module=="flask" or entry.module.startswith("flask.")):
+                aliases.update(a.asname or a.name for a in entry.names)
+        if not aliases or not any(isinstance(n,ast.Name) and isinstance(n.ctx,ast.Load) and n.id in aliases for n in ast.walk(tree)):
+            return None
+        err="Flask requires the complete bounded static GET route and local test-client workflow (see README)"
+        entries=self.strip_docstring(tree.body)
+        def name(n,s):return isinstance(n,ast.Name) and n.id==s
+        def literal(n,value):return isinstance(n,ast.Constant) and type(n.value) is type(value) and n.value==value
+        def public(s):return self.public_record_name(s) and len(s)<=64 and s not in vars(builtins) and s not in INTRINSICS
+        def assign(node):
+            if not isinstance(node,ast.Assign) or len(node.targets)!=1 or not isinstance(t:=node.targets[0],ast.Name) or not public(t.id):self.error(node,err)
+            if t.id in used_names:self.error(t,err)
+            used_names.add(t.id);return t.id,node.value
+        def call(n,owner,member,argc):
+            return isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and name(n.func.value,owner) and n.func.attr==member and len(n.args)==argc and not n.keywords
+        def path(n):
+            if (not isinstance(n,ast.Constant) or type(n.value) is not str or n.value=="/static"
+                    or not (n.value=="/" or re.fullmatch(r"/[A-Za-z0-9][A-Za-z0-9_-]{0,62}",n.value))):self.error(n,"Flask requires a bounded simple GET route")
+            return n.value
+        if len(entries)<6 or tree.type_ignores:self.error(tree,err)
+        imp=entries[0];alias=None;direct=False
+        if isinstance(imp,ast.Import) and len(imp.names)==1 and imp.names[0].name=="flask":
+            alias=imp.names[0].asname or "flask"
+        elif isinstance(imp,ast.ImportFrom) and not imp.level and imp.module=="flask" and len(imp.names)==1 and imp.names[0].name=="Flask":
+            alias=imp.names[0].asname or "Flask";direct=True
+        if alias is None or not public(alias):self.error(imp,err)
+        used_names={alias};app,ctor=assign(entries[1])
+        if (not isinstance(ctor,ast.Call) or len(ctor.args)!=1 or ctor.keywords or not name(ctor.args[0],"__name__")
+                or (not name(ctor.func,alias) if direct else not (isinstance(ctor.func,ast.Attribute) and name(ctor.func.value,alias) and ctor.func.attr=="Flask"))):self.error(ctor,err)
+        registrations=[];funcs=[];routes=set();idx=2
+        while idx<len(entries) and isinstance(fn:=entries[idx],ast.FunctionDef):
+            if len(registrations)>=8 or not public(fn.name) or fn.name in used_names or fn.name=="static":self.error(fn,err)
+            used_names.add(fn.name);a=fn.args;body=self.strip_docstring(fn.body)
+            if (a.posonlyargs or a.args or a.kwonlyargs or a.defaults or a.kw_defaults or a.vararg or a.kwarg
+                    or getattr(fn,"type_params",[]) or fn.returns is not None or fn.type_comment is not None
+                    or len(fn.decorator_list)!=1 or not call(fn.decorator_list[0],app,"get",1)
+                    or len(body)!=1 or not isinstance(body[0],ast.Return) or not isinstance(v:=body[0].value,ast.Constant) or type(v.value) is not str):self.error(fn,err)
+            route=path(fn.decorator_list[0].args[0])
+            if route in routes:self.error(fn,"Flask requires 1..8 distinct routes")
+            routes.add(route)
+            try:n=len(v.value.encode("utf-8"))
+            except UnicodeEncodeError:self.error(v,"Flask text requires valid Unicode scalar values")
+            if n>65536:self.error(v,"Flask UTF-8 body exceeds 65536 bytes")
+            rname=f"py_flask_route_{len(registrations)}"
+            funcs.append(f"fn {rname}() -> &'static str {{ {rust_string(v.value)} }}")
+            registrations.append(f"    app.register_get({rust_string(route)}, {rname}, {self.location(fn)});")
+            idx+=1
+        if not registrations or idx>=len(entries):self.error(tree,err)
+        client,ctor=assign(entries[idx]);idx+=1
+        if not call(ctor,app,"test_client",0):self.error(ctor,err)
+        out=["    let mut app = py_flask::LocalApp::new();",*registrations,f"    let client = app.test_client({self.location(ctor)});"]
+        responses={};seen=set();requested=set();prints=0
+        for stmt in entries[idx:]:
+            if isinstance(stmt,ast.Assign):
+                r,c=assign(stmt)
+                if len(responses)>=16 or not call(c,client,"get",1):self.error(stmt,err)
+                route=path(c.args[0])
+                if route not in routes:self.error(c,"Flask test client requires an existing registered GET route")
+                requested.add(route);rs=f"py_flask_response_{len(responses)}";responses[r]=rs
+                out.append(f"    let {rs} = client.get({rust_string(route)}, {self.location(c)});")
+                continue
+            if (not isinstance(stmt,ast.Expr) or not isinstance(c:=stmt.value,ast.Call) or not name(c.func,"print")
+                    or len(c.args)!=1 or c.keywords or prints>=64):self.error(stmt,err)
+            x=c.args[0];p=None;r=None;expr=None
+            if isinstance(x,ast.Attribute) and isinstance(x.value,ast.Name) and x.attr in ("status_code","status"):
+                r=x.value.id;p=responses.get(r)
+                if p:expr=f"{p}.{x.attr}()"
+            elif (isinstance(x,ast.Subscript) and isinstance(h:=x.value,ast.Attribute) and h.attr=="headers"
+                    and isinstance(h.value,ast.Name) and isinstance(k:=x.slice,ast.Constant) and type(k.value) is str
+                    and k.value.isascii() and k.value.lower() in ("content-type","content-length")):
+                r=h.value.id;p=responses.get(r)
+                if p:expr=f"{p}.header({rust_string(k.value)}, {self.location(x)})"
+            elif (isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute) and x.func.attr=="get_data" and isinstance(x.func.value,ast.Name)
+                    and not x.args and len(x.keywords)==1 and x.keywords[0].arg=="as_text" and literal(x.keywords[0].value,True)):
+                r=x.func.value.id;p=responses.get(r)
+                if p:expr=f"{p}.get_data_as_text()"
+            if expr is None:self.error(x,err)
+            seen.add(r);prints+=1;out.append(f'    println!("{{}}", {expr});')
+        if not responses or seen!=set(responses) or requested!=routes:self.error(tree,err)
+        source_literal=rust_string(self.source_path.name.encode("utf-8","backslashreplace").decode())
+        native=Path(__file__).with_name("native").joinpath("flask.rs").read_text(encoding="utf-8").rstrip()
+        return "\n".join([f"// Generated by py2rust {VERSION}. No Python runtime is needed.",
+            "#![allow(dead_code, unused_mut, unused_assignments, unused_variables, unused_parens, unreachable_code)]", "",
+            f"const PY_SOURCE: &str = {source_literal};",*funcs,"fn main() {",*out,"}",runtime.rstrip(),"mod py_flask {",native,"}",""])
+
     def aiodns_fixture(self, tree: ast.Module, runtime: str) -> str | None:
         # Recognize the explicit local mock workflow before registering its
         # narrowly permitted fixture-only imports. No arbitrary Python is run.
@@ -16212,6 +16308,9 @@ class Compiler:
             *[x for mod,file in (("py_bytes","bytes.rs"),("py_asyncio","asyncio.rs"),("py_fastapi","fastapi.rs")) for x in ("mod "+mod+" {",(native/file).read_text().rstrip(),"}")],""])
 
     def compile(self, tree: ast.Module, runtime: str) -> str:
+        flask_source = self.flask_fixture(tree,runtime)
+        if flask_source is not None:
+            return flask_source
         fastapi_source = self.fastapi_fixture(tree,runtime)
         if fastapi_source is not None:
             return fastapi_source

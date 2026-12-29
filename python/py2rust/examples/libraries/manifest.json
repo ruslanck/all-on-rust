@@ -6303,5 +6303,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 294,
+    "module": "flask",
+    "filename": "294_flask.py",
+    "expected_stdout": "200\ntext/html; charset=utf-8\n19\nПривет, Rust!\n",
+    "notes": "Локальный Flask test_client: статический GET-маршрут, UTF-8 тело, статус и заголовки. Без запуска сервера.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native static Flask GET route and test_client response projections",
+    "distribution": "Flask",
+    "reference_version": "3.1.3",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 294,
+      "module": "flask",
+      "source_sha256": "90db7d447ed38de8c1e00cc1b74fcbb8d977408dea3feb5f7f747b4ab0854fcc",
+      "compiler_sha256": "b56ae7b0e3d43446fc0603638790c692b8e854987a90c8cd46915ba7defde0ee",
+      "rust_sha256": "633bdb01e871a44e61609923c7c00a17d74b354fbcc3d2e1d1d54d9620f3b37c",
+      "stdout_sha256": "03d535190c83c0d1e74070f2cb9722e55d901e76e173ee1ef8de6c7b0e48209e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
