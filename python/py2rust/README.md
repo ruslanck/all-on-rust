@@ -8455,3 +8455,29 @@ python3 tests/json_conformance.py                # все скалярные с�
 python3 tests/nfc_conformance.py /path/to/NormalizationTest.txt
 python3 tools/generate_nfc_tables.py --check
 ~~~
+
+## aiosignal: один замороженный асинхронный обработчик
+
+Только отдельный верхнеуровневый сценарий с импортами aiosignal/asyncio. Пример:
+
+~~~python
+# Один асинхронный обработчик сигнала с локальной заморозкой и отправкой.
+import asyncio
+from aiosignal import Signal
+
+async def receiver(value: int) -> None:
+    print(value)
+    await asyncio.sleep(0)
+    print(value + 1)
+
+signal = Signal("demo")
+signal.append(receiver)
+print(len(signal), signal.frozen)
+signal.freeze()
+print(signal.frozen)
+print(asyncio.run(signal.send(7)))
+~~~
+
+Strict whole module with only aiosignal/asyncio public nonbuiltin imports, exactly one top-level plain async def receiver(one required public int argument)->None, 1..8 operations limited to print(parameter or parameter +/- bounded signed integer literal) and await asyncio.sleep(literal integer 0), at least one print; no other callback body, decorators or dynamic code. One simple public named Signal(one positional literal printable ASCII owner 0..128 bytes), exactly one append(named receiver) before freeze/send, 0..16 zero-arg freezes and 1..16 direct asyncio.run(signal.send(one bounded nonbool signed literal integer -1000000..1000000)), optional print(run(...)) reports None; print one/two projections len(signal), signal.frozen. Native actual single stored callback, frozen flag, sequential awaited Rust Future; non-frozen send raises RuntimeError, repeat freeze idempotent. No aliases, additional receivers, arbitrary callback, arbitrary send values, dynamic dispatch, list mutation, executor concurrency, network/transport/files or Python runtime.
+
+Эталон: aiosignal 1.4.0, frozenlist 1.8.0, typing-extensions 4.16.0; точные закреплённые колёса проверяет тест tests/aiosignal_conformance.py. Windows не проверен.

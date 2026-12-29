@@ -3012,3 +3012,17 @@ b'GET /demo?x=1 HTTP/1.1\r\nHoSt: example.invalid:443\r\nX-Demo-Tag: one\r\nAcce
 200
 404
 ```
+
+## 285. aiosignal
+
+[285_aiosignal.py](285_aiosignal.py)
+
+Один типизированный async-обработчик, один сигнал, freeze и последовательная send, без сети или внешнего ввода.
+
+```text
+1 False
+True
+7
+8
+None
+```

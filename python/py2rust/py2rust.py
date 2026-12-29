@@ -720,6 +720,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "httpx": ModuleAdapter({}, {"Request": 2}),
     "httpcore": ModuleAdapter({}, {"Request": 2, "URL": 1}),
     "h11": ModuleAdapter({}, {"Connection": 1, "Request": 3}),
+    "aiosignal": ModuleAdapter({}, {"Signal": 1}),
     "aiohttp": ModuleAdapter({}, {"Response": 1}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
     "geojson": ModuleAdapter({}, {"Point": 1, "Feature": 0, "dumps": 1, "loads": 1}),
@@ -1066,6 +1067,7 @@ def capabilities() -> dict:
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
+                **({"required_use": 'Strict whole module with only aiosignal/asyncio public nonbuiltin imports, exactly one top-level plain async def receiver(one required public int argument)->None, 1..8 operations limited to print(parameter or parameter +/- bounded signed integer literal) and await asyncio.sleep(literal integer 0), at least one print; no other callback body, decorators or dynamic code. One simple public named Signal(one positional literal printable ASCII owner 0..128 bytes), exactly one append(named receiver) before freeze/send, 0..16 zero-arg freezes and 1..16 direct asyncio.run(signal.send(one bounded nonbool signed literal integer -1000000..1000000)), optional print(run(...)) reports None; print one/two projections len(signal), signal.frozen. Native actual single stored callback, frozen flag, sequential awaited Rust Future; non-frozen send raises RuntimeError, repeat freeze idempotent. No aliases, additional receivers, arbitrary callback, arbitrary send values, dynamic dispatch, list mutation, executor concurrency, network/transport/files or Python runtime.'} if name == "aiosignal" else {}),
                 **({"required_use": ASYNCIO_REQUIRED_USE} if name == "asyncio" else {}),
                 **({"required_use": MATPLOTLIB_REQUIRED_USE} if name == "matplotlib" else {}),
                 **({"required_use": RANDOM_REQUIRED_USE} if name == "random" else {}),
@@ -1372,6 +1374,7 @@ class Compiler:
         self.needs_array = False
         self.needs_weakref = False
         self.needs_asyncio = False
+        self.needs_aiosignal = False
         self.needs_matplotlib = False
         self.needs_cattrs = False
         self.needs_pydantic = False
@@ -2257,6 +2260,8 @@ class Compiler:
                 if alias.name=="aiohttp.web" and alias.asname is None:name="aiohttp"
                 if not self.public_record_name(name) or name in vars(builtins):
                     self.error(alias,"aiohttp imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "aiosignal" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"aiosignal imports need a public ASCII name not shadowing builtins")
             if binding[0] == "h11" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"h11 imports need a public ASCII name not shadowing builtins")
             if binding[0] == "geopy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -11073,6 +11078,8 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("aiosignal", "Signal"):
+            self.error(node,"aiosignal requires complete module-scope literal Signal workflow")
         if binding == ("asyncio", "run"):
             if scope.signature is not None:
                 self.error(node, "asyncio.run is supported only at module level, not within a function")
@@ -15313,6 +15320,115 @@ class Compiler:
         self.used_byte_codecs.add("base64")
         return out
 
+    def aiosignal_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func)==("aiosignal","Signal")]
+        if not calls:return None
+        error="aiosignal requires one literal-owner Signal and one bounded typed async receiver"
+        if (len(calls)!=1 or self.functions or len(self.async_functions)!=1 or self.records or self.enums
+                or self.pydantic_models or any(mod not in ("aiosignal","asyncio") for mod,_ in self.imports.values())):
+            self.error(calls[0],error)
+        if any(not self.public_record_name(n) or n in vars(builtins) or n in INTRINSICS for n in self.imports):
+            self.error(calls[0],"aiosignal requires public nonbuiltin import aliases")
+        if (self.declared("__builtins__") or "__builtins__" in self.main_builtin_stores
+                or any(self.declared(n) or self.shadowed_builtin(n,scope) for n in ("print","len","int"))):
+            self.error(calls[0],"aiosignal requires unshadowed print, len, int and builtins")
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def num(node):
+            literal=node;sign=1
+            if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+                literal=node.operand;sign=-1 if isinstance(node.op,ast.USub) else 1
+            if (not isinstance(literal,ast.Constant) or type(literal.value) is not int
+                    or not -1000000<=sign*literal.value<=1000000):
+                self.error(node,"aiosignal requires a bounded nonbool signed integer literal")
+            return sign*literal.value
+        fn=next(iter(self.async_functions.values()));node=fn.node;args=node.args
+        if (not self.public_record_name(node.name) or args.posonlyargs or len(args.args)!=1 or args.defaults
+                or args.kwonlyargs or args.vararg or args.kwarg or args.kw_defaults or node.decorator_list
+                or getattr(node,"type_params",[]) or fn.result!=Type.NONE
+                or not isinstance(node.returns,ast.Constant) or node.returns.value is not None):
+            self.error(node,error)
+        arg=args.args[0]
+        if (not self.public_record_name(arg.arg) or arg.arg in vars(builtins)
+                or arg.type_comment is not None or not isname(arg.annotation,"int")):
+            self.error(arg,error)
+        body=self.strip_docstring(node.body);prints=0
+        if not 1<=len(body)<=8:self.error(node,"aiosignal receiver requires 1..8 bounded print/yield operations")
+        for stmt in body:
+            if not isinstance(stmt,ast.Expr):self.error(stmt,error)
+            v=stmt.value
+            if isinstance(v,ast.Await):
+                c=v.value
+                if (not isinstance(c,ast.Call) or self.module_member(c.func)!=("asyncio","sleep")
+                        or len(c.args)!=1 or c.keywords or not isinstance(c.args[0],ast.Constant)
+                        or type(c.args[0].value) is not int or c.args[0].value!=0):self.error(stmt,error)
+            elif (isinstance(v,ast.Call) and isname(v.func,"print") and len(v.args)==1 and not v.keywords):
+                prints+=1
+                item=v.args[0]
+                if not isname(item,arg.arg):
+                    if (not isinstance(item,ast.BinOp) or not isinstance(item.op,(ast.Add,ast.Sub))
+                            or not isname(item.left,arg.arg)):self.error(item,error)
+                    num(item.right)
+            else:self.error(stmt,error)
+        if not prints:self.error(node,"aiosignal receiver must print its parameter or bounded integer offset")
+        if not 3<=len(main_nodes)<=64:self.error(calls[0],"aiosignal requires 3..64 complete workflow statements")
+        start=main_nodes[0];ctor=calls[0]
+        if (not isinstance(start,ast.Assign) or len(start.targets)!=1
+                or not isinstance(target:=start.targets[0],ast.Name)
+                or not self.public_record_name(target.id) or target.id in vars(builtins)
+                or target.id in INTRINSICS or self.declared(target.id) or target.id==arg.arg
+                or start.value is not ctor or len(ctor.args)!=1 or ctor.keywords):
+            self.error(start,error)
+        sig=target.id;owner=ctor.args[0]
+        if (not isinstance(owner,ast.Constant) or type(owner.value) is not str
+                or len(owner.value)>128 or any(ord(ch)<32 or ord(ch)>126 for ch in owner.value)):
+            self.error(owner,"aiosignal owner requires literal printable ASCII text 0..128 bytes")
+        rust="py_signal"
+        out=[f"let mut {rust}=py_aiosignal::Signal::new({rust_string(owner.value)}, {self.location(ctor)});"]
+        appended=False;sends=0;freezes=0;sealed=False
+        def named_attr(n,member):return isinstance(n,ast.Attribute) and n.attr==member and isname(n.value,sig)
+        def named_call(n,member,k):return isinstance(n,ast.Call) and named_attr(n.func,member) and len(n.args)==k and not n.keywords
+        for stmt in main_nodes[1:]:
+            if not isinstance(stmt,ast.Expr) or not isinstance(c:=stmt.value,ast.Call):
+                self.error(stmt,"aiosignal requires standalone exact workflow calls")
+            if named_call(c,"append",1):
+                if appended or sealed or sends or not isname(c.args[0],node.name):
+                    self.error(c,"aiosignal supports exactly one append(named async receiver) before freeze/send")
+                appended=True
+                out.append(f"{rust}.append({fn.rust_name}, {self.location(c)});")
+                continue
+            if named_call(c,"freeze",0):
+                if not appended:self.error(c,"aiosignal freeze must follow receiver append")
+                freezes+=1;sealed=True
+                if freezes>16:self.error(c,"aiosignal allows at most 16 freezes")
+                out.append(f"{rust}.freeze();")
+                continue
+            printing=isname(c.func,"print")
+            if printing and (not 1<=len(c.args)<=2 or c.keywords):self.error(c,"aiosignal print requires one/two signal projections or one run result")
+            run=c.args[0] if printing and len(c.args)==1 and isinstance(c.args[0],ast.Call) else c
+            if isinstance(run,ast.Call) and self.module_member(run.func)==("asyncio","run"):
+                if not appended or len(run.args)!=1 or run.keywords or not named_call(s:=run.args[0],"send",1):
+                    self.error(run,"aiosignal requires asyncio.run(signal.send(one bounded literal integer)) after append")
+                sends+=1
+                if sends>16:self.error(run,"aiosignal allows at most 16 sends")
+                value=num(s.args[0])
+                out.append(f"py_asyncio::run({rust}.send({value}_i128, {self.location(s)}));")
+                if printing:out.append('py_rt::print(&["None".to_owned()], " ", "\\n");')
+                continue
+            if printing:
+                items=[]
+                for x in c.args:
+                    if named_attr(x,"frozen"):items.append(f'if {rust}.frozen() {{ "True".to_owned() }} else {{ "False".to_owned() }}')
+                    elif isinstance(x,ast.Call) and isname(x.func,"len") and len(x.args)==1 and not x.keywords and isname(x.args[0],sig):
+                        items.append(f"{rust}.len().to_string()")
+                    else:self.error(x,"aiosignal print supports only len(signal), signal.frozen or a single run result")
+                out.append(f'py_rt::print(&[{", ".join(items)}], " ", "\\n");')
+                continue
+            self.error(c,"aiosignal supports only append, freeze, bounded asyncio.run(send), and print projections")
+        if not appended or not sends:self.error(ctor,"aiosignal workflow requires one receiver and at least one send")
+        self.needs_aiosignal=self.needs_asyncio=True
+        return out
+
     def kiwisolver_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and
                self.module_member(n.func) in (("kiwisolver","Variable"),("kiwisolver","Solver"))]
@@ -15532,7 +15648,8 @@ class Compiler:
         pptx_body = self.pptx_main(tree,main_nodes,scope)
         odf_body = self.odf_main(tree,main_nodes,scope)
         kiwisolver_body = self.kiwisolver_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and shapefile_body is None and fsspec_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,shapefile_body,fsspec_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
+        aiosignal_body = self.aiosignal_main(tree,main_nodes,scope)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and shapefile_body is None and fsspec_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None and aiosignal_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,shapefile_body,fsspec_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body,aiosignal_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -15559,6 +15676,7 @@ class Compiler:
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
+                                         (self.needs_aiosignal, "py_aiosignal", "aiosignal.rs"),
                                          (self.needs_matplotlib, "py_matplotlib", "matplotlib.rs"),
                                          (self.needs_cattrs, "py_cattrs", "cattrs.rs"),
                                          (self.needs_annotated, "py_annotated", "annotated_types.rs"),

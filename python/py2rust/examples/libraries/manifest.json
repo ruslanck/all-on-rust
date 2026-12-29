@@ -6105,5 +6105,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 285,
+    "module": "aiosignal",
+    "filename": "285_aiosignal.py",
+    "expected_stdout": "1 False\nTrue\n7\n8\nNone\n",
+    "notes": "Один типизированный async-обработчик, один сигнал, freeze и последовательная send, без сети или внешнего ввода.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native Signal with one frozen async integer receiver",
+    "distribution": "aiosignal",
+    "reference_version": "1.4.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 285,
+      "module": "aiosignal",
+      "source_sha256": "1d0233b57e114e7eccd88d812093039168db85e7a0425e4f44f9d822b22b1ad2",
+      "compiler_sha256": "8cf7e27d5e5d638aeefa9774cfafb09e2fb88805ff2100a40a4b392a1816d328",
+      "rust_sha256": "b4ce2275d04b1a9a7369700ee6716d19eec8f68c7f7a38591ce27626f8b5ac3a",
+      "stdout_sha256": "eeb4d3b93946c28d77b8e16e8a26778ed0e69abcb65db3ac1b7eb8052bcbfe2c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
