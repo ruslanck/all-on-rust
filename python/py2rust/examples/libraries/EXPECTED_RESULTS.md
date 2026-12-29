@@ -2963,3 +2963,13 @@ https://example.invalid:443/b%7E?x=%2F#End
 None
 part
 ```
+
+## 281. httpx
+
+[281_httpx.py](281_httpx.py)
+
+Только str(Request(GET, литеральный HTTPS URL, params=ограниченные литералы).url), без сети, авторизации, сессий или иных API.
+
+```text
+https://example.invalid/search?q=hello+world&tag=a%2Bb&tag=%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9&active=true&skip=#results
+```

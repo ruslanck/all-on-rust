@@ -6017,5 +6017,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 281,
+    "module": "httpx",
+    "filename": "281_httpx.py",
+    "expected_stdout": "https://example.invalid/search?q=hello+world&tag=a%2Bb&tag=%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9&active=true&skip=#results\n",
+    "notes": "Только str(Request(GET, литеральный HTTPS URL, params=ограниченные литералы).url), без сети, авторизации, сессий или иных API.",
+    "fixture_requirements": [],
+    "first_api": "Immediate native str(Request GET literal HTTPS URL params .url)",
+    "distribution": "httpx",
+    "reference_version": "0.28.1",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 281,
+      "module": "httpx",
+      "source_sha256": "3957bb2f7b4e84bb62dd2a11978b7c4e5c6dbf4ab775bf86650f55768f691b24",
+      "compiler_sha256": "69207d381ac198204a5baec1151f5e94e5e35dd97f2ff7111a91b6e8c5e4c8ac",
+      "rust_sha256": "d5a489ae2abf7399a9d06af482f7e22aba210266dd3cb5ed5d696b233e00a685",
+      "stdout_sha256": "9674d50e2938bf09fc4285cc75e11c7ee872b7a30e91d6c7a7c91b4d2e4927fd",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
