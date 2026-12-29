@@ -199,6 +199,7 @@ def main():
                 "socket": ([], ["inet_aton", "inet_ntoa"]),
                 "concurrent": ([], ["Future"]),
                 "anyio": ([], ["run", "sleep"]),
+                "sniffio": ([], ["current_async_library"]),
                 "asyncio": ([], ["run", "sleep"]),
                 "threading": ([], ["Event"]),
                 "queue": ([], ["SimpleQueue"]),
@@ -910,6 +911,8 @@ def main():
                     expected["required_use"] = 'Strict whole module with only aiosignal/asyncio public nonbuiltin imports, exactly one top-level plain async def receiver(one required public int argument)->None, 1..8 operations limited to print(parameter or parameter +/- bounded signed integer literal) and await asyncio.sleep(literal integer 0), at least one print; no other callback body, decorators or dynamic code. One simple public named Signal(one positional literal printable ASCII owner 0..128 bytes), exactly one append(named receiver) before freeze/send, 0..16 zero-arg freezes and 1..16 direct asyncio.run(signal.send(one bounded nonbool signed literal integer -1000000..1000000)), optional print(run(...)) reports None; print one/two projections len(signal), signal.frozen. Native actual single stored callback, frozen flag, sequential awaited Rust Future; non-frozen send raises RuntimeError, repeat freeze idempotent. No aliases, additional receivers, arbitrary callback, arbitrary send values, dynamic dispatch, list mutation, executor concurrency, network/transport/files or Python runtime.'
                 if name == "anyio":
                     expected["required_use"] = "Strict named typed module-scope async def with 0..4 required positional int parameters, public distinct ASCII identifiers <=64, 1..16 direct await anyio.sleep(literal integer 0) statements and optional terminal return for None or required terminal bounded signed literal int / parameter / parameter + or - bounded signed literal int. No decorators/defaults/other statements/calls, unshadowed int/module builtins; at most 16 such definitions. anyio.run(function name, exact positional literal signed int args within +/-1000000[, backend='asyncio']) at module-level expressions only, no coroutine object, dynamic args or other options. Native single-task self-waking Rust Future, at most 17 polls; sequential runs, int result or None (no binding None); no stored coroutine, arbitrary await, timers, tasks, event loop access, cancellation, concurrency, other backends, I/O or Python runtime"
+                if name == "sniffio":
+                    expected["required_use"] = 'Strict whole module with only preceding sniffio/asyncio public nonbuiltin imports (including direct aliases); optional single plain zero-argument async def -> str, 0..16 direct await asyncio.sleep(literal integer 0) statements and terminal return current_async_library() with no arguments. 1..16 module-level standalone zero-arg current_async_library() or exact asyncio.run(named coroutine()) expressions, optionally print(single result); if coroutine defined at least one run. Native thread-local guard active only during actual single-task Rust Future execution, asyncio returned inside and AsyncLibraryNotFoundError outside, state restored after each run. No other functions/statements/options, other backends, dynamic calls, contextvars, user-controlled thread-local state, concurrency, exception catching, I/O or Python runtime.'
                 if name == "asyncio":
                     expected["required_use"] = 'Top-level typed async def (existing scalar/bytes positional arguments and return or None); direct run(name(args)) in module-level expressions only; await sleep(literal int 0) in coroutine returns None, no binding None; actual Rust single-task Future/yield, sequential runs; no stored coroutine, arbitrary await, nested run, tasks, timers, event-loop access, concurrency or other API'
                 if name == "threading":
@@ -4723,6 +4726,22 @@ print(S(' -_.!? / ;: '),S('x\\t\\r\\ny'))
             path.write_text("import anyio as A\nfrom anyio import run as go, sleep as pause\nprint(1)\n");b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_anyio" not in b.stdout
         check("anyio: unused imports do not change output",anyio_inert)
+        def sniffio_native():
+            folder,path=case('import asyncio as A\nfrom sniffio import current_async_library as lookup\nasync def probe()->str:\n    await A.sleep(0)\n    return lookup()\nprint(A.run(probe()))\nprint(A.run(probe()))\nprint(lookup())\n')
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            out=run([sys.executable,converter,path,"-o",rust],folder);assert out.returncode==0,desc(out)
+            assert b"py_sniffio::current(" in rust.read_bytes() and b"py_sniffio::run(" in rust.read_bytes()
+            comp=run([rustc,"--edition=2021",rust,"-o",binary],folder);assert comp.returncode==0,desc(comp)
+            elapsed["native"]+=1;path.unlink();got=run([binary],folder,run_env=native_env)
+            assert got.returncode==1 and got.stdout==b"asyncio\nasyncio\n" and got.stderr.rstrip().endswith(b"AsyncLibraryNotFoundError: unknown async library, or not in async context"),desc(got)
+        check("sniffio: native context and clear after run",sniffio_native)
+        for i,source in enumerate(('import sniffio\nprint(sniffio.current_async_library(1))\n','import sniffio\nx=sniffio.current_async_library()\n','import sniffio\nprint(sniffio.current_async_library(),1)\n')):
+            check("sniffio: atomic reject "+str(i),rejection,source,line=2,marker="MUST_NOT_EXIST")
+        def sniffio_inert():
+            folder,path=case("print(1)\n");a=run([sys.executable,converter,path],folder)
+            path.write_text("import sniffio as S\nfrom sniffio import current_async_library as lookup\nprint(1)\n");b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_sniffio" not in b.stdout
+        check("sniffio: unused imports do not change output",sniffio_inert)
         check("asyncio: typed coroutine and sleep zero ordering", positive, """
             import asyncio as A
             from asyncio import sleep as pause, run as go

@@ -6149,5 +6149,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 287,
+    "module": "sniffio",
+    "filename": "287_sniffio.py",
+    "expected_stdout": "asyncio\n",
+    "notes": "Только текущая библиотека asyncio внутри локальной нативной корутины; вне неё ошибка, без I/O.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native current_async_library in asyncio Future and outside guard",
+    "distribution": "sniffio",
+    "reference_version": "1.3.1",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 287,
+      "module": "sniffio",
+      "source_sha256": "a382b5320abdf29afeec1c2e4d158a25ffa9034e1127b5582654c2a33aef3ed6",
+      "compiler_sha256": "60ea3d568e69544d4210db1fe0d55355c11b7af3686e7e7158bf9bba07c1566d",
+      "rust_sha256": "4b3a9f56bb51ce80c4737019753ed7d6a9c166a083fff0b331b8cdb873e177eb",
+      "stdout_sha256": "5a9ae62990c2db207e7faafd323d94ba3a17b20909119f138f212581a2f5e93f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

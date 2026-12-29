@@ -813,6 +813,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "textwrap": ModuleAdapter({}, {"dedent": 1}),
     "weakref": ModuleAdapter({}, {"ref": 1}),
     "anyio": ModuleAdapter({}, {"run": 1, "sleep": 1}),
+    "sniffio": ModuleAdapter({}, {"current_async_library": 1}),
     "asyncio": ModuleAdapter({}, {"run": 1, "sleep": 1}),
     "matplotlib": ModuleAdapter({}, {"plot": 2, "savefig": 1}),
     "random": ModuleAdapter({}, {"Random": 1}),
@@ -1070,6 +1071,7 @@ def capabilities() -> dict:
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
                 **({"required_use": 'Strict whole module with only aiosignal/asyncio public nonbuiltin imports, exactly one top-level plain async def receiver(one required public int argument)->None, 1..8 operations limited to print(parameter or parameter +/- bounded signed integer literal) and await asyncio.sleep(literal integer 0), at least one print; no other callback body, decorators or dynamic code. One simple public named Signal(one positional literal printable ASCII owner 0..128 bytes), exactly one append(named receiver) before freeze/send, 0..16 zero-arg freezes and 1..16 direct asyncio.run(signal.send(one bounded nonbool signed literal integer -1000000..1000000)), optional print(run(...)) reports None; print one/two projections len(signal), signal.frozen. Native actual single stored callback, frozen flag, sequential awaited Rust Future; non-frozen send raises RuntimeError, repeat freeze idempotent. No aliases, additional receivers, arbitrary callback, arbitrary send values, dynamic dispatch, list mutation, executor concurrency, network/transport/files or Python runtime.'} if name == "aiosignal" else {}),
                 **({"required_use": "Strict named typed module-scope async def with 0..4 required positional int parameters, public distinct ASCII identifiers <=64, 1..16 direct await anyio.sleep(literal integer 0) statements and optional terminal return for None or required terminal bounded signed literal int / parameter / parameter + or - bounded signed literal int. No decorators/defaults/other statements/calls, unshadowed int/module builtins; at most 16 such definitions. anyio.run(function name, exact positional literal signed int args within +/-1000000[, backend='asyncio']) at module-level expressions only, no coroutine object, dynamic args or other options. Native single-task self-waking Rust Future, at most 17 polls; sequential runs, int result or None (no binding None); no stored coroutine, arbitrary await, timers, tasks, event loop access, cancellation, concurrency, other backends, I/O or Python runtime"} if name == "anyio" else {}),
+                **({"required_use": 'Strict whole module with only preceding sniffio/asyncio public nonbuiltin imports (including direct aliases); optional single plain zero-argument async def -> str, 0..16 direct await asyncio.sleep(literal integer 0) statements and terminal return current_async_library() with no arguments. 1..16 module-level standalone zero-arg current_async_library() or exact asyncio.run(named coroutine()) expressions, optionally print(single result); if coroutine defined at least one run. Native thread-local guard active only during actual single-task Rust Future execution, asyncio returned inside and AsyncLibraryNotFoundError outside, state restored after each run. No other functions/statements/options, other backends, dynamic calls, contextvars, user-controlled thread-local state, concurrency, exception catching, I/O or Python runtime.'} if name == "sniffio" else {}),
                 **({"required_use": ASYNCIO_REQUIRED_USE} if name == "asyncio" else {}),
                 **({"required_use": MATPLOTLIB_REQUIRED_USE} if name == "matplotlib" else {}),
                 **({"required_use": RANDOM_REQUIRED_USE} if name == "random" else {}),
@@ -1376,6 +1378,9 @@ class Compiler:
         self.needs_array = False
         self.needs_weakref = False
         self.needs_anyio = False
+        self.needs_sniffio = False
+        self.sniffio_calls = set()
+        self.sniffio_runs = set()
         self.needs_asyncio = False
         self.needs_aiosignal = False
         self.needs_matplotlib = False
@@ -2540,6 +2545,8 @@ class Compiler:
                 self.error(alias, "msgspec imports need a public ASCII name that does not shadow a builtin")
             if binding[0] == "frozenlist" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias, "frozenlist imports need a public ASCII name that does not shadow a builtin")
+            if binding[0] == "sniffio" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"sniffio imports need a public ASCII name not shadowing builtins")
             if binding[0] == "anyio" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"anyio imports need a public ASCII name not shadowing builtins")
             if binding[0] == "typing" and (
@@ -11162,6 +11169,10 @@ class Compiler:
                     and self.module_member(constructor.func) == ("graphlib", "TopologicalSorter")):
                 return self.graphlib_order(node, order, constructor, scope)
         binding = self.module_member(node.func)
+        if binding == ("sniffio","current_async_library"):
+            if node not in self.sniffio_calls:self.error(node,"sniffio requires a validated bounded direct context lookup")
+            self.needs_sniffio=self.needs_asyncio=True
+            return Value(Type.STR,f"py_sniffio::current({self.location(node)})")
         if binding == ("aiosignal", "Signal"):
             self.error(node,"aiosignal requires complete module-scope literal Signal workflow")
         if binding == ("anyio","run"):
@@ -11186,6 +11197,9 @@ class Compiler:
             values = [self.require(self.expr(arg, scope), kind, arg)
                       for arg, (_, kind) in zip(source.args, fn.arguments)]
             self.needs_asyncio = True
+            if node in self.sniffio_runs:
+                self.needs_sniffio=True
+                return Value(fn.result,f"py_sniffio::run({fn.rust_name}(), {self.location(node)})")
             return Value(fn.result, f"py_asyncio::run({fn.rust_name}({', '.join(values)}))")
         if binding == ("asyncio", "sleep"):
             self.error(node, "asyncio.sleep is supported only as await sleep(literal integer 0)")
@@ -15592,6 +15606,64 @@ class Compiler:
         self.needs_kiwisolver=True
         return out
 
+    def validate_sniffio(self,tree:ast.Module,main_nodes:list[ast.stmt])->None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func)==("sniffio","current_async_library")]
+        if not calls:return
+        err="sniffio requires a bounded direct asyncio context lookup workflow"
+        if (self.functions or self.records or self.enums or self.pydantic_models
+                or len(self.async_functions)>1 or any(mod not in ("sniffio","asyncio") for mod,_ in self.imports.values())
+                or any(not self.public_record_name(n) or n in vars(builtins) or n in INTRINSICS for n in self.imports)
+                or self.declared("str") or self.declared("print") or self.declared("__builtins__")
+                or "str" in self.main_builtin_stores or "print" in self.main_builtin_stores or "__builtins__" in self.main_builtin_stores):
+            self.error(calls[0],err)
+        def lookup(c):
+            return isinstance(c,ast.Call) and self.module_member(c.func)==("sniffio","current_async_library") and not c.args and not c.keywords
+        seen=set();phase=0
+        for n in self.strip_docstring(tree.body):
+            if isinstance(n,(ast.Import,ast.ImportFrom)):
+                if phase!=0:self.error(n,err)
+            elif isinstance(n,ast.AsyncFunctionDef):
+                if phase!=0:self.error(n,err)
+                phase=1
+            else:
+                phase=2
+        fn=None
+        if self.async_functions:
+            fn=next(iter(self.async_functions.values()));n=fn.node;a=n.args
+            if (not self.public_record_name(n.name) or len(n.name)>64 or n.name in vars(builtins)
+                    or a.posonlyargs or a.args or a.kwonlyargs or a.defaults or a.kw_defaults or a.vararg or a.kwarg
+                    or n.decorator_list or getattr(n,"type_params",[]) or not isinstance(n.returns,ast.Name)
+                    or n.returns.id!="str"):
+                self.error(n,err)
+            body=self.strip_docstring(n.body)
+            if not 1<=len(body)<=17 or not isinstance(body[-1],ast.Return) or not lookup(body[-1].value):
+                self.error(n,err)
+            for s in body[:-1]:
+                if (not isinstance(s,ast.Expr) or not isinstance(s.value,ast.Await)
+                        or not isinstance(c:=s.value.value,ast.Call) or self.module_member(c.func)!=("asyncio","sleep")
+                        or len(c.args)!=1 or c.keywords or not isinstance(c.args[0],ast.Constant)
+                        or type(c.args[0].value) is not int or c.args[0].value!=0):
+                    self.error(s,err)
+            seen.add(body[-1].value)
+        if not 1<=len(main_nodes)<=16:self.error(calls[0],err)
+        runs=set()
+        for s in main_nodes:
+            if not isinstance(s,ast.Expr) or not isinstance(c:=s.value,ast.Call):self.error(s,err)
+            if isinstance(c.func,ast.Name) and c.func.id=="print":
+                if len(c.args)!=1 or c.keywords:self.error(c,err)
+                c=c.args[0]
+            if lookup(c):
+                seen.add(c);continue
+            if (fn is not None and isinstance(c,ast.Call) and self.module_member(c.func)==("asyncio","run")
+                    and len(c.args)==1 and not c.keywords and isinstance(q:=c.args[0],ast.Call)
+                    and isinstance(q.func,ast.Name) and q.func.id==fn.node.name and not q.args and not q.keywords):
+                runs.add(c);continue
+            self.error(c,err)
+        if set(calls)!=seen or (fn is not None and not runs):self.error(calls[0],err)
+        self.sniffio_calls=seen
+        self.sniffio_runs=runs
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
         main_nodes: list[ast.stmt] = []
         entries = self.strip_docstring(tree.body)
@@ -15724,6 +15796,7 @@ class Compiler:
                     self.error(first,"mpmath mp.dps must be one ordinary literal integer10..17")
                 self.mpmath_dps=v.value
                 main_nodes=main_nodes[1:]
+        self.validate_sniffio(tree,main_nodes)
         funcs = [self.compile_function(fn) for fn in (*self.functions.values(), *self.async_functions.values())]
         scope = Scope(self)
         reportlab_body = self.reportlab_main(tree,main_nodes,scope)
@@ -15769,6 +15842,7 @@ class Compiler:
                                          (self.needs_array, "py_array", "array.rs"),
                                          (self.needs_io, "py_io", "io_bytesio.rs"),
                                          (self.needs_anyio, "py_anyio", "anyio.rs"),
+                                         (self.needs_sniffio, "py_sniffio", "sniffio.rs"),
                                          (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
                                          (self.needs_aiosignal, "py_aiosignal", "aiosignal.rs"),
                                          (self.needs_matplotlib, "py_matplotlib", "matplotlib.rs"),
