@@ -2989,3 +2989,14 @@ None
 443
 b'https://example.invalid:443/a;b/c?x=%2f'
 ```
+
+## 283. h11
+
+[283_h11.py](283_h11.py)
+
+Только сериализация ограниченного литерального GET-запроса с безопасными заголовками в байты, без сокетов, отправки, авторизации, состояния или других API.
+
+```text
+b'GET /demo?x=1 HTTP/1.1\r\nHoSt: example.invalid:443\r\nX-Demo-Tag: one\r\nAccept: text/plain\r\nX-Demo-Tag: two\r\n\r\n'
+107
+```

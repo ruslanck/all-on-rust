@@ -6061,5 +6061,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 283,
+    "module": "h11",
+    "filename": "283_h11.py",
+    "expected_stdout": "b'GET /demo?x=1 HTTP/1.1\\r\\nHoSt: example.invalid:443\\r\\nX-Demo-Tag: one\\r\\nAccept: text/plain\\r\\nX-Demo-Tag: two\\r\\n\\r\\n'\n107\n",
+    "notes": "Только сериализация ограниченного литерального GET-запроса с безопасными заголовками в байты, без сокетов, отправки, авторизации, состояния или других API.",
+    "fixture_requirements": [],
+    "first_api": "Strict native fresh Connection(CLIENT).send(GET Request literal fields)",
+    "distribution": "h11",
+    "reference_version": "0.16.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 283,
+      "module": "h11",
+      "source_sha256": "ea8da47ce8f89ebcf8e6737802db8e118bc10efb0542d5ded734872d61e1b78b",
+      "compiler_sha256": "c952447515a05268442705acc59676e7ba77cb9efbac12a425c21812a74afceb",
+      "rust_sha256": "147e6b2a52b1b8d11a8ed1df4d90cbfc4355d6e20ac5c0b25aadceebb8db268d",
+      "stdout_sha256": "ec8ec0e135e8790474feb81639659f8f6cd745378a7e8bef680b2176a77e70cc",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
