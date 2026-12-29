@@ -3056,3 +3056,17 @@ asyncio
 ```text
 5
 ```
+
+## 289. outcome
+
+[289_outcome.py](289_outcome.py)
+
+Одноразовый Value и Error(ValueError) с сохранением идентичности исключения; узкая проверка AlreadyUsedError, без внешнего ввода.
+
+```text
+7
+already used
+demo
+True
+already used
+```

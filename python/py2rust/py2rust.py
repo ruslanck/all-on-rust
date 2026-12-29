@@ -720,6 +720,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "httpx": ModuleAdapter({}, {"Request": 2}),
     "httpcore": ModuleAdapter({}, {"Request": 2, "URL": 1}),
     "h11": ModuleAdapter({}, {"Connection": 1, "Request": 3}),
+    "outcome": ModuleAdapter({}, {"Value": 1, "Error": 1, "AlreadyUsedError": 1}),
     "aiosignal": ModuleAdapter({}, {"Signal": 1}),
     "aiohttp": ModuleAdapter({}, {"Response": 1}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
@@ -1070,6 +1071,7 @@ def capabilities() -> dict:
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
+                **({"required_use": 'Strict whole module with only outcome imports and public distinct nonbuiltin ASCII names <=64, 1..16 named or immediate Value(one literal bounded signed nonbool int +/-1000000, printable ASCII str 0..128 bytes, bool or None) or Error(one named previously created ValueError or immediate ValueError(literal printable ASCII str 0..128 bytes)), simple named exception assignments. 1..32 direct zero-arg unwrap calls standalone or print(unwrap()), named or immediate container. Restricted try with one direct unwrap expression, exactly one named ValueError or outcome.AlreadyUsedError handler, 1..4 print(literal ASCII string), print(str(caught)) or print(caught is named original exception). Native owned Option<Result> consumed once; second unwrap AlreadyUsedError with empty message, captured ValueError identity through shared Rc, uncaught failures diagnose class/message and source position. No arbitrary exception/control flow, aliases/rebinding, data mutation, dynamic values, callbacks/send/asend/capture, I/O or Python runtime'} if name == "outcome" else {}),
                 **({"required_use": 'Strict whole module with only aiosignal/asyncio public nonbuiltin imports, exactly one top-level plain async def receiver(one required public int argument)->None, 1..8 operations limited to print(parameter or parameter +/- bounded signed integer literal) and await asyncio.sleep(literal integer 0), at least one print; no other callback body, decorators or dynamic code. One simple public named Signal(one positional literal printable ASCII owner 0..128 bytes), exactly one append(named receiver) before freeze/send, 0..16 zero-arg freezes and 1..16 direct asyncio.run(signal.send(one bounded nonbool signed literal integer -1000000..1000000)), optional print(run(...)) reports None; print one/two projections len(signal), signal.frozen. Native actual single stored callback, frozen flag, sequential awaited Rust Future; non-frozen send raises RuntimeError, repeat freeze idempotent. No aliases, additional receivers, arbitrary callback, arbitrary send values, dynamic dispatch, list mutation, executor concurrency, network/transport/files or Python runtime.'} if name == "aiosignal" else {}),
                 **({"required_use": "Strict named typed module-scope async def with 0..4 required positional int parameters, public distinct ASCII identifiers <=64, 1..16 direct await anyio.sleep(literal integer 0) statements and optional terminal return for None or required terminal bounded signed literal int / parameter / parameter + or - bounded signed literal int. No decorators/defaults/other statements/calls, unshadowed int/module builtins; at most 16 such definitions. anyio.run(function name, exact positional literal signed int args within +/-1000000[, backend='asyncio']) at module-level expressions only, no coroutine object, dynamic args or other options. Native single-task self-waking Rust Future, at most 17 polls; sequential runs, int result or None (no binding None); no stored coroutine, arbitrary await, timers, tasks, event loop access, cancellation, concurrency, other backends, I/O or Python runtime"} if name == "anyio" else {}),
                 **({"required_use": 'Strict whole module with only preceding sniffio/asyncio public nonbuiltin imports (including direct aliases); optional single plain zero-argument async def -> str, 0..16 direct await asyncio.sleep(literal integer 0) statements and terminal return current_async_library() with no arguments. 1..16 module-level standalone zero-arg current_async_library() or exact asyncio.run(named coroutine()) expressions, optionally print(single result); if coroutine defined at least one run. Native thread-local guard active only during actual single-task Rust Future execution, asyncio returned inside and AsyncLibraryNotFoundError outside, state restored after each run. No other functions/statements/options, other backends, dynamic calls, contextvars, user-controlled thread-local state, concurrency, exception catching, I/O or Python runtime.'} if name == "sniffio" else {}),
@@ -1385,6 +1387,7 @@ class Compiler:
         self.sniffio_runs = set()
         self.needs_trio = False
         self.needs_asyncio = False
+        self.needs_outcome = False
         self.needs_aiosignal = False
         self.needs_matplotlib = False
         self.needs_cattrs = False
@@ -2273,6 +2276,8 @@ class Compiler:
                 if alias.name=="aiohttp.web" and alias.asname is None:name="aiohttp"
                 if not self.public_record_name(name) or name in vars(builtins):
                     self.error(alias,"aiohttp imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "outcome" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"outcome imports need a public ASCII name not shadowing builtins")
             if binding[0] == "aiosignal" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"aiosignal imports need a public ASCII name not shadowing builtins")
             if binding[0] == "h11" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -11255,6 +11260,8 @@ class Compiler:
             if node not in self.sniffio_calls:self.error(node,"sniffio requires a validated bounded direct context lookup")
             self.needs_sniffio=self.needs_asyncio=True
             return Value(Type.STR,f"py_sniffio::current({self.location(node)})")
+        if binding in (("outcome", "Value"), ("outcome", "Error"), ("outcome", "AlreadyUsedError")):
+            self.error(node,"outcome requires a bounded module-scope literal unwrap workflow")
         if binding == ("aiosignal", "Signal"):
             self.error(node,"aiosignal requires complete module-scope literal Signal workflow")
         if binding == ("anyio","run"):
@@ -15518,6 +15525,117 @@ class Compiler:
         self.used_byte_codecs.add("base64")
         return out
 
+    def outcome_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
+               and self.module_member(n.func) in (("outcome","Value"),("outcome","Error"))]
+        if not calls:return None
+        error="outcome requires bounded module-scope literal Value/Error unwrap workflow"
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod!="outcome" for mod,_ in self.imports.values()) or not 1<=len(main_nodes)<=128
+                or len(calls)>16):self.error(calls[0],error)
+        if any(not self.public_record_name(n) or len(n)>64 or n in vars(builtins) or n in INTRINSICS for n in self.imports):
+            self.error(calls[0],"outcome imports require public nonbuiltin names")
+        def isname(node,name):return isinstance(node,ast.Name) and node.id==name
+        def txt(node):
+            if (not isinstance(node,ast.Constant) or type(node.value) is not str
+                    or len(node.value)>128 or any(ord(ch)<32 or ord(ch)>126 for ch in node.value)):
+                self.error(node,"outcome requires a literal printable ASCII string of 0..128 bytes")
+            return rust_string(node.value)
+        def number(node):
+            literal=node;sign=1
+            if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+                literal=node.operand;sign=-1 if isinstance(node.op,ast.USub) else 1
+            if (not isinstance(literal,ast.Constant) or type(literal.value) is not int
+                    or not -1000000<=sign*literal.value<=1000000):self.error(node,error)
+            return sign*literal.value
+        def value(node):
+            if isinstance(node,ast.Constant):
+                if node.value is None:return "py_outcome::Value::None"
+                if type(node.value) is bool:return f"py_outcome::Value::Bool({str(node.value).lower()})"
+                if type(node.value) is str:return f"py_outcome::Value::text({txt(node)}, {self.location(node)})"
+            return f"py_outcome::Value::int({number(node)}_i128, {self.location(node)})"
+        outcomes={};exceptions={};names=set();used=0;compiled=[];dispatched=0
+        def fresh(node,name):
+            if (not self.public_record_name(name) or len(name)>64 or name in vars(builtins)
+                    or name in INTRINSICS or self.declared(name) or name in names):self.error(node,error)
+            names.add(name);return self.ident("outcome",name)
+        def exception(node):
+            if isinstance(node,ast.Name) and node.id in exceptions:return f"{exceptions[node.id]}.clone()"
+            if (not isinstance(node,ast.Call) or not isname(node.func,"ValueError")
+                    or len(node.args)!=1 or node.keywords):self.error(node,error)
+            return f"py_outcome::exception({txt(node.args[0])}, {self.location(node)})"
+        def constructor(node):
+            nonlocal dispatched
+            if not isinstance(node,ast.Call) or len(node.args)!=1 or node.keywords:self.error(node,error)
+            member=self.module_member(node.func)
+            if member==("outcome","Value"):
+                dispatched+=1
+                return f"py_outcome::Outcome::value({value(node.args[0])})"
+            if member==("outcome","Error"):
+                dispatched+=1
+                return f"py_outcome::Outcome::error({exception(node.args[0])})"
+            self.error(node,error)
+        def unwrap(node,lines):
+            nonlocal used
+            if (not isinstance(node,ast.Call) or node.args or node.keywords or not isinstance(node.func,ast.Attribute)
+                    or node.func.attr!="unwrap"):self.error(node,error)
+            receiver=node.func.value
+            if isinstance(receiver,ast.Name) and receiver.id in outcomes:var=outcomes[receiver.id]
+            else:
+                var=self.ident("outcome_temp")
+                lines.append(f"let mut {var}={constructor(receiver)};")
+            used+=1
+            if used>32:self.error(node,"outcome allows at most 32 unwrap calls")
+            return f"{var}.unwrap()"
+        def expression(stmt,lines,handler=None):
+            if not isinstance(stmt,ast.Expr) or not isinstance(c:=stmt.value,ast.Call):self.error(stmt,error)
+            printing=isname(c.func,"print")
+            if printing:
+                if len(c.args)!=1 or c.keywords:self.error(c,error)
+                c=c.args[0]
+            loc=self.location(c);res=unwrap(c,lines)
+            show='py_rt::print(&[py_v.display()], " ", "\\n");' if printing else "let _=py_v;"
+            if handler is None:
+                lines.append(f"match {res} {{ Ok(py_v)=>{{{show}}}, Err(py_e)=>py_outcome::terminate(&py_e, {loc}) }};")
+            else:
+                if (handler.type is None or handler.name is None or not 1<=len(handler.body)<=4):self.error(handler,error)
+                if isname(handler.type,"ValueError"):kind="ValueError"
+                elif self.module_member(handler.type)==("outcome","AlreadyUsedError"):kind="AlreadyUsedError"
+                else:self.error(handler,error)
+                # Catch aliases are unique and never available outside their exact handler.
+                alias=handler.name;fresh(handler,alias)
+                items=[]
+                for body in handler.body:
+                    if (not isinstance(body,ast.Expr) or not isinstance(p:=body.value,ast.Call) or not isname(p.func,"print")
+                            or len(p.args)!=1 or p.keywords):self.error(body,error)
+                    x=p.args[0]
+                    if isinstance(x,ast.Constant) and type(x.value) is str:s=f"{txt(x)}.to_owned()"
+                    elif (isinstance(x,ast.Call) and isname(x.func,"str") and len(x.args)==1 and not x.keywords
+                          and isname(x.args[0],alias)):s="py_e.message()"
+                    elif (isinstance(x,ast.Compare) and isname(x.left,alias) and len(x.ops)==1 and isinstance(x.ops[0],ast.Is)
+                          and len(x.comparators)==1 and isinstance(comp:=x.comparators[0],ast.Name) and comp.id in exceptions):
+                        s=f'if py_outcome::is_same(&py_e,&{exceptions[comp.id]}) {{ "True".to_owned() }} else {{ "False".to_owned() }}'
+                    else:self.error(x,error)
+                    items.append(f'py_rt::print(&[{s}], " ", "\\n");')
+                lines.append(f"match {res} {{ Ok(py_v)=>{{{show}}}, Err(py_e)=>{{ if py_e.kind()==py_outcome::Kind::{kind} {{ {' '.join(items)} }} else {{ py_outcome::terminate(&py_e, {loc}) }} }} }};")
+        for stmt in main_nodes:
+            if isinstance(stmt,ast.Assign) and len(stmt.targets)==1 and isinstance(t:=stmt.targets[0],ast.Name):
+                var=fresh(t,t.id);c=stmt.value
+                if isinstance(c,ast.Call) and isname(c.func,"ValueError"):
+                    code=exception(c);exceptions[t.id]=var
+                    compiled.append(f"let {var}={code};")
+                else:
+                    code=constructor(c);outcomes[t.id]=var
+                    compiled.append(f"let mut {var}={code};")
+            elif isinstance(stmt,ast.Try):
+                if len(stmt.body)!=1 or len(stmt.handlers)!=1 or stmt.orelse or stmt.finalbody:self.error(stmt,error)
+                expression(stmt.body[0],compiled,stmt.handlers[0])
+            else:expression(stmt,compiled)
+        if not used or dispatched!=len(calls):self.error(calls[0],error)
+        self.needs_outcome=True
+        return compiled
+
+
     def aiosignal_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call)
                and self.module_member(n.func)==("aiosignal","Signal")]
@@ -15906,7 +16024,8 @@ class Compiler:
         odf_body = self.odf_main(tree,main_nodes,scope)
         kiwisolver_body = self.kiwisolver_main(tree,main_nodes,scope)
         aiosignal_body = self.aiosignal_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and shapefile_body is None and fsspec_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None and aiosignal_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,shapefile_body,fsspec_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body,aiosignal_body) if body is not None)
+        outcome_body = self.outcome_main(tree,main_nodes,scope)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and shapefile_body is None and fsspec_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None and aiosignal_body is None and outcome_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,shapefile_body,fsspec_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body,aiosignal_body,outcome_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -15936,6 +16055,7 @@ class Compiler:
                                          (self.needs_sniffio, "py_sniffio", "sniffio.rs"),
                                          (self.needs_trio, "py_trio", "trio.rs"),
                                          (self.needs_asyncio, "py_asyncio", "asyncio.rs"),
+                                         (self.needs_outcome, "py_outcome", "outcome.rs"),
                                          (self.needs_aiosignal, "py_aiosignal", "aiosignal.rs"),
                                          (self.needs_matplotlib, "py_matplotlib", "matplotlib.rs"),
                                          (self.needs_cattrs, "py_cattrs", "cattrs.rs"),

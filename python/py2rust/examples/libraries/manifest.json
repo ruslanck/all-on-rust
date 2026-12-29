@@ -6193,5 +6193,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 289,
+    "module": "outcome",
+    "filename": "289_outcome.py",
+    "expected_stdout": "7\nalready used\ndemo\nTrue\nalready used\n",
+    "notes": "Одноразовый Value и Error(ValueError) с сохранением идентичности исключения; узкая проверка AlreadyUsedError, без внешнего ввода.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native owned Value/Error, one-use unwrap and ValueError identity",
+    "distribution": "outcome",
+    "reference_version": "1.3.0.post0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 289,
+      "module": "outcome",
+      "source_sha256": "9648dd7a93e4c8c7861fc8ca31baca98f3141649ccb47a29e395b267c7900256",
+      "compiler_sha256": "c660174b61275b464e2c2212f3a293d97803daa4153cb3b44c6aebf434f90f00",
+      "rust_sha256": "c9f31985e91f70b26949fbdf1d68e1c8712703e4446203aea1f08ebdfaac0e2d",
+      "stdout_sha256": "781decc4ef6dcc7b4d113c856d8e88b7ea8dfe3d0f22fad7899399f6dc8aa0a4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
