@@ -710,6 +710,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "kiwisolver": ModuleAdapter({}, {"Variable": 1, "Solver": 0}),
     "palettable": ModuleAdapter({"Set1_3": Value(Type.NONE, "()")}, {}),
     "mizani": ModuleAdapter({}, {"rescale": 3}),
+    "shapefile": ModuleAdapter({}, {"Reader": 0}),
     "shapely": ModuleAdapter({}, {"Point": 2}),
     "affine": ModuleAdapter({}, {"Affine": 2}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
@@ -882,6 +883,7 @@ def capabilities() -> dict:
                 **({"required_use": "immediate core.publish_parts(literal str source as one positional or source keyword, writer_name='html5', settings_overrides=exact literal six-key mapping: file_insertion_enabled=False, raw_enabled=False, stylesheet_path='', embed_stylesheet=False, halt_level=2, _disable_config=True)[literal 'title' or 'html_title']; source <=4096 UTF-8 bytes, normalize CRLF/CR to LF, exactly title and underline lines with optional final LF, title1..512 ASCII alnum/Russian letters at ends, same plus restricted ASCII space/punctuation inside (no www.), uniform = or - underline at least scalar count <=512. Escaped title or fixed h1 HTML plus LF. No directives, raw/file insertion/includes/network/links/inline markup, arbitrary settings/eval, dynamic source, stored parts, document rendering or other API"} if name == "docutils" else {}),
                 **({"required_use": "whole top-level 1..16 complete six-statement sequences only: d=Document(); p=d.add_paragraph(literal str); print(p.text); b=io.BytesIO(); d.save(b); print(base64.b64encode(b.getvalue()).decode('ascii')). Ordinary distinct public ASCII nonbuiltin nonimport names; rebind across complete groups. Text0..256 XML-compatible scalars U+0020..007E/U+00A0..D7FF/U+E000..FFFD/U+10000..10FFFF, no ASCII controls/DEL/C1 or surrogate/FFFE/FFFF. Empty paragraph zero runs, nonempty one run, exact Unicode text/space preservation/XML escaping. Genuine canonical DOCX stored ZIP32 3 OPC parts and fixed default section, exact CRC/offsets; print paragraph text and Base64 semantic document/paragraph/run parity not byte/style/metadata identity. No arbitrary DOCX loading/state/markup/other formatting/macros/hyperlinks/resources/files/network"} if name == "docx" else {}),
                 **({"required_use": "1..16 complete top-level nine-statement sequences only: b=io.BytesIO(); f=h5py.File(b,'w',libver='earliest'); d=f.create_dataset('data',data=literal list of 0..256 signed int32, dtype='<i4',track_times=False); print(d[:].tolist()); f.close(); print(len(b.getvalue())) or print(base64.b64encode(b.getvalue()).decode('ascii')); f=h5py.File(b,'r',libver='earliest'); print(f['data'][:].tolist()); f.close(). Distinct public ASCII nonbuiltin nonimport names, direct/module imported aliases, no other statements or imports except h5py/io/base64. True canonical HDF5 v0, one contiguous fixed-size little-endian int32 dataset, real encoded bytes and strict canonical readback. No paths, arbitrary input HDF5, dynamic data, aliases of file/dataset/buffer objects, other names/dtypes, chunking/compression, multiple datasets, external links, other API, I/O or runtime dependencies."} if name == "h5py" else {}),
+                **({"required_use": "Top-level only, 0..48 distinct named literal bytes buffers <=1892 bytes, 1..16 distinct named immediate Reader(shp=BytesIO(literal or named literal bytes),shx=BytesIO(...),dbf=BytesIO(...),encoding='utf-8',strict=True).shapes() snapshots, 1..256 one-argument print projections, direct/module aliases for shapefile/io. Canonical 0..64 POINT shapes: SHP 100+28N bytes, SHX 100+8N bytes, exact file headers/lengths/offsets/record numbers and bounds, finite binary64 coordinates +/-1e6 and exact bits including signed zeros; DBF 66+5N bytes dBASE III one ASCII id N(4,0) field, valid date/count/layout, active rows and canonical nonnegative integer text 0..9999, no returned attributes. Print len(named shapes), shapes[i].shapeType or shapes[i].points[0 or -1][axis] for literal i -64..63 and axis -2..1; readonly snapshots, no other statements/options/methods, malformed subset diagnostic not general PyShp errors, no paths/files/network/ZIP/URL or Python runtime"} if name == "shapefile" else {}),
                 **({"required_use": "Top-level only, 1..16 named default filesystem('memory') constructors with shared memory, direct/module aliases and rebind, 1..256 separate pipe(literal path,literal bytes 0..4096) overwrite or print(cat(literal path)) / print(len(cat(literal path))). Path is optional memory:// prefix and boundary slashes around a single 1..128 ASCII root filename starting alphanumeric and containing only alphanumeric, underscore, hyphen or dot; total path length <=256. Up to 16 distinct stored files. Exact case-sensitive normalized path and FileNotFoundError for absent leaf. No file-handle aliases, stored cat bytes, directories, glob, lists, options, other backend/protocol, host I/O, network or Python runtime."} if name == "fsspec" else {}),
                 **({"required_use": "1..16 complete top-level nine-statement sequences: s=MemoryStore(); a=zeros(shape=(N,),dtype='int32',chunks=(C,),store=s,zarr_format=3,codecs=[BytesCodec(endian='little')]); print(a[:].tolist()); a[:]=literal flat list of N signed int32; print(a[:].tolist()); print(a.nbytes_stored()); print(a.nchunks_initialized); b=open_array(s,mode='r',zarr_format=3); print(b[:].tolist()). Optional four-statement overwrite: a[:]=another literal N int32 list; print(b[:].tolist()); print(b.nbytes_stored()); print(b.nchunks_initialized). N0..256,C1..256, distinct public ASCII nonbuiltin nonimport names; explicit from zarr.storage import MemoryStore and from zarr.codecs import BytesCodec, direct/module aliases for zeros/open_array. True canonical Zarr v3 root MemoryStore, regular uncompressed little-endian int32 chunks, zero fill/chunk deletion and padded edge, actual canonical decode and shared read-only reopened view. No dynamic values/aliases of store or arrays, compression, external stores, arbitrary files, other slices/options/APIs, Python/FFI/runtime dependency."} if name == "zarr" else {}),
                 **({"required_use": "1..16 complete top-level twelve-statement sequences: f=Dataset('data.nc','w',format='NETCDF4',memory=0); f.createDimension('x',n) fixed ordinary int literal n1..256; v=f.createVariable('x','i4',('x',)); v[:]=literal flat list of n signed int32; v.set_auto_mask(False); print(v[:].tolist()); blob=f.close(); f=Dataset('data.nc','r',memory=blob); v=f['x']; v.set_auto_mask(False); print(v[:].tolist()); f.close(). Distinct simple public ASCII nonbuiltin nonimport names; direct/module import aliases, only netCDF4 imports. Genuine canonical NetCDF4/HDF5 v0 with fixed coordinate dimension/variable x, true encoded bytes and strict canonical readback. Semantic projections only, not physical byte identity to libnetcdf; no byte/length/Base64 projection, arbitrary files, filesystem I/O, dynamic data/length, zero/unlimited dimensions, aliases of dataset/variable/blob, other variables/dtypes, masking, compression or other API and no Python/FFI/runtime dependency."} if name == "netCDF4" else {}),
@@ -1409,6 +1411,7 @@ class Compiler:
         self.needs_h5netcdf = False
         self.needs_netcdf4 = False
         self.needs_zarr = False
+        self.needs_shapefile = False
         self.needs_fsspec = False
         self.needs_h5py = False
         self.needs_openpyxl = False
@@ -13957,6 +13960,96 @@ class Compiler:
         self.needs_h5py=True
         return out
 
+    def shapefile_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and self.module_member(n.func)==("shapefile","Reader")]
+        if not calls:return None
+        if (self.functions or self.async_functions or self.records or self.enums or self.pydantic_models
+                or any(mod not in ("shapefile","io") for mod,_ in self.imports.values())):
+            self.error(calls[0],"shapefile requires only top-level bounded BytesIO Reader POINT projections and shapefile/io imports")
+        seen_operation=False
+        for st in tree.body:
+            if isinstance(st,(ast.Import,ast.ImportFrom)):
+                if seen_operation:self.error(st,"shapefile requires imports before Reader operations")
+            elif not (st is tree.body[0] and isinstance(st,ast.Expr) and isinstance(st.value,ast.Constant) and type(st.value.value) is str):
+                seen_operation=True
+        for builtin in ("print","len","__builtins__"):
+            if self.declared(builtin) or self.shadowed_builtin(builtin,scope) or builtin in self.main_builtin_stores:
+                self.error(calls[0],"shapefile requires unshadowed print, len and builtins")
+        if not 2<=len(main_nodes)<=320:
+            self.error(calls[0],"shapefile requires bounded literal buffers, shape snapshots and print projections")
+        def name(node,value):return isinstance(node,ast.Name) and node.id==value
+        def exact(node,expected):return isinstance(node,ast.Constant) and type(node.value) is type(expected) and node.value==expected
+        def index(node,lo,hi):
+            sign=1;v=node
+            if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.USub,ast.UAdd)):
+                sign=-1 if isinstance(node.op,ast.USub) else 1;v=node.operand
+            if not isinstance(v,ast.Constant) or type(v.value) is not int or not lo<=sign*v.value<=hi:
+                self.error(node,"shapefile requires bounded ordinary literal integer projection index")
+            return sign*v.value
+        blobs={};snaps={};out=[];nb=ns=np=0
+        def read_buffer(node,limit):
+            if (not isinstance(node,ast.Call) or self.module_member(node.func)!=("io","BytesIO")
+                    or len(node.args)!=1 or node.keywords):
+                self.error(node,"shapefile requires BytesIO(one literal bytes or previously defined literal bytes name)")
+            v=node.args[0]
+            if isinstance(v,ast.Constant) and type(v.value) is bytes:b=v.value
+            elif isinstance(v,ast.Name) and v.id in blobs:b=blobs[v.id]
+            else:self.error(v,"shapefile requires bounded literal bytes")
+            if len(b)>limit:self.error(v,"shapefile literal buffer exceeds canonical size bound")
+            return 'b"'+''.join(f"\\x{x:02x}" for x in b)+'"'
+        def shape_sub(node):
+            if not isinstance(node,ast.Subscript) or not isinstance(node.value,ast.Name) or node.value.id not in snaps:
+                self.error(node,"shapefile requires immediate integer index into named .shapes() result")
+            i=index(node.slice,-64,63)
+            return snaps[node.value.id],i
+        def project(node):
+            if isinstance(node,ast.Call) and name(node.func,"len") and len(node.args)==1 and not node.keywords:
+                v=node.args[0]
+                if not isinstance(v,ast.Name) or v.id not in snaps:self.error(node,"shapefile len requires named .shapes() snapshot")
+                return f"{snaps[v.id]}.len().to_string()"
+            if isinstance(node,ast.Attribute) and node.attr=="shapeType":
+                h,i=shape_sub(node.value)
+                return f"py_shapefile::shape_type(&{h},{i}i128,{self.location(node)}).to_string()"
+            if (not isinstance(node,ast.Subscript) or not isinstance(p:=node.value,ast.Subscript)
+                    or not isinstance(points:=p.value,ast.Attribute) or points.attr!="points"):
+                self.error(node,"shapefile print supports len(shapes), shapes[i].shapeType or shapes[i].points[0][axis]")
+            h,i=shape_sub(points.value);index(p.slice,-1,0);a=index(node.slice,-2,1)%2
+            return f"py_rt::fstr(py_shapefile::point(&{h},{i}i128,{a}usize,{self.location(node)}))"
+        for st in main_nodes:
+            if isinstance(st,ast.Assign):
+                if (len(st.targets)!=1 or not isinstance(t:=st.targets[0],ast.Name)
+                        or not self.public_record_name(t.id) or t.id in vars(builtins) or self.declared(t.id)
+                        or t.id in blobs or t.id in snaps):
+                    self.error(st,"shapefile requires distinct public nonbuiltin nonimport names")
+                v=st.value
+                if isinstance(v,ast.Constant) and type(v.value) is bytes:
+                    nb+=1
+                    if nb>48 or len(v.value)>1892:self.error(st,"shapefile permits 48 literal byte buffers up to 1892 bytes")
+                    blobs[t.id]=v.value;continue
+                if (not isinstance(v,ast.Call) or not isinstance(v.func,ast.Attribute) or v.func.attr!="shapes"
+                        or v.args or v.keywords or not isinstance(c:=v.func.value,ast.Call)
+                        or self.module_member(c.func)!=("shapefile","Reader") or c.args or len(c.keywords)!=5):
+                    self.error(st,"shapefile requires immediate Reader(shp=BytesIO(...),shx=BytesIO(...),dbf=BytesIO(...),encoding='utf-8',strict=True).shapes()")
+                kw={k.arg:k.value for k in c.keywords}
+                if (set(kw)!={"shp","shx","dbf","encoding","strict"} or not exact(kw["encoding"],"utf-8")
+                        or not exact(kw["strict"],True)):
+                    self.error(st,"shapefile requires exact shp/shx/dbf/encoding='utf-8'/strict=True keywords")
+                args=[read_buffer(kw[k],limit) for k,limit in zip(("shp","shx","dbf"),(1892,612,386))]
+                ns+=1
+                if ns>16:self.error(st,"shapefile permits at most 16 shape snapshots")
+                h=f"shapefile_snapshot_{ns}";snaps[t.id]=h
+                out.append(f"let {h}=py_shapefile::read({','.join(args)},{self.location(c)});")
+                continue
+            if (not isinstance(st,ast.Expr) or not isinstance(v:=st.value,ast.Call) or not name(v.func,"print")
+                    or len(v.args)!=1 or v.keywords):
+                self.error(st,"shapefile requires literal byte buffers, named Reader(...).shapes() snapshots and one-argument print projections")
+            np+=1
+            if np>256:self.error(st,"shapefile permits at most 256 print projections")
+            val=project(v.args[0]);out.append(f'py_rt::print(&[{val}]," ","\\n");')
+        if not ns or not np:self.error(calls[0],"shapefile requires at least one shape snapshot and projection")
+        self.needs_shapefile=True
+        return out
+
     def fsspec_main(self,tree:ast.Module,main_nodes:list[ast.stmt],scope:Scope)->list[str]|None:
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and self.module_member(n.func)==("fsspec","filesystem")]
         if not calls:return None
@@ -14839,13 +14932,14 @@ class Compiler:
         h5netcdf_body = self.h5netcdf_main(tree,main_nodes,scope)
         netcdf4_body = self.netcdf4_main(tree,main_nodes,scope)
         zarr_body = self.zarr_main(tree,main_nodes,scope)
+        shapefile_body = self.shapefile_main(tree,main_nodes,scope)
         fsspec_body = self.fsspec_main(tree,main_nodes,scope)
         h5py_body = self.h5py_main(tree,main_nodes,scope)
         docx_body = self.docx_main(tree,main_nodes,scope)
         pptx_body = self.pptx_main(tree,main_nodes,scope)
         odf_body = self.odf_main(tree,main_nodes,scope)
         kiwisolver_body = self.kiwisolver_main(tree,main_nodes,scope)
-        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and fsspec_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,fsspec_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
+        main_body = self.block(main_nodes, scope) if reportlab_body is None and fpdf_body is None and openpyxl_body is None and xlsxwriter_body is None and xlwt_body is None and h5py_body is None and h5netcdf_body is None and netcdf4_body is None and shapefile_body is None and fsspec_body is None and zarr_body is None and docx_body is None and pptx_body is None and odf_body is None and kiwisolver_body is None else next(body for body in (reportlab_body,fpdf_body,openpyxl_body,xlsxwriter_body,xlwt_body,h5py_body,h5netcdf_body,netcdf4_body,shapefile_body,fsspec_body,zarr_body,docx_body,pptx_body,odf_body,kiwisolver_body) if body is not None)
         if self.typer_invocation is not None:
             fn = self.functions[self.typer_callback]
             main_body.append(f"{fn.rust_name}(py_typer::argument({self.location(self.typer_invocation)}));")
@@ -14934,6 +15028,7 @@ class Compiler:
                                          (self.needs_h5netcdf, "py_h5netcdf", "h5netcdf.rs"),
                                          (self.needs_netcdf4, "py_netcdf4", "netcdf4.rs"),
                                          (self.needs_zarr, "py_zarr", "zarr.rs"),
+                                         (self.needs_shapefile, "py_shapefile", "shapefile.rs"),
                                          (self.needs_fsspec, "py_fsspec", "fsspec.rs"),
                                          (self.needs_h5py, "py_h5py", "h5py.rs"),
                                          (self.needs_docx, "py_docx", "docx.rs"),

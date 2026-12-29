@@ -5929,5 +5929,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 277,
+    "module": "shapefile",
+    "filename": "277_shapefile.py",
+    "expected_stdout": "2\n1\n1.25\n4.0\n",
+    "notes": "Нативное чтение ограниченного формата POINT из согласованных SHP/SHX/DBF в BytesIO; пример с синтетическими бинарными литералами, без произвольного доступа к диску.",
+    "fixture_requirements": [],
+    "first_api": "Bounded canonical POINT Reader(...).shapes()",
+    "distribution": "pyshp",
+    "reference_version": "3.2.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 277,
+      "module": "shapefile",
+      "source_sha256": "3bbf2233bfc2e9ab338b456ea06aa306d3053799d767dccd4fc2e88f8676aa42",
+      "compiler_sha256": "ea10e50d91ad407689c20f78d177420a7f9328c9939369d4a06ae5ea4019c924",
+      "rust_sha256": "f2e162b3fb60fd52248091ebb9ad4de836928a56e875e179883baea72be81a73",
+      "stdout_sha256": "b663365c2990533d39edbd5ca1d1b7ec03ea165d88d931f0a476e5378a8ece27",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
