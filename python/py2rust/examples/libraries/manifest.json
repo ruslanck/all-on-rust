@@ -6171,5 +6171,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 288,
+    "module": "trio",
+    "filename": "288_trio.py",
+    "expected_stdout": "5\n",
+    "notes": "Одна типизированная корутина, trio.run и await sleep(0) в ограниченном нативном исполнителе; нет сети/параллельных задач.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native trio.run(function, immediate positional ints), await sleep(0)",
+    "distribution": "trio",
+    "reference_version": "0.35.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 288,
+      "module": "trio",
+      "source_sha256": "02a1ca69406d22b0d09a87665dcd5de9a05a9559df445e8150bcc8a6746ebd21",
+      "compiler_sha256": "f650118e75c610a0cdcb01fd36d76194c85a71bacca68175d47901d846843fd6",
+      "rust_sha256": "a19458d3f4720ec792de3381d26f66d5297232fcd7efc800cb84cae852d0c62e",
+      "stdout_sha256": "f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
