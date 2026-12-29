@@ -2973,3 +2973,19 @@ part
 ```text
 https://example.invalid/search?q=hello+world&tag=a%2Bb&tag=%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9&active=true&skip=#results
 ```
+
+## 282. httpcore
+
+[282_httpcore.py](282_httpcore.py)
+
+Только модель GET Request и URL с исходными литералами и ограниченные проекции, без соединения, авторизации, отправки HTTP и других API.
+
+```text
+b'GET'
+b'example.invalid'
+b'/a;b/c?x=%2f'
+None
+0
+443
+b'https://example.invalid:443/a;b/c?x=%2f'
+```

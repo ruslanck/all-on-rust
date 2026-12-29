@@ -6039,5 +6039,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 282,
+    "module": "httpcore",
+    "filename": "282_httpcore.py",
+    "expected_stdout": "b'GET'\nb'example.invalid'\nb'/a;b/c?x=%2f'\nNone\n0\n443\nb'https://example.invalid:443/a;b/c?x=%2f'\n",
+    "notes": "Только модель GET Request и URL с исходными литералами и ограниченные проекции, без соединения, авторизации, отправки HTTP и других API.",
+    "fixture_requirements": [],
+    "first_api": "Strict native immediate URL and GET Request scalar projections",
+    "distribution": "httpcore",
+    "reference_version": "1.0.9",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 282,
+      "module": "httpcore",
+      "source_sha256": "e69522a01f1a43857f9394ea523e67b6f89fe4e8360b04c01432b920ec23af62",
+      "compiler_sha256": "00e85439e78bb6c0ac1c31edb209f399429b27e7ba5caf9f91a3bd02bded9b2e",
+      "rust_sha256": "1c065e9c8284aff50b7e6638e5b28bd6f682f297d6253aa505c935f9b8c233d9",
+      "stdout_sha256": "c0551f57ad44e234b5eae474fce1c25f0e583e822451d4d1fbc34119fc6362ff",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

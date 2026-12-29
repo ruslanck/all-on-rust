@@ -718,6 +718,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "requests": ModuleAdapter({}, {"Request": 2}),
     "urllib3": ModuleAdapter({}, {"parse_url": 1}),
     "httpx": ModuleAdapter({}, {"Request": 2}),
+    "httpcore": ModuleAdapter({}, {"Request": 2, "URL": 1}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
     "geojson": ModuleAdapter({}, {"Point": 1, "Feature": 0, "dumps": 1, "loads": 1}),
     "geographiclib": ModuleAdapter({}, {"Geodesic": 0}),
@@ -966,6 +967,7 @@ def capabilities() -> dict:
                 **({"required_use": "Strict module-scope immediate Request('GET', literal ASCII HTTPS URL 1..2048 bytes, params=literal dict unique string keys or list of two-item pairs).prepare().url, zero prepare args; ordinary dotted ASCII LDH DNS hostname 2+ labels/no IDNA/IP/credentials, optional decimal port1..65535, bounded RFC3986 path/query/fragment with valid %HH and no raw dot segments or extra #. Native canonical case, port, slash, query/fragment, percent escapes; params0..64 entries string keys <=256 UTF8 bytes, scalar str<=256 UTF8 bytes/signed64 int/bool/None or one list/tuple0..16 scalars, <=256 emitted pairs and <=131072 bytes before form encoding; quote_plus, order/duplicate list keys, omit None, no lone surrogates, no dynamic values/other methods or options/stored Request/PreparedRequest/session/transport/DNS/network/I/O/Python runtime"} if name == "requests" else {}),
                 **({"required_use": 'Strict module-scope immediate urllib3.util.parse_url(one positional literal ASCII HTTPS URI 1..2048 bytes).field or [signed literal nonbool index -7..6], direct parse_url import or urllib3/util aliases; dotted ordinary LDH hostname 2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 with 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH and no extra #. Native lowercase scheme/host, canonical decimal port, raw dot-segment removal, uppercase escapes without decoding, missing path/optional fields distinct from empty, empty query/fragment delimiters retained. Seven tuple fields scheme/auth/host/port/path/query/fragment and derived url/request_uri/hostname/netloc/authority; ordinary str/int or immediate None (no stored None). No stored Url, dynamic values, general tuple operations, URL builders, other methods/options, authentication/HTTP/transport/DNS/network/I/O/Python runtime'} if name == "urllib3" else {}),
                 **({"required_use": "Strict module-scope immediate str(Request('GET', literal ASCII HTTPS URL 1..2048 bytes, params=literal dict unique string keys or list of two-item scalar pairs).url), unshadowed str/print/__builtins__; ordinary dotted ASCII LDH DNS hostname 2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH and no extra #. Native lowercase scheme/host, canonical port (lowercase https default omitted), raw dot-segment removal, case-preserved existing escapes, empty path retained, original query replaced; empty params removes query, nonempty dict of empty sequences yields '?'. params0..64 entries string keys <=256 UTF8 bytes, scalar str<=256 UTF8 bytes/signed64 int/bool/None or dict value one list/tuple0..16 scalars, <=256 emitted pairs and <=20000 bytes before form encoding; quote_plus, first key order/grouped duplicate list keys, bool lowercase, None empty, no lone surrogates, dynamic values, stored Request/URL, other fields/methods/options/client/transport/DNS/network/I/O/Python runtime"} if name == "httpx" else {}),
+                **({"required_use": 'Strict module-scope immediate URL(literal ordinary ASCII HTTPS str/bytes1..2048).scheme/host/port/target/origin.scheme/origin.host/origin.port or bytes(URL(...)); Request(literal GET str/bytes, same literal URL or direct inline URL(...)).method or .url same scalar projections or bytes(Request(...).url). Exact positional or exact named arguments url/method, public module/direct aliases, unshadowed bytes/print/__builtins__. Dotted ordinary LDH hostname2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH. Native lowercase scheme/host, canonical decimal port with explicit zero retained, absent port None, origin port defaults443 for zero or absent; case-preserved escapes and raw dot segments, only final segment semicolon parameters and fragment discarded, default slash, nonempty query retained. Ordinary bytes or int and immediate None (no stored None). No stored URL/Request/Origin, dynamically built URI, other methods/options, explicit pre-parsed components, headers/body/extensions, auth/connection/transport/DNS/network/I/O/Python runtime'} if name == "httpcore" else {}),
                 **({"required_use": 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'} if name == "geopy" else {}),
                 **({"required_use": "Strict geojson Point integer lon +/-180 lat +/-90 literal tuple/list inside immediate Feature(geometry=Point(...),properties={'name':literal printable ASCII <=64 excluding quote/backslash}), exact default dumps. Immediate loads(canonical Feature str literal/name/dumps) projects type, geometry type, coordinate index 0/1 or properties name. Native canonical serializer and runtime parser reject malformed/noncanonical JSON. No other shapes/fields/options, float/dynamic coordinates, stored GeoJSON object, external runtime/I/O/network"} if name == "geojson" else {}),
                 **({"required_use": "Strict direct from geographiclib.geodesic import Geodesic (optional public alias), module scope; immediate Geodesic.WGS84.Inverse(four ordinary finite int/float literals lat1,lon1,lat2,lon2)['s12'], no kwargs. Coordinates lat +/-80, lon +/-180; same numeric longitude meridional WGS84 arc or both latitude zero with absolute longitude difference <=170 deg equatorial arc. Native Simpson 1024 intervals compensated meridional integration or A*delta_rad; distance m, abs_tol 1e-6 m or rel_tol 1e-12, coincident +0.0. No other geodesic pairs/wrapping/poles/antipodes, dynamic inputs, bool, NaN/Inf, stored dict, other keys/options/methods, Python runtime/external geodesic library/network"} if name == "geographiclib" else {}),
@@ -1498,6 +1500,7 @@ class Compiler:
         self.needs_requests = False
         self.needs_urllib3 = False
         self.needs_httpx = False
+        self.needs_httpcore = False
         self.needs_geopy = False
         self.needs_geojson = False
         self.needs_geographiclib = False
@@ -2225,6 +2228,8 @@ class Compiler:
                 self.error(alias,"requests imports need a public ASCII name not shadowing builtins")
             if binding[0] == "httpx" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"httpx imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "httpcore" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"httpcore imports need a public ASCII name not shadowing builtins")
             if binding[0] == "geopy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"geopy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "geojson" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3208,6 +3213,8 @@ class Compiler:
             return self.requests_projection(node,scope)
         if isinstance(node,ast.Attribute) and self.urllib3_call(node.value):
             return self.urllib3_projection(node,scope)
+        if isinstance(node,ast.Attribute) and (core:=self.httpcore_root(node)) is not None:
+            return self.httpcore_projection(node,scope,core)
         if isinstance(node,ast.Attribute) and self.httpx_constructor(node.value):
             self.error(node,"httpx requires immediate str(Request(...).url)")
         if isinstance(node,ast.Attribute) and self.geopy_call(node.value):
@@ -9561,6 +9568,84 @@ class Compiler:
         self.needs_urllib3=True
         return Value(kind,f"py_urllib3::{helper}({rust_string(url)}, py_urllib3::Field::{enum}, {self.location(node)})")
 
+    def httpcore_constructor(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func) in (("httpcore","URL"),("httpcore","Request"))
+
+    def httpcore_root(self,node:ast.AST):
+        fields=[]
+        while isinstance(node,ast.Attribute):
+            fields.append(node.attr);node=node.value
+        return (node,tuple(reversed(fields))) if self.httpcore_constructor(node) else None
+
+    def httpcore_literal_url(self,node:ast.AST)->tuple[str,bool]:
+        invalid="httpcore requires literal ASCII str or bytes ordinary HTTPS URL"
+        if not isinstance(node,ast.Constant) or type(node.value) not in (str,bytes):self.error(node,invalid)
+        url=node.value
+        if not url.isascii():self.error(node,invalid)
+        if isinstance(url,bytes):url=url.decode("ascii")
+        if not 1<=len(url)<=2048 or url[:8].lower()!="https://":self.error(node,invalid)
+        rest,_,fragment=url[8:].partition("#");rest,_,query=rest.partition("?");authority,_,path=rest.partition("/")
+        host,colon,port=authority.partition(":")
+        labels=host.split(".")
+        valid_label=r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+        if (len(host)>253 or len(labels)<2 or not re.match(r"[A-Za-z]",labels[-1])
+                or any(not re.fullmatch(valid_label,l) or l.lower().startswith("xn--") for l in labels)
+                or (colon and (not re.fullmatch(r"[0-9]{1,8}",port) or not 0<=int(port)<=65535))):
+            self.error(node,"httpcore requires an ordinary DNS hostname and optional decimal port")
+        component=r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/\-]|%[0-9a-fA-F]{2})*"
+        extended=r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/?\-]|%[0-9a-fA-F]{2})*"
+        if not re.fullmatch(component,path) or not re.fullmatch(extended,query) or not re.fullmatch(extended,fragment):
+            self.error(node,"httpcore URL path, query or fragment outside supported grammar")
+        return url,bool(colon)
+
+    def httpcore_args(self,call:ast.Call,names:tuple[str,...])->list[ast.AST]:
+        if not call.keywords and len(call.args)==len(names) and not any(isinstance(a,ast.Starred) for a in call.args):
+            return call.args
+        if not call.args and len(call.keywords)==len(names) and {k.arg for k in call.keywords}==set(names):
+            by_name={k.arg:k.value for k in call.keywords}
+            return [by_name[k] for k in names]
+        self.error(call,"httpcore requires only exact positional or named constructor arguments")
+
+    def httpcore_url_arg(self,call:ast.Call)->tuple[str,bool]:
+        return self.httpcore_literal_url(self.httpcore_args(call,("url",))[0])
+
+    def httpcore_projection(self,node:ast.AST,scope:Scope,root,wire=False)->Value:
+        invalid="httpcore requires immediate scalar URL or GET Request projection, or bytes(URL)"
+        if scope.signature is not None:self.error(node,"httpcore supports module scope only")
+        for name in ("bytes","print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"httpcore requires unshadowed bytes, print and __builtins__")
+        call,chain=root
+        request=self.module_member(call.func)==("httpcore","Request")
+        if request:
+            method,u=self.httpcore_args(call,("method","url"))
+            if not isinstance(method,ast.Constant) or type(method.value) not in (str,bytes) or method.value not in ("GET",b"GET"):
+                self.error(method,"httpcore requires a literal GET method")
+            if isinstance(u,ast.Call) and self.module_member(u.func)==("httpcore","URL"):
+                url,present=self.httpcore_url_arg(u)
+            else:url,present=self.httpcore_literal_url(u)
+            if wire:
+                if chain!=("url",):self.error(node,invalid)
+                field="WireBytes"
+            elif chain==("method",):field="Method"
+            elif chain[:1]==("url",):field=None;chain=chain[1:]
+            else:self.error(node,invalid)
+        else:
+            url,present=self.httpcore_url_arg(call)
+            if wire:
+                if chain:self.error(node,invalid)
+                field="WireBytes"
+            else:field=None
+        if field is None:
+            fields={("scheme",):"Scheme",("host",):"Host",("target",):"Target",("port",):"Port",
+                    ("origin","scheme"):"OriginScheme",("origin","host"):"OriginHost",("origin","port"):"OriginPort"}
+            field=fields.get(chain)
+            if field is None:self.error(node,invalid)
+        kind=Type.NONE if field=="Port" and not present else Type.INT if field in ("Port","OriginPort") else Type.BYTES
+        helper={Type.NONE:"project_none",Type.INT:"project_int",Type.BYTES:"project_bytes"}[kind]
+        self.needs_httpcore=self.needs_bytes=True
+        return Value(kind,f"py_httpcore::{helper}({rust_string(url)}, py_httpcore::Field::{field}, {self.location(node)})")
+
     def httpx_constructor(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("httpx","Request")
 
@@ -9920,6 +10005,9 @@ class Compiler:
         return Value(Type.PLOTNINE_MAPPING,f"py_plotnine::Mapping::new({rust_string(cols['x'])}, {rust_string(cols['y'])}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if (isinstance(node.func,ast.Name) and node.func.id=="bytes" and len(node.args)==1 and not node.keywords
+                and (core:=self.httpcore_root(node.args[0])) is not None):
+            return self.httpcore_projection(node,scope,core,wire=True)
         if (isinstance(node.func,ast.Name) and node.func.id=="str" and len(node.args)==1 and not node.keywords
                 and isinstance(arg:=node.args[0],ast.Attribute) and self.httpx_constructor(arg.value)):
             return self.httpx_projection(node,scope)
@@ -9952,6 +10040,8 @@ class Compiler:
             self.error(node,"requests requires immediate Request(...).prepare().url")
         if self.urllib3_call(node):
             self.error(node,"urllib3 requires immediate parse_url(...).field or [literal index]")
+        if self.httpcore_constructor(node):
+            self.error(node,"httpcore requires immediate scalar URL or GET Request projection, or bytes(URL)")
         if self.httpx_constructor(node):
             self.error(node,"httpx requires immediate str(Request(...).url)")
         if self.geopy_call(node):
@@ -12889,6 +12979,8 @@ class Compiler:
                 self.error(node,"module annotations with requests require unshadowed __annotations__")
             if any(mod == "httpx" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with httpx require unshadowed __annotations__")
+            if any(mod == "httpcore" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with httpcore require unshadowed __annotations__")
             if any(mod == "geopy" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with geopy require unshadowed __annotations__")
             if any(mod == "geojson" for mod, _ in self.imports.values()):
@@ -15469,6 +15561,7 @@ class Compiler:
                                          (self.needs_requests, "py_requests", "requests.rs"),
                                          (self.needs_urllib3, "py_urllib3", "urllib3.rs"),
                                          (self.needs_httpx, "py_httpx", "httpx.rs"),
+                                         (self.needs_httpcore, "py_httpcore", "httpcore.rs"),
                                          (self.needs_geopy, "py_geopy", "geopy.rs"),
                                          (self.needs_geojson, "py_geojson", "geojson.rs"),
                                          (self.needs_geographiclib, "py_geographiclib", "geographiclib.rs"),
