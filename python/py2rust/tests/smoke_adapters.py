@@ -329,6 +329,7 @@ def main():
                 "shapely": ([], ["Point"]),
                 "affine": ([], ["Affine"]),
                 "geopy": ([], ["great_circle"]),
+                "geojson": ([], ["Feature", "Point", "dumps", "loads"]),
                 "geographiclib": ([], ["Geodesic"]),
                 "pyproj": ([], ["Transformer"]),
                 "patsy": ([], ["dmatrix"]),
@@ -657,6 +658,8 @@ def main():
                     expected["required_use"] = 'Strict fixed Affine.translation(two positional finite ordinary int/float literals +/-1e6); module-scope immutable native translation and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic including signed zeros. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, Python runtime/network'
                 if name == "geopy":
                     expected["required_use"] = 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'
+                if name == "geojson":
+                    expected["required_use"] = "Strict geojson Point integer lon +/-180 lat +/-90 literal tuple/list inside immediate Feature(geometry=Point(...),properties={'name':literal printable ASCII <=64 excluding quote/backslash}), exact default dumps. Immediate loads(canonical Feature str literal/name/dumps) projects type, geometry type, coordinate index 0/1 or properties name. Native canonical serializer and runtime parser reject malformed/noncanonical JSON. No other shapes/fields/options, float/dynamic coordinates, stored GeoJSON object, external runtime/I/O/network"
                 if name == "geographiclib":
                     expected["required_use"] = "Strict direct from geographiclib.geodesic import Geodesic (optional public alias), module scope; immediate Geodesic.WGS84.Inverse(four ordinary finite int/float literals lat1,lon1,lat2,lon2)['s12'], no kwargs. Coordinates lat +/-80, lon +/-180; same numeric longitude meridional WGS84 arc or both latitude zero with absolute longitude difference <=170 deg equatorial arc. Native Simpson 1024 intervals compensated meridional integration or A*delta_rad; distance m, abs_tol 1e-6 m or rel_tol 1e-12, coincident +0.0. No other geodesic pairs/wrapping/poles/antipodes, dynamic inputs, bool, NaN/Inf, stored dict, other keys/options/methods, Python runtime/external geodesic library/network"
                 if name == "pyproj":
@@ -10146,6 +10149,23 @@ print(p({"x":1},[{"op":"add","path":"/x","value":None}])["x"])
             path.write_text(geopy_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
             assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_geopy" not in b.stdout
         check("geopy: unused imports do not change output",geopy_inert)
+        def geojson_native():
+            folder,path=case('from geojson import Feature as F, Point as P, dumps as D, loads as L\ns=D(F(geometry=P((12,45)),properties={"name":"Park"}))\nprint(s)\nprint(L(s)["geometry"]["coordinates"][0])\nprint(L(s)["geometry"]["coordinates"][1])\nprint(L(s)["properties"]["name"])\nprint(L(s)["type"])\nprint(L(s)["geometry"]["type"])\n')
+            rust=folder/"test.rs"; binary=folder/("test.exe" if os.name=="nt" else "test")
+            out=run([sys.executable,converter,path,"-o",rust],folder);assert out.returncode==0,desc(out)
+            assert b"mod py_geojson" in rust.read_bytes()
+            comp=run([rustc,"--edition=2021",rust,"-o",binary],folder);assert comp.returncode==0,desc(comp)
+            elapsed["native"]+=1;path.unlink();got=run([binary],folder,run_env=native_env)
+            assert got.returncode==0 and got.stderr==b"" and got.stdout==b'{"type": "Feature", "geometry": {"type": "Point", "coordinates": [12, 45]}, "properties": {"name": "Park"}}\n12\n45\nPark\nFeature\nPoint\n',desc(got)
+        check("geojson: canonical Feature roundtrip native",geojson_native)
+        geojson_head='from geojson import Feature as F, Point as P, dumps as D, loads as L\n'
+        for i,(statement,line) in enumerate([('print(D(P((1,2))))', 1), ('print(P((1,2)))', 1), ("x=F(geometry=P((1,2)),properties={'name':'x'})", 1), ("print(D(F(geometry=P((181,0)),properties={'name':'x'})))", 1), ("print(D(F(geometry=P((0,91)),properties={'name':'x'})))", 1), ("print(D(F(geometry=P((True,0)),properties={'name':'x'})))", 1), ("print(D(F(geometry=P((1.0,0)),properties={'name':'x'})))", 1), ("print(D(F(geometry=P((1,2,3)),properties={'name':'x'})))", 1), ("print(D(F(geometry=P((1,2)),properties={'name':'é'})))", 1), ("print(D(F(geometry=P((1,2)),properties={'name':'x','other':'a'})))", 1), ("print(D(F(geometry=P((1,2)),properties={'name':1})))", 1), ("print(D(F(geometry=P((1,2)),properties={'name':'x'},id='a')))", 1), ("print(D(F(geometry=P((1,2)),properties={'name':'x'}),sort_keys=True))", 1), ("print(L('{}'))", 1), ("print(L('{}')['geometry'])", 1), ("print(L('{}')['geometry']['coordinates'][2])", 1), ("print(L('{}',object_hook=print)['type'])", 1), ("print(L(open('MUST_NOT_EXIST','w'))['type'])", 1), ('from geojson import Polygon', 1), ('from geojson import Point as print', 1), ('from geojson import *', 1)]):
+            check("geojson: atomic reject "+str(i),rejection,geojson_head+statement+"\n",line=line+1,marker="MUST_NOT_EXIST")
+        def geojson_inert():
+            folder,path=case("print(1)\n");a=run([sys.executable,converter,path],folder)
+            path.write_text(geojson_head+"print(1)\n");b=run([sys.executable,converter,path],folder)
+            assert a.returncode==b.returncode==0 and a.stdout==b.stdout and b"mod py_geojson" not in b.stdout
+        check("geojson: unused imports do not change output",geojson_inert)
         def geographiclib_native():
             import math
             folder,path=case("from geographiclib.geodesic import Geodesic as G\nsame=G.WGS84.Inverse(-0.0,0,0,-0.0)['s12']\nprint(same)\nprint(G.WGS84.Inverse(0,0,0,1)['s12'])\nprint(G.WGS84.Inverse(-80,10,80,10)['s12'])\nprint(G.WGS84.Inverse(-30,-10,40,-10)['s12'])\nprint(G.WGS84.Inverse(0,-85,0,85)['s12'])\n")

@@ -713,6 +713,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "shapely": ModuleAdapter({}, {"Point": 2}),
     "affine": ModuleAdapter({}, {"Affine": 2}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
+    "geojson": ModuleAdapter({}, {"Point": 1, "Feature": 0, "dumps": 1, "loads": 1}),
     "geographiclib": ModuleAdapter({}, {"Geodesic": 0}),
     "pyproj": ModuleAdapter({}, {"Transformer": 2}),
     "patsy": ModuleAdapter({}, {"dmatrix": 2}),
@@ -955,6 +956,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Strict Shapely geometry.Point(x,y) with two positional ordinary signed finite literal int/float coordinates within +/-1000000; immutable native module-scope points and named aliases; distance(one supported planar Point) scalar only, binary64 sqrt(dx*dx+dy*dy), exact positive zero including square underflow, nonzero rel_tol=1e-12 abs_tol=0.0; no general geometries, dynamic or Z coordinates, arrays, other attributes/methods, formatting/truth/comparison/identity, GEOS/Python runtime, FFI, filesystem or network'} if name == "shapely" else {}),
                 **({"required_use": 'Strict fixed Affine.translation(two positional finite ordinary int/float literals +/-1e6); module-scope immutable native translation and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic including signed zeros. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, Python runtime/network'} if name == "affine" else {}),
                 **({"required_use": 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'} if name == "geopy" else {}),
+                **({"required_use": "Strict geojson Point integer lon +/-180 lat +/-90 literal tuple/list inside immediate Feature(geometry=Point(...),properties={'name':literal printable ASCII <=64 excluding quote/backslash}), exact default dumps. Immediate loads(canonical Feature str literal/name/dumps) projects type, geometry type, coordinate index 0/1 or properties name. Native canonical serializer and runtime parser reject malformed/noncanonical JSON. No other shapes/fields/options, float/dynamic coordinates, stored GeoJSON object, external runtime/I/O/network"} if name == "geojson" else {}),
                 **({"required_use": "Strict direct from geographiclib.geodesic import Geodesic (optional public alias), module scope; immediate Geodesic.WGS84.Inverse(four ordinary finite int/float literals lat1,lon1,lat2,lon2)['s12'], no kwargs. Coordinates lat +/-80, lon +/-180; same numeric longitude meridional WGS84 arc or both latitude zero with absolute longitude difference <=170 deg equatorial arc. Native Simpson 1024 intervals compensated meridional integration or A*delta_rad; distance m, abs_tol 1e-6 m or rel_tol 1e-12, coincident +0.0. No other geodesic pairs/wrapping/poles/antipodes, dynamic inputs, bool, NaN/Inf, stored dict, other keys/options/methods, Python runtime/external geodesic library/network"} if name == "geographiclib" else {}),
                 **({"required_use": 'Strict fixed pyproj Transformer.from_crs(4326,3857,always_xy=True) or exact EPSG strings; native module-scope immutable transformer and aliases; immediate .transform(literal longitude, literal latitude) unpacked into two distinct names, finite ordinary signed int/float literals, longitude +/-180, latitude +/-85.0511287798066, positive output zeros. Numeric tolerance absolute 1e-8 m or relative 1e-12; no general CRS, poles/wrapping, dynamic coordinates, bool, arrays, NaN/Inf, options, stored result tuple, other object APIs or Python/PROJ runtime/network/grid access'} if name == "pyproj" else {}),
                 **({"required_use": "Strict patsy.dmatrix('1 + x', {'x':literal list}) or dmatrix('1 + x',data={'x':literal list}); exact formula literal, single x key, 0..256 flat ordinary signed int or finite float64 literals within +/-1000000, fractional/subnormal and signed zero preserved, no bool. Module scope, native readonly DesignMatrix subset and aliases, len(matrix), shape[signed literal i64 axis], float(matrix[signed literal i64 row,col]); [1.0,x] rows in input order and empty shape (0,2). No other formulas/options, dynamic/array input, categories, NaN/Inf, design_info, mutation, formatting/truth/identity/comparison of matrix, slices, other APIs or Python/Patsy/NumPy runtime"} if name == "patsy" else {}),
@@ -1479,6 +1481,7 @@ class Compiler:
         self.needs_shapely = False
         self.needs_affine = False
         self.needs_geopy = False
+        self.needs_geojson = False
         self.needs_geographiclib = False
         self.needs_pyproj = False
         self.needs_patsy = False
@@ -2172,6 +2175,8 @@ class Compiler:
                 self.error(alias,"affine imports need a public ASCII name not shadowing builtins")
             if binding[0] == "geopy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"geopy imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "geojson" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"geojson imports need a public ASCII name not shadowing builtins")
             if binding[0] == "geographiclib" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"geographiclib imports need a public ASCII name not shadowing builtins")
             if binding[0] == "pyproj" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3286,6 +3291,8 @@ class Compiler:
             self.error(node, f"unsupported attribute {node.attr!r} of {obj.kind.py}")
         if isinstance(node, ast.Subscript):
             key = node.slice
+            if (geojson_path:=self.geojson_path(node)) is not None:
+                return self.geojson_projection(node,scope,geojson_path)
             if self.geographiclib_inverse_call(node.value):
                 return self.geographiclib_projection(node,scope)
             if self.contourpy_path(node,scope) is not None:
@@ -9321,6 +9328,62 @@ class Compiler:
         meters="true" if node.attr in ("m","meters") else "false"
         return Value(Type.FLOAT,f"py_geopy::distance({', '.join(args)}, {meters}, {self.location(call)})")
 
+    def geojson_guard(self,node:ast.AST,scope:Scope)->None:
+        if scope.signature is not None:self.error(node,"geojson supports module scope only")
+        for name in ("print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"geojson requires unshadowed print and __builtins__")
+
+    def geojson_dumps(self,node:ast.Call,scope:Scope)->Value:
+        self.geojson_guard(node,scope)
+        invalid="geojson dumps requires Feature(geometry=Point((literal integer lon,lat)),properties={'name': bounded safe ASCII string})"
+        if len(node.args)!=1 or node.keywords:self.error(node,invalid)
+        f=node.args[0]
+        if not isinstance(f,ast.Call) or self.module_member(f.func)!=("geojson","Feature") or f.args or len(f.keywords)!=2 or {k.arg for k in f.keywords}!={"geometry","properties"}:
+            self.error(f,invalid)
+        fields={k.arg:k.value for k in f.keywords};p=fields["geometry"];props=fields["properties"]
+        if not isinstance(p,ast.Call) or self.module_member(p.func)!=("geojson","Point") or len(p.args)!=1 or p.keywords or not isinstance(c:=p.args[0],(ast.List,ast.Tuple)) or len(c.elts)!=2:
+            self.error(p,invalid)
+        coords=[]
+        for item,bound in zip(c.elts,(180,90)):
+            sign=1;v=item
+            if isinstance(v,ast.UnaryOp) and isinstance(v.op,(ast.UAdd,ast.USub)):
+                sign=-1 if isinstance(v.op,ast.USub) else 1;v=v.operand
+            if not isinstance(v,ast.Constant) or type(v.value) is not int or abs(v.value)>bound:self.error(item,invalid)
+            coords.append(sign*v.value)
+        if not isinstance(props,ast.Dict) or len(props.keys)!=1 or not isinstance(k:=props.keys[0],ast.Constant) or k.value!="name" or not isinstance(v:=props.values[0],ast.Constant) or type(v.value) is not str:
+            self.error(props,invalid)
+        name=v.value
+        if len(name)>64 or any(not 32<=ord(c)<=126 or c in ('"',chr(92)) for c in name):self.error(v,invalid)
+        self.needs_geojson=True
+        return Value(Type.STR,f"py_geojson::dumps({coords[0]}_i128, {coords[1]}_i128, {rust_string(name)}, {self.location(node)})")
+
+    def geojson_path(self,node:ast.Subscript):
+        keys=[];cur=node
+        while isinstance(cur,ast.Subscript):
+            key=cur.slice
+            keys.insert(0,key.value if isinstance(key,ast.Constant) and type(key.value) in (str,int) else None)
+            cur=cur.value
+        if isinstance(cur,ast.Call) and self.module_member(cur.func)==("geojson","loads"):return cur,keys
+        return None
+
+    def geojson_projection(self,node:ast.Subscript,scope:Scope,path)->Value:
+        self.geojson_guard(node,scope)
+        call,keys=path
+        if len(call.args)!=1 or call.keywords or not isinstance(call.args[0],(ast.Name,ast.Constant,ast.Call)):
+            self.error(node,"geojson loads needs a canonical Feature string")
+        arg=call.args[0]
+        if isinstance(arg,ast.Call) and self.module_member(arg.func)!=("geojson","dumps"):
+            self.error(arg,"geojson loads requires a literal, string name, or immediate dumps")
+        value=self.require(self.expr(arg,scope),Type.STR,arg)
+        self.needs_geojson=True
+        if len(keys)==3 and keys[:2]==["geometry","coordinates"] and type(keys[2]) is int and keys[2] in (0,1):
+            return Value(Type.INT,f"py_geojson::coordinate({value}, {keys[2]}_usize, {self.location(node)})")
+        mapping={("type",):"type",("geometry","type"):"geometry-type",("properties","name"):"name"}
+        if tuple(keys) in mapping:
+            return Value(Type.STR,f"py_geojson::project({value}, {rust_string(mapping[tuple(keys)])}, {self.location(node)})")
+        self.error(node,"geojson loads supports only immediate type, geometry type/coordinates[0/1], or properties name")
+
     def geographiclib_inverse_call(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
                 and isinstance(wgs:=node.func.value,ast.Attribute)
@@ -9539,6 +9602,10 @@ class Compiler:
             self.error(node,"affine requires explicit Affine.translation")
         if self.geopy_call(node):
             self.error(node,"geopy requires immediate great_circle(...).km or .meters")
+        if self.module_member(node.func)==("geojson","dumps"):
+            return self.geojson_dumps(node,scope)
+        if self.module_member(node.func) in (("geojson","Point"),("geojson","Feature"),("geojson","loads")):
+            self.error(node,"geojson requires immediate Feature/Point inside dumps, or loads scalar projection")
         if self.geographiclib_inverse_call(node):
             self.error(node,"geographiclib requires immediate Geodesic.WGS84.Inverse(...)['s12']")
         if self.module_member(node.func)==("geographiclib","Geodesic"):
@@ -12452,6 +12519,8 @@ class Compiler:
                 self.error(node,"module annotations with affine require unshadowed __annotations__")
             if any(mod == "geopy" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with geopy require unshadowed __annotations__")
+            if any(mod == "geojson" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with geojson require unshadowed __annotations__")
             if any(mod == "geographiclib" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with geographiclib require unshadowed __annotations__")
             if any(mod == "pyproj" for mod, _ in self.imports.values()):
@@ -14933,6 +15002,7 @@ class Compiler:
                                          (self.needs_shapely, "py_shapely", "shapely.rs"),
                                          (self.needs_affine, "py_affine", "affine.rs"),
                                          (self.needs_geopy, "py_geopy", "geopy.rs"),
+                                         (self.needs_geojson, "py_geojson", "geojson.rs"),
                                          (self.needs_geographiclib, "py_geographiclib", "geographiclib.rs"),
                                          (self.needs_pyproj, "py_pyproj", "pyproj.rs"),
                                          (self.needs_patsy, "py_patsy", "patsy.rs"),

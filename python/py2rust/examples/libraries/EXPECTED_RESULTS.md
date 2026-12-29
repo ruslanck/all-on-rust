@@ -2902,3 +2902,15 @@ b'updated'
 0.0
 111195.08372419143
 ```
+
+## 276. geojson
+
+[276_geojson.py](276_geojson.py)
+
+Канонический ограниченный GeoJSON Feature с одной Point и свойством name, сериализация и чтение поддерживаемых полей; другие геометрии и форматы не поддерживаются.
+
+```text
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [12, 45]}, "properties": {"name": "Park"}}
+12
+Park
+```

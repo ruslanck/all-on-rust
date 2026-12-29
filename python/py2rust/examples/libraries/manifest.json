@@ -5907,5 +5907,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 276,
+    "module": "geojson",
+    "filename": "276_geojson.py",
+    "expected_stdout": "{\"type\": \"Feature\", \"geometry\": {\"type\": \"Point\", \"coordinates\": [12, 45]}, \"properties\": {\"name\": \"Park\"}}\n12\nPark\n",
+    "notes": "Канонический ограниченный GeoJSON Feature с одной Point и свойством name, сериализация и чтение поддерживаемых полей; другие геометрии и форматы не поддерживаются.",
+    "fixture_requirements": [],
+    "first_api": "Bounded Point Feature dumps/loads canonical scalar projection",
+    "distribution": "geojson",
+    "reference_version": "3.3.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 276,
+      "module": "geojson",
+      "source_sha256": "122e98dcebbd4c291647d9602d1870f3fca92bb355e718ff6c47aaaf7315f156",
+      "compiler_sha256": "e490d3a99ba7f27e39f316ffe42be48af4702aaa5ed52820d601894f8965e929",
+      "rust_sha256": "12cdf2ab22d858c5e7803f7688b7d90c7080414b7c04c1916e2ad8101eacd618",
+      "stdout_sha256": "3ea667863fbe6c9dd2f52ff3e5efd85bc913f7d556ccf3c65886b5e26c53b015",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
