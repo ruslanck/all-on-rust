@@ -724,6 +724,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "outcome": ModuleAdapter({}, {"Value": 1, "Error": 1, "AlreadyUsedError": 1}),
     "aiosignal": ModuleAdapter({}, {"Signal": 1}),
     "dns": ModuleAdapter({}, {"from_text": 1}),
+    "fastapi": ModuleAdapter({}, {"FastAPI": 1}),
     "starlette": ModuleAdapter({}, {"PlainTextResponse": 1}),
     "aiohttp": ModuleAdapter({}, {"Response": 1}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
@@ -979,6 +980,7 @@ def capabilities() -> dict:
                 **({"required_use": "Strict module-scope immediate str(Request('GET', literal ASCII HTTPS URL 1..2048 bytes, params=literal dict unique string keys or list of two-item scalar pairs).url), unshadowed str/print/__builtins__; ordinary dotted ASCII LDH DNS hostname 2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH and no extra #. Native lowercase scheme/host, canonical port (lowercase https default omitted), raw dot-segment removal, case-preserved existing escapes, empty path retained, original query replaced; empty params removes query, nonempty dict of empty sequences yields '?'. params0..64 entries string keys <=256 UTF8 bytes, scalar str<=256 UTF8 bytes/signed64 int/bool/None or dict value one list/tuple0..16 scalars, <=256 emitted pairs and <=20000 bytes before form encoding; quote_plus, first key order/grouped duplicate list keys, bool lowercase, None empty, no lone surrogates, dynamic values, stored Request/URL, other fields/methods/options/client/transport/DNS/network/I/O/Python runtime"} if name == "httpx" else {}),
                 **({"required_use": 'Strict module-scope immediate URL(literal ordinary ASCII HTTPS str/bytes1..2048).scheme/host/port/target/origin.scheme/origin.host/origin.port or bytes(URL(...)); Request(literal GET str/bytes, same literal URL or direct inline URL(...)).method or .url same scalar projections or bytes(Request(...).url). Exact positional or exact named arguments url/method, public module/direct aliases, unshadowed bytes/print/__builtins__. Dotted ordinary LDH hostname2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH. Native lowercase scheme/host, canonical decimal port with explicit zero retained, absent port None, origin port defaults443 for zero or absent; case-preserved escapes and raw dot segments, only final segment semicolon parameters and fragment discarded, default slash, nonempty query retained. Ordinary bytes or int and immediate None (no stored None). No stored URL/Request/Origin, dynamically built URI, other methods/options, explicit pre-parsed components, headers/body/extensions, auth/connection/transport/DNS/network/I/O/Python runtime'} if name == "httpcore" else {}),
                 **({"required_use": 'Strict module-scope fresh immediate Connection(CLIENT).send(Request(method=literal GET,target=literal origin-form ASCII 1..2048,headers=literal list of 1..64 two-item list/tuple pairs[,http_version=literal 1.1])); literal str/bytes ASCII mixed, exact keyword Request, CLIENT contextual sentinel, public direct/module aliases. Target starts / not //, RFC3986 chars and valid %HH preserved verbatim/no fragment. Exactly one Host ordinary dotted LDH DNS name/no IDNA/IP/credentials, optional decimal port1..65535 1..5 digits preserved. Safe header name allowlist Host/Accept/Accept-Language/Accept-Encoding/User-Agent/X-Demo-[a-z0-9][a-z0-9-]{0,56} case-insensitive, names1..64 bytes; values0..4096 printable ASCII with internal SP/HTAB/no outer whitespace. Wire<=65536 bytes native GET request line, raw Host first, other names/case/value/order/duplicates preserved, CRLF and final blank line. Ordinary bytes result, unshadowed bytes/print/len/__builtins__. No stored Request/Connection/CLIENT, dynamic input, methods/options, body/framing/cookies/auth/protocol switching/state lifetime/transport/DNS/network/I/O/Python runtime'} if name == "h11" else {}),
+                **({"required_use": "Strict whole-module local FastAPI workflow: import asyncio then explicit from fastapi import FastAPI (public alias optional), one zero-argument constructor, one @app.get('/hello') named zero-argument async def returning literal flat dict of 0..32 unique UTF-8 string keys <=256 bytes, string values <=4096 bytes, aggregate text <=8192 bytes, signed64 nonbool integers, bool or None. Named zero-arg receive callback pass or raise RuntimeError('receive must not run'), named one-arg send callback exactly print(message) and zero to two await asyncio.sleep(0), 1..32 direct asyncio.run(app(exact synthetic HTTP GET /hello scope with empty headers and query_string,receive,send)). Native static route dispatch invokes async handler and sends ordered start/body, compact UTF-8 JSON, exact content-length/content-type application/json, omits case-sensitive _sa-prefixed keys matching sqlalchemy_safe encoder; no actual server/network, other routes/methods, dependency injection, dynamic inputs, arbitrary callbacks, other APIs or Python runtime."} if name == "fastapi" else {}),
                 **({"required_use": "Strict whole-module local HTTP ASGI workflow using explicit from starlette.responses import PlainTextResponse (public alias optional), asyncio import, exactly two plain named unannotated local async callbacks: receive() with pass or raise RuntimeError('receive must not run'), send(message) with exactly one print(message) and zero to two direct await asyncio.sleep(0) checkpoints. 1..16 direct or named PlainTextResponse(one positional valid UTF-8 literal str 0..65536 bytes[,status_code=ordinary literal int 100..599]); 1..32 direct asyncio.run(response({'type':'http'},receive,send)) calls; all named responses must be dispatched, no other statements or imports. Native ordered typed start/body events, default content-length except <200/204/304, content-type text/plain; charset=utf-8, Python bytes repr, awaited separate callback sends and no receive. No headers customization, bytes content argument, non-HTTP scopes, other callbacks or projections, event loop concurrency, network/I/O or Python runtime."} if name == "starlette" else {}),
                 **({"required_use": 'Strict module-scope immediate aiohttp.web.Response(text=literal UTF-8 Unicode str 0..65536 bytes[,status=literal ordinary nonbool int100..599]).status or .text; exact keywords in either order; default status200, default text/plain UTF-8; explicit import aiohttp.web (optional public alias), from aiohttp import web (optional public alias), or from aiohttp.web import Response (optional public alias). Native encodes UTF-8 body and projects decoded text or status; ordinary str/int result may be stored. No lone surrogates, positional/dynamic values, bare aiohttp package import, stored Response, other options/fields/setters/methods, headers/cookies, body payload dispatch, transport/socket/event loop/network/I/O/Python runtime'} if name == "aiohttp" else {}),
                 **({"required_use": 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'} if name == "geopy" else {}),
@@ -1953,6 +1955,12 @@ class Compiler:
                     else:self.error(alias,"dnspython exposes only dns.name.from_text(...).to_text()")
             elif module.startswith("dns."):
                 self.error(node,"dnspython exposes only dns.name.from_text(...).to_text()")
+            elif module=="fastapi":
+                for alias in node.names:
+                    if alias.name!="FastAPI":self.error(alias,"FastAPI exposes only bounded FastAPI constructor")
+                    bindings.append((alias,("fastapi","FastAPI")))
+            elif module.startswith("fastapi."):
+                self.error(node,"FastAPI exposes only explicit from fastapi import FastAPI")
             elif module=="starlette.responses":
                 for alias in node.names:
                     if alias.name!="PlainTextResponse":self.error(alias,"Starlette exposes only PlainTextResponse")
@@ -2306,6 +2314,8 @@ class Compiler:
                 if alias.name=="dns.name" and alias.asname is None:name="dns"
                 if not self.public_record_name(name) or name in vars(builtins):
                     self.error(alias,"dnspython imports need a public ASCII name not shadowing builtins")
+            if binding[0]=="fastapi" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"FastAPI imports require public nonbuiltin aliases")
             if binding[0]=="starlette" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"Starlette imports require public nonbuiltin aliases")
             if binding[0]=="aiohttp":
@@ -10378,6 +10388,8 @@ class Compiler:
             return self.dns_to_text(node,scope)
         if self.dns_constructor(node):
             self.error(node,"dnspython requires immediate dns.name.from_text(...).to_text(), no stored Name")
+        if self.module_member(node.func)==("fastapi","FastAPI"):
+            self.error(node,"FastAPI requires a complete bounded local GET /hello workflow")
         if self.module_member(node.func)==("starlette","PlainTextResponse"):
             self.error(node,"Starlette requires a complete bounded local ASGI response workflow")
         if self.module_member(node.func)==("aiohttp","Response"):
@@ -16102,7 +16114,107 @@ class Compiler:
             f"    channel.close({loc});", f"    channel.check({loc});", "}", runtime.rstrip(),
             "mod py_aiodns {", native, "}", ""])
 
+    def fastapi_fixture(self,tree:ast.Module,runtime:str)->str|None:
+        # Recognize bounded explicit local workflow without executing source.
+        aliases=set()
+        for n in tree.body:
+            if isinstance(n,ast.Import):
+                aliases.update(a.asname or a.name for a in n.names if a.name=="fastapi")
+            elif isinstance(n,ast.ImportFrom) and n.module=="fastapi" and not n.level:
+                aliases.update(a.asname or a.name for a in n.names)
+        if not aliases or not any(isinstance(n,ast.Name) and isinstance(n.ctx,ast.Load) and n.id in aliases for n in ast.walk(tree)):
+            return None
+        err="FastAPI requires a complete bounded local GET /hello literal dictionary ASGI workflow"
+        def literal(n,value):return isinstance(n,ast.Constant) and type(n.value) is type(value) and n.value==value
+        def name(n,v):return isinstance(n,ast.Name) and n.id==v
+        def public(v):return isinstance(v,str) and self.public_record_name(v) and len(v)<=64 and v not in vars(builtins) and v not in INTRINSICS
+        def call(n,func,num):return isinstance(n,ast.Call) and func(n.func) and len(n.args)==num and not n.keywords
+        def attr(n,obj,member):return isinstance(n,ast.Attribute) and name(n.value,obj) and n.attr==member
+        entries=self.strip_docstring(tree.body)
+        if not 7<=len(entries)<=38:self.error(tree,err)
+        i,j=entries[:2]
+        if (not isinstance(i,ast.Import) or len(i.names)!=1 or i.names[0].name!="asyncio" or i.names[0].asname
+                or not isinstance(j,ast.ImportFrom) or j.module!="fastapi" or j.level or len(j.names)!=1 or j.names[0].name!="FastAPI"):
+            self.error(tree,err)
+        alias=j.names[0].asname or "FastAPI"
+        app=entries[2]
+        if (not isinstance(app,ast.Assign) or len(app.targets)!=1 or not isinstance(t:=app.targets[0],ast.Name)
+                or not public(t.id) or not call(app.value,lambda n:name(n,alias),0)):self.error(app,err)
+        app_name=t.id
+        if not public(alias) or alias==app_name or alias=="asyncio" or app_name=="asyncio":self.error(app,err)
+        route,recv,send=entries[3:6]
+        def function(n,nargs):
+            if not isinstance(n,ast.AsyncFunctionDef) or not public(n.name) or n.returns is not None or getattr(n,"type_params",[]):self.error(n,err)
+            a=n.args
+            if (a.posonlyargs or a.kwonlyargs or a.defaults or a.kw_defaults or a.vararg or a.kwarg or len(a.args)!=nargs
+                    or any(not public(x.arg) or x.annotation is not None or x.type_comment is not None for x in a.args)):self.error(n,err)
+            return self.strip_docstring(n.body)
+        rb=function(route,0);recvb=function(recv,0);sendb=function(send,1)
+        if len({alias,app_name,"asyncio",route.name,recv.name,send.name,send.args.args[0].arg})!=7:self.error(send,err)
+        if (len(route.decorator_list)!=1 or not call(d:=route.decorator_list[0],lambda n:attr(n,app_name,"get"),1)
+                or not literal(d.args[0],"/hello") or len(rb)!=1 or not isinstance(r:=rb[0],ast.Return) or not isinstance(data:=r.value,ast.Dict)
+                or recv.decorator_list or send.decorator_list or len(recvb)!=1 or not 1<=len(sendb)<=3):self.error(route,err)
+        if not isinstance(recvb[0],ast.Pass):
+            q=recvb[0]
+            if (not isinstance(q,ast.Raise) or q.cause is not None or not call(q.exc,lambda n:name(n,"RuntimeError"),1)
+                    or not literal(q.exc.args[0],"receive must not run")):self.error(q,err)
+            receive_op=' panic!("receive must not run");'
+        else:receive_op=""
+        arg=send.args.args[0].arg;ops=[];prints=0;sleeps=0
+        for stmt in sendb:
+            if not isinstance(stmt,ast.Expr): self.error(stmt,err)
+            v=stmt.value
+            if (isinstance(v,ast.Await) and call(v.value,lambda n:attr(n,"asyncio","sleep"),1) and literal(v.value.args[0],0) and sleeps<2):
+                sleeps+=1;ops.append("    py_asyncio::sleep_zero().await;")
+            elif call(v,lambda n:name(n,"print"),1) and name(v.args[0],arg):
+                prints+=1;ops.append('    py_rt::print(&[py_message.text()], " ", "\\n");')
+            else:self.error(stmt,err)
+        if prints!=1:self.error(send,err)
+        def text(n,limit):
+            if not isinstance(n,ast.Constant) or type(n.value) is not str:self.error(n or data,err)
+            try:length=len(n.value.encode("utf-8"))
+            except UnicodeEncodeError:self.error(n,"FastAPI requires valid Unicode scalar values")
+            if length>limit:self.error(n,"FastAPI literal text exceeds its UTF-8 byte limit")
+            return n.value,length
+        if len(data.keys)>32:self.error(data,"FastAPI requires at most 32 fields")
+        pairs=[];used=set();total=0
+        for k,v in zip(data.keys,data.values):
+            key,n=text(k,256);total+=n
+            if key in used:self.error(k,"FastAPI requires unique literal keys")
+            used.add(key)
+            if isinstance(v,ast.Constant) and type(v.value) is str:
+                s,n=text(v,4096);total+=n;value=f"py_fastapi::Scalar::Text({rust_string(s)})"
+            elif literal(v,None):value="py_fastapi::Scalar::Null"
+            elif isinstance(v,ast.Constant) and type(v.value) is bool:value=f"py_fastapi::Scalar::Bool({str(v.value).lower()})"
+            else:
+                q=v.operand if isinstance(v,ast.UnaryOp) and isinstance(v.op,(ast.USub,ast.UAdd)) else v
+                if not isinstance(q,ast.Constant) or type(q.value) is not int:self.error(v,err)
+                n=-q.value if isinstance(v,ast.UnaryOp) and isinstance(v.op,ast.USub) else q.value
+                if not -(2**63)<=n<2**63:self.error(v,"FastAPI integer outside signed64")
+                value=f"py_fastapi::Scalar::Int({n}_i64)"
+            pairs.append(f"({rust_string(key)}, {value})")
+        if total>8192:self.error(data,"FastAPI aggregate text exceeds 8192 UTF-8 bytes")
+        scope=ast.parse("{'type':'http','method':'GET','path':'/hello','headers':[],'query_string':b''}",mode="eval").body
+        expected=ast.dump(scope,include_attributes=False)
+        out=[]
+        for stmt in entries[6:]:
+            if (not isinstance(stmt,ast.Expr) or not call(c:=stmt.value,lambda n:attr(n,"asyncio","run"),1)
+                    or not call(q:=c.args[0],lambda n:name(n,app_name),3)
+                    or ast.dump(q.args[0],include_attributes=False)!=expected or not name(q.args[1],recv.name) or not name(q.args[2],send.name)):
+                self.error(stmt,err)
+            out.append(f'    py_asyncio::run(app.dispatch("GET", "/hello", py_route, py_receive, py_send, {self.location(q)}));')
+        src=rust_string(self.source_path.name.encode("utf-8","backslashreplace").decode())
+        native=Path(__file__).with_name("native")
+        return "\n".join(["#![allow(dead_code,unused_imports)]",f"const PY_SOURCE: &str = {src};",
+            "async fn py_route()->py_bytes::Bytes {",f"    py_fastapi::encode(&[{', '.join(pairs)}], {self.location(data)})","}",
+            "async fn py_receive(){"+receive_op+"}","async fn py_send(py_message:py_fastapi::Event){",*ops,"}",
+            "fn main(){","    let app=py_fastapi::App::new();",*out,"}",runtime.rstrip(),
+            *[x for mod,file in (("py_bytes","bytes.rs"),("py_asyncio","asyncio.rs"),("py_fastapi","fastapi.rs")) for x in ("mod "+mod+" {",(native/file).read_text().rstrip(),"}")],""])
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
+        fastapi_source = self.fastapi_fixture(tree,runtime)
+        if fastapi_source is not None:
+            return fastapi_source
         aiodns_source = self.aiodns_fixture(tree,runtime)
         if aiodns_source is not None:
             return aiodns_source

@@ -3105,3 +3105,14 @@ a\.b.A.
 {'type': 'http.response.start', 'status': 200, 'headers': [(b'content-length', b'2'), (b'content-type', b'text/plain; charset=utf-8')]}
 {'type': 'http.response.body', 'body': b'ok'}
 ```
+
+## 293. fastapi
+
+[293_fastapi.py](293_fastapi.py)
+
+Локальный статический GET /hello, компактный JSON и упорядоченные ASGI-события; ключи с префиксом _sa исключаются как в FastAPI. Без сети.
+
+```text
+{'type': 'http.response.start', 'status': 200, 'headers': [(b'content-length', b'43'), (b'content-type', b'application/json')]}
+{'type': 'http.response.body', 'body': b'{"hello":"\xd0\xbc\xd0\xb8\xd1\x80","x":true,"y":null,"z":-5}'}
+```

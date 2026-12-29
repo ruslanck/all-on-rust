@@ -6281,5 +6281,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 293,
+    "module": "fastapi",
+    "filename": "293_fastapi.py",
+    "expected_stdout": "{'type': 'http.response.start', 'status': 200, 'headers': [(b'content-length', b'43'), (b'content-type', b'application/json')]}\n{'type': 'http.response.body', 'body': b'{\"hello\":\"\\xd0\\xbc\\xd0\\xb8\\xd1\\x80\",\"x\":true,\"y\":null,\"z\":-5}'}\n",
+    "notes": "Локальный статический GET /hello, компактный JSON и упорядоченные ASGI-события; ключи с префиксом _sa исключаются как в FastAPI. Без сети.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native local GET /hello literal dictionary and ASGI JSON events",
+    "distribution": "fastapi",
+    "reference_version": "0.141.1",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 293,
+      "module": "fastapi",
+      "source_sha256": "329d9a77b973d4275833500db4d43880c0dbf5345aa713d52bd39a9d66d60166",
+      "compiler_sha256": "b76eb06d95fbafadc3ccf206ba41748aa625d00887ebe6d18120401beaface13",
+      "rust_sha256": "fc704e4d87db8091a01f2f65fc98637ebaef1f75a583e51638f796267d6657c8",
+      "stdout_sha256": "da119f432e09899dd8c3bd9afbc8b9441b07b76f41917ac9d613cae9671bf1ab",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

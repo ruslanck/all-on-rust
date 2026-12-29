@@ -6373,6 +6373,27 @@ asyncio.run(response({"type": "http"}, receive, send))
 
 Ограниченный сценарий верхнего уровня: до 16 именованных или немедленных `PlainTextResponse` с одним строковым UTF-8 литералом до 65536 **байт** и необязательным `status_code` (целый литерал 100–599); до 32 локальных вызовов `asyncio.run(response({"type":"http"}, receive, send))`. `receive` — простой локальный async callback без параметров с `pass` либо с `raise RuntimeError("receive must not run")`; его обычный HTTP-ответ не вызывает. `send` — локальный async callback с одним неаннотированным параметром и ровно `print(message)`, с 0–2 непосредственными `await asyncio.sleep(0)` до/после вывода. Нативный Rust хранит байты UTF-8 и упорядоченные заголовки, фактически создаёт два типизированных ASGI-события и последовательно вызывает и ожидает `send`. `content-length` соответствует количеству UTF-8 байт и отсутствует при кодах ниже 200, 204 и 304; `content-type` — `text/plain; charset=utf-8`. Вывод словаря и байтов совпадает с CPython. Нет настоящего сервера, сетевых запросов, файлов, пользовательских заголовков/cookies, фоновых задач, других ASGI scope, произвольных callback или Python runtime. Проверены Starlette 1.6.0 и pin AnyIO 4.14.2, typing-extensions 4.16.0, idna 3.22.
 
+## FastAPI: bounded local GET /hello JSON response
+
+Only the explicit whole-module profile below is supported; no server or socket is opened. A zero-argument `FastAPI()` and exactly one decorated zero-argument `async def` route return an inline flat literal dictionary. At most 32 distinct string keys (each <=256 UTF-8 bytes), string values <=4096 UTF-8 bytes, aggregate key/value text <=8192 bytes, signed 64-bit integers, booleans and None; no nested values, duplicate keys, dynamic data or response options. The native app dispatches the fixed synthetic HTTP GET /hello to its async Rust handler and sends actual ordered ASGI events to a local callback. JSON is UTF-8, compact, insertion ordered; matching FastAPI's default sqlalchemy_safe encoder, case-sensitive keys starting with `_sa` are omitted. There is no dependency injection, OpenAPI, network, real ASGI server or Python runtime. Callbacks support exactly one print(message) and zero to two await asyncio.sleep(0); receive pass or raise RuntimeError("receive must not run"). Up to 32 identical local dispatches supported. No HTTP requests outside the synthetic scope.
+
+```python
+import asyncio
+from fastapi import FastAPI
+app = FastAPI()
+@app.get('/hello')
+async def hello():
+    return {"hello": "мир"}
+async def receive():
+    raise RuntimeError("receive must not run")
+async def send(message):
+    print(message)
+asyncio.run(app({'type':'http','method':'GET','path':'/hello','headers':[],'query_string':b''}, receive, send))
+```
+
+Pinned reference: FastAPI 0.141.1, Starlette 1.6.0, Pydantic 2.14.4, Pydantic Core 2.50.5, AnyIO 4.14.2, typing-extensions 4.16.0, typing-inspection 0.4.5, annotated-types 0.9.0, annotated-doc 0.0.7, idna 3.22 (321 wheel files, SHA-256 pins in `tests/fastapi_conformance.py`). Genuine reference invoked locally and compared to compiled Rust.
+
+
 ## h11: ограниченные байты начального GET HTTP/1.1 без сети
 
 Поддерживается немедленное `Connection(CLIENT).send(Request(method="GET", target="/demo?x=1", headers=[("X-Demo-Tag","one"),("Host","example.invalid")]))` с импортом `from h11 import Connection, CLIENT, Request`, импортом модуля и публичными псевдонимами. Только верхний уровень, новый Connection, позиционный селектор CLIENT, один позиционный Request в send, точные именованные параметры method/target/headers и необязательный http_version="1.1". Метод GET; ASCII литералы str/bytes можно смешивать. Ограниченный origin-form target 1–2048 байт, первый символ / (не //), символы RFC3986 и корректные %HH сохраняются как есть, без декодирования, фрагментов, пробелов или сырых управляющих байтов.
