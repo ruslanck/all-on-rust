@@ -5973,5 +5973,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 279,
+    "module": "requests",
+    "filename": "279_requests.py",
+    "expected_stdout": "https://example.invalid/search?source=demo&q=hello+world&tag=a%2Bb&tag=%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9&tag=last#results\n",
+    "notes": "Только подготовка HTTPS URL из ограниченных литералов методом GET, без отправки HTTP-запроса, сессий, токенов или других API.",
+    "fixture_requirements": [],
+    "first_api": "Immediate pure Request GET literal URL params prepare().url",
+    "distribution": "requests",
+    "reference_version": "2.34.2",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 279,
+      "module": "requests",
+      "source_sha256": "a732ee87f18c15d7c7cf967dc4a7b42bc9497231763cc8bce70a19e719574fe1",
+      "compiler_sha256": "0fafbd0b9fb9ea1f3b0cf943acdec34702ac6b11f7326f94a26a844dda4894f1",
+      "rust_sha256": "cf074d2b309b773d278605785e99843393e232de9397fb5a5bfe285e0652b65b",
+      "stdout_sha256": "1e683f2cc18c4ccc8a69cd206c585798dcd56cc0c136a191debfb1e4bb64ad55",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

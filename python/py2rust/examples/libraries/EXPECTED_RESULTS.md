@@ -2938,3 +2938,13 @@ Park
 2.0 -3.0 100.0 200.0
 108.0 185.0
 ```
+
+## 279. requests
+
+[279_requests.py](279_requests.py)
+
+Только подготовка HTTPS URL из ограниченных литералов методом GET, без отправки HTTP-запроса, сессий, токенов или других API.
+
+```text
+https://example.invalid/search?source=demo&q=hello+world&tag=a%2Bb&tag=%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9&tag=last#results
+```

@@ -715,6 +715,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "shapely": ModuleAdapter({}, {"Point": 2}),
     "rasterio": ModuleAdapter({}, {"from_origin": 4}),
     "affine": ModuleAdapter({}, {"Affine": 2}),
+    "requests": ModuleAdapter({}, {"Request": 2}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
     "geojson": ModuleAdapter({}, {"Point": 1, "Feature": 0, "dumps": 1, "loads": 1}),
     "geographiclib": ModuleAdapter({}, {"Geodesic": 0}),
@@ -960,6 +961,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Strict Shapely geometry.Point(x,y) with two positional ordinary signed finite literal int/float coordinates within +/-1000000; immutable native module-scope points and named aliases; distance(one supported planar Point) scalar only, binary64 sqrt(dx*dx+dy*dy), exact positive zero including square underflow, nonzero rel_tol=1e-12 abs_tol=0.0; no general geometries, dynamic or Z coordinates, arrays, other attributes/methods, formatting/truth/comparison/identity, GEOS/Python runtime, FFI, filesystem or network'} if name == "shapely" else {}),
                 **({"required_use": 'Strict fixed rasterio.transform.from_origin(four positional finite ordinary int/float literals +/-1e6); exact six binary64 Affine coefficients a..f with ordered matrix composition including signed zeros; module-scope immutable native origin and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, inverse, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, GDAL, files, Python runtime/network'} if name == "rasterio" else {}),
                 **({"required_use": 'Strict fixed Affine.translation(two positional finite ordinary int/float literals +/-1e6); module-scope immutable native translation and named aliases; immediate * or @ literal two-element tuple/list of finite ordinary int/float literals +/-1e6 unpacked into two distinct public names, binary64 ordered matrix arithmetic including signed zeros. PendingDeprecationWarning for * ignored under default filters. No general matrices, composition, reverse operations, dynamic coordinates, bool, arrays, extra dimensions/options, stored result tuple, other object APIs, warning filters, Python runtime/network'} if name == "affine" else {}),
+                **({"required_use": "Strict module-scope immediate Request('GET', literal ASCII HTTPS URL 1..2048 bytes, params=literal dict unique string keys or list of two-item pairs).prepare().url, zero prepare args; ordinary dotted ASCII LDH DNS hostname 2+ labels/no IDNA/IP/credentials, optional decimal port1..65535, bounded RFC3986 path/query/fragment with valid %HH and no raw dot segments or extra #. Native canonical case, port, slash, query/fragment, percent escapes; params0..64 entries string keys <=256 UTF8 bytes, scalar str<=256 UTF8 bytes/signed64 int/bool/None or one list/tuple0..16 scalars, <=256 emitted pairs and <=131072 bytes before form encoding; quote_plus, order/duplicate list keys, omit None, no lone surrogates, no dynamic values/other methods or options/stored Request/PreparedRequest/session/transport/DNS/network/I/O/Python runtime"} if name == "requests" else {}),
                 **({"required_use": 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'} if name == "geopy" else {}),
                 **({"required_use": "Strict geojson Point integer lon +/-180 lat +/-90 literal tuple/list inside immediate Feature(geometry=Point(...),properties={'name':literal printable ASCII <=64 excluding quote/backslash}), exact default dumps. Immediate loads(canonical Feature str literal/name/dumps) projects type, geometry type, coordinate index 0/1 or properties name. Native canonical serializer and runtime parser reject malformed/noncanonical JSON. No other shapes/fields/options, float/dynamic coordinates, stored GeoJSON object, external runtime/I/O/network"} if name == "geojson" else {}),
                 **({"required_use": "Strict direct from geographiclib.geodesic import Geodesic (optional public alias), module scope; immediate Geodesic.WGS84.Inverse(four ordinary finite int/float literals lat1,lon1,lat2,lon2)['s12'], no kwargs. Coordinates lat +/-80, lon +/-180; same numeric longitude meridional WGS84 arc or both latitude zero with absolute longitude difference <=170 deg equatorial arc. Native Simpson 1024 intervals compensated meridional integration or A*delta_rad; distance m, abs_tol 1e-6 m or rel_tol 1e-12, coincident +0.0. No other geodesic pairs/wrapping/poles/antipodes, dynamic inputs, bool, NaN/Inf, stored dict, other keys/options/methods, Python runtime/external geodesic library/network"} if name == "geographiclib" else {}),
@@ -1489,6 +1491,7 @@ class Compiler:
         self.needs_shapely = False
         self.needs_rasterio = False
         self.needs_affine = False
+        self.needs_requests = False
         self.needs_geopy = False
         self.needs_geojson = False
         self.needs_geographiclib = False
@@ -2197,6 +2200,8 @@ class Compiler:
                 if not self.public_record_name(name) or name in vars(builtins):self.error(alias,"rasterio imports need a public ASCII name not shadowing builtins")
             if binding[0] == "affine" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"affine imports need a public ASCII name not shadowing builtins")
+            if binding[0] == "requests" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"requests imports need a public ASCII name not shadowing builtins")
             if binding[0] == "geopy" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"geopy imports need a public ASCII name not shadowing builtins")
             if binding[0] == "geojson" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -3169,6 +3174,9 @@ class Compiler:
             wire,count=self.feedparser_literal(entry.value.value)
             if not count:self.error(entry,"feedparser entries[0] requires at least one item")
             return Value(Type.STR,f"py_feedparser::first_title({wire}, {self.location(node)})")
+        if (isinstance(node,ast.Attribute) and isinstance(node.value,ast.Call)
+                and isinstance(node.value.func,ast.Attribute) and self.requests_constructor(node.value.func.value)):
+            return self.requests_projection(node,scope)
         if isinstance(node,ast.Attribute) and self.geopy_call(node.value):
             return self.geopy_projection(node,scope)
         if isinstance(node,ast.Attribute) and self.frontmatter_call(node.value):
@@ -9379,6 +9387,84 @@ class Compiler:
         obj=self.require(self.expr(node.left,scope),Type.AFFINE_TRANSLATION,node.left)
         return f"({obj}).apply({', '.join(values)}, {self.location(node)})"
 
+    def requests_constructor(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("requests","Request")
+
+    def requests_projection(self,node:ast.Attribute,scope:Scope)->Value:
+        invalid="requests requires immediate Request('GET', literal HTTPS URL, params=literal mapping or pair list).prepare().url"
+        if scope.signature is not None:self.error(node,"requests supports module scope only")
+        for name in ("print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"requests requires unshadowed print and __builtins__")
+        prepare=node.value;call=prepare.func.value
+        if (node.attr!="url" or prepare.func.attr!="prepare" or prepare.args or prepare.keywords
+                or len(call.args)!=2 or len(call.keywords)!=1 or call.keywords[0].arg!="params"
+                or not isinstance(call.args[0],ast.Constant) or call.args[0].value!="GET"
+                or not isinstance(call.args[1],ast.Constant) or type(call.args[1].value) is not str):
+            self.error(node,invalid)
+        url=call.args[1].value
+        if not url.isascii() or not 1<=len(url)<=2048 or url[:8].lower()!="https://":
+            self.error(call.args[1],"requests requires a bounded ordinary HTTPS URL")
+        rest,_,fragment=url[8:].partition("#");rest,_,query=rest.partition("?");authority,_,path=rest.partition("/")
+        host,colon,port=authority.partition(":")
+        labels=host.split(".")
+        valid_label=r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+        if (len(host)>253 or len(labels)<2 or not re.match(r"[A-Za-z]",labels[-1])
+                or any(not re.fullmatch(valid_label,l) or l.lower().startswith("xn--") for l in labels)
+                or (colon and (not re.fullmatch(r"[0-9]{1,8}",port) or not 1<=int(port)<=65535))):
+            self.error(call.args[1],"requests requires an ordinary DNS hostname and optional decimal port")
+        component=r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/\-]|%[0-9a-fA-F]{2})*"
+        extended=r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/?\-]|%[0-9a-fA-F]{2})*"
+        if (not re.fullmatch(component,path) or any(p in (".","..") for p in path.split("/"))
+                or not re.fullmatch(extended,query) or not re.fullmatch(extended,fragment)):
+            self.error(call.args[1],"requests URL path, query or fragment outside supported grammar")
+        p=call.keywords[0].value
+        if isinstance(p,ast.Dict):
+            entries=list(zip(p.keys,p.values))
+        elif isinstance(p,ast.List):
+            if any(not isinstance(item,(ast.List,ast.Tuple)) or len(item.elts)!=2 for item in p.elts):
+                self.error(p,"requests params requires literal two-element pairs")
+            entries=[tuple(item.elts) for item in p.elts]
+        else:self.error(p,invalid)
+        if len(entries)>64:self.error(p,"requests parameter entries exceed 64")
+        def text_literal(item):
+            if not isinstance(item,ast.Constant) or type(item.value) is not str:
+                self.error(item if item is not None else p,"requests requires literal string keys and bounded UTF-8 strings")
+            s=item.value
+            if any(0xD800<=ord(c)<=0xDFFF for c in s) or len(s.encode("utf-8"))>256:
+                self.error(item,"requests requires bounded UTF-8 strings without lone surrogates")
+            return s
+        count=total=0;seen=set();rust_entries=[]
+        for k,v in entries:
+            key=text_literal(k)
+            if isinstance(p,ast.Dict) and key in seen:self.error(k,"requests rejects duplicate literal dict keys")
+            seen.add(key)
+            values=v.elts if isinstance(v,(ast.List,ast.Tuple)) else [v]
+            if len(values)>16:self.error(v,"requests parameter sequence exceeds 16")
+            rust_values=[]
+            for obj in values:
+                scalar=obj;sign=1
+                if isinstance(obj,ast.UnaryOp) and isinstance(obj.op,(ast.UAdd,ast.USub)):
+                    scalar=obj.operand;sign=-1 if isinstance(obj.op,ast.USub) else 1
+                    if not isinstance(scalar,ast.Constant) or type(scalar.value) is not int:self.error(obj,invalid)
+                if not isinstance(scalar,ast.Constant):self.error(obj,invalid)
+                value=scalar.value
+                if value is None:rust_values.append("py_requests::Param::Omitted");continue
+                if type(value) is str:
+                    val=text_literal(scalar);rust_values.append(f"py_requests::Param::Text({rust_string(val)})")
+                elif type(value) is bool:
+                    val=str(value);rust_values.append(f"py_requests::Param::Bool({str(value).lower()})")
+                elif type(value) is int:
+                    value*=sign
+                    if not -(1<<63)<=value<(1<<63):self.error(obj,"requests parameter integer exceeds signed64")
+                    val=str(value);rust_values.append(f"py_requests::Param::Int({value}_i64)")
+                else:self.error(obj,invalid)
+                count+=1;total+=len(key.encode("utf-8"))+len(val.encode("utf-8"))
+            rust_entries.append(f"({rust_string(key)}, &[{', '.join(rust_values)}])")
+        if count>256 or total>131072:self.error(p,"requests expanded parameters exceed bound")
+        self.needs_requests=True
+        return Value(Type.STR,f"py_requests::prepare_url({rust_string(url)}, &[{', '.join(rust_entries)}], {self.location(node)})")
+
     def geopy_call(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("geopy","great_circle")
 
@@ -9684,6 +9770,8 @@ class Compiler:
         if self.affine_constructor(node):return self.affine_create(node,scope)
         if self.module_member(node.func)==("affine","Affine"):
             self.error(node,"affine requires explicit Affine.translation")
+        if self.requests_constructor(node):
+            self.error(node,"requests requires immediate Request(...).prepare().url")
         if self.geopy_call(node):
             self.error(node,"geopy requires immediate great_circle(...).km or .meters")
         if self.module_member(node.func)==("geojson","dumps"):
@@ -12615,6 +12703,8 @@ class Compiler:
                 self.error(node,"module annotations with rasterio require unshadowed __annotations__")
             if any(mod == "affine" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with affine require unshadowed __annotations__")
+            if any(mod == "requests" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with requests require unshadowed __annotations__")
             if any(mod == "geopy" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with geopy require unshadowed __annotations__")
             if any(mod == "geojson" for mod, _ in self.imports.values()):
@@ -15192,6 +15282,7 @@ class Compiler:
                                          (self.needs_shapely, "py_shapely", "shapely.rs"),
                                          (self.needs_rasterio, "py_rasterio", "rasterio.rs"),
                                          (self.needs_affine, "py_affine", "affine.rs"),
+                                         (self.needs_requests, "py_requests", "requests.rs"),
                                          (self.needs_geopy, "py_geopy", "geopy.rs"),
                                          (self.needs_geojson, "py_geojson", "geojson.rs"),
                                          (self.needs_geographiclib, "py_geographiclib", "geographiclib.rs"),
