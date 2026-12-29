@@ -720,6 +720,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "httpx": ModuleAdapter({}, {"Request": 2}),
     "httpcore": ModuleAdapter({}, {"Request": 2, "URL": 1}),
     "h11": ModuleAdapter({}, {"Connection": 1, "Request": 3}),
+    "aiohttp": ModuleAdapter({}, {"Response": 1}),
     "geopy": ModuleAdapter({}, {"great_circle": 2}),
     "geojson": ModuleAdapter({}, {"Point": 1, "Feature": 0, "dumps": 1, "loads": 1}),
     "geographiclib": ModuleAdapter({}, {"Geodesic": 0}),
@@ -970,6 +971,7 @@ def capabilities() -> dict:
                 **({"required_use": "Strict module-scope immediate str(Request('GET', literal ASCII HTTPS URL 1..2048 bytes, params=literal dict unique string keys or list of two-item scalar pairs).url), unshadowed str/print/__builtins__; ordinary dotted ASCII LDH DNS hostname 2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH and no extra #. Native lowercase scheme/host, canonical port (lowercase https default omitted), raw dot-segment removal, case-preserved existing escapes, empty path retained, original query replaced; empty params removes query, nonempty dict of empty sequences yields '?'. params0..64 entries string keys <=256 UTF8 bytes, scalar str<=256 UTF8 bytes/signed64 int/bool/None or dict value one list/tuple0..16 scalars, <=256 emitted pairs and <=20000 bytes before form encoding; quote_plus, first key order/grouped duplicate list keys, bool lowercase, None empty, no lone surrogates, dynamic values, stored Request/URL, other fields/methods/options/client/transport/DNS/network/I/O/Python runtime"} if name == "httpx" else {}),
                 **({"required_use": 'Strict module-scope immediate URL(literal ordinary ASCII HTTPS str/bytes1..2048).scheme/host/port/target/origin.scheme/origin.host/origin.port or bytes(URL(...)); Request(literal GET str/bytes, same literal URL or direct inline URL(...)).method or .url same scalar projections or bytes(Request(...).url). Exact positional or exact named arguments url/method, public module/direct aliases, unshadowed bytes/print/__builtins__. Dotted ordinary LDH hostname2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH. Native lowercase scheme/host, canonical decimal port with explicit zero retained, absent port None, origin port defaults443 for zero or absent; case-preserved escapes and raw dot segments, only final segment semicolon parameters and fragment discarded, default slash, nonempty query retained. Ordinary bytes or int and immediate None (no stored None). No stored URL/Request/Origin, dynamically built URI, other methods/options, explicit pre-parsed components, headers/body/extensions, auth/connection/transport/DNS/network/I/O/Python runtime'} if name == "httpcore" else {}),
                 **({"required_use": 'Strict module-scope fresh immediate Connection(CLIENT).send(Request(method=literal GET,target=literal origin-form ASCII 1..2048,headers=literal list of 1..64 two-item list/tuple pairs[,http_version=literal 1.1])); literal str/bytes ASCII mixed, exact keyword Request, CLIENT contextual sentinel, public direct/module aliases. Target starts / not //, RFC3986 chars and valid %HH preserved verbatim/no fragment. Exactly one Host ordinary dotted LDH DNS name/no IDNA/IP/credentials, optional decimal port1..65535 1..5 digits preserved. Safe header name allowlist Host/Accept/Accept-Language/Accept-Encoding/User-Agent/X-Demo-[a-z0-9][a-z0-9-]{0,56} case-insensitive, names1..64 bytes; values0..4096 printable ASCII with internal SP/HTAB/no outer whitespace. Wire<=65536 bytes native GET request line, raw Host first, other names/case/value/order/duplicates preserved, CRLF and final blank line. Ordinary bytes result, unshadowed bytes/print/len/__builtins__. No stored Request/Connection/CLIENT, dynamic input, methods/options, body/framing/cookies/auth/protocol switching/state lifetime/transport/DNS/network/I/O/Python runtime'} if name == "h11" else {}),
+                **({"required_use": 'Strict module-scope immediate aiohttp.web.Response(text=literal UTF-8 Unicode str 0..65536 bytes[,status=literal ordinary nonbool int100..599]).status or .text; exact keywords in either order; default status200, default text/plain UTF-8; explicit import aiohttp.web (optional public alias), from aiohttp import web (optional public alias), or from aiohttp.web import Response (optional public alias). Native encodes UTF-8 body and projects decoded text or status; ordinary str/int result may be stored. No lone surrogates, positional/dynamic values, bare aiohttp package import, stored Response, other options/fields/setters/methods, headers/cookies, body payload dispatch, transport/socket/event loop/network/I/O/Python runtime'} if name == "aiohttp" else {}),
                 **({"required_use": 'Strict direct from geopy.distance import great_circle (optional public alias), module scope; immediate great_circle(two literal tuple/list coordinate pairs each containing finite ordinary int/float latitude +/-90, longitude +/-180).km/.kilometers/.m/.meters, no kwargs. Spherical stable atan2 formula, radius6371.009 km; absolute tolerance 1e-9 km or 1e-6 m and relative tolerance1e-12, positive zero preserved, no nonzero bit/text parity claim. No other methods, radius, altitude, normalization outside domain, dynamic inputs, bool/NaN/Inf, stored Distance, geocoding/network/Python runtime'} if name == "geopy" else {}),
                 **({"required_use": "Strict geojson Point integer lon +/-180 lat +/-90 literal tuple/list inside immediate Feature(geometry=Point(...),properties={'name':literal printable ASCII <=64 excluding quote/backslash}), exact default dumps. Immediate loads(canonical Feature str literal/name/dumps) projects type, geometry type, coordinate index 0/1 or properties name. Native canonical serializer and runtime parser reject malformed/noncanonical JSON. No other shapes/fields/options, float/dynamic coordinates, stored GeoJSON object, external runtime/I/O/network"} if name == "geojson" else {}),
                 **({"required_use": "Strict direct from geographiclib.geodesic import Geodesic (optional public alias), module scope; immediate Geodesic.WGS84.Inverse(four ordinary finite int/float literals lat1,lon1,lat2,lon2)['s12'], no kwargs. Coordinates lat +/-80, lon +/-180; same numeric longitude meridional WGS84 arc or both latitude zero with absolute longitude difference <=170 deg equatorial arc. Native Simpson 1024 intervals compensated meridional integration or A*delta_rad; distance m, abs_tol 1e-6 m or rel_tol 1e-12, coincident +0.0. No other geodesic pairs/wrapping/poles/antipodes, dynamic inputs, bool, NaN/Inf, stored dict, other keys/options/methods, Python runtime/external geodesic library/network"} if name == "geographiclib" else {}),
@@ -1504,6 +1506,7 @@ class Compiler:
         self.needs_httpx = False
         self.needs_httpcore = False
         self.needs_h11 = False
+        self.needs_aiohttp = False
         self.needs_geopy = False
         self.needs_geojson = False
         self.needs_geographiclib = False
@@ -1720,6 +1723,11 @@ class Compiler:
         bindings = []
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name == "aiohttp.web":
+                    bindings.append((alias,("aiohttp","<web>" if alias.asname else "<root>")))
+                    continue
+                if alias.name=="aiohttp" or alias.name.startswith("aiohttp."):
+                    self.error(alias,"aiohttp exposes explicit aiohttp.web.Response only")
                 if alias.name in ("urllib3","urllib3.util"):
                     bindings.append((alias,("urllib3","<util>" if alias.name=="urllib3.util" and alias.asname else "<root>")))
                     continue
@@ -1902,7 +1910,14 @@ class Compiler:
                 bindings.append((alias, (alias.name, None)))
         else:
             module = "." * node.level + (node.module or "")
-            if module == "h11":
+            if module in ("aiohttp","aiohttp.web"):
+                for alias in node.names:
+                    if module=="aiohttp" and alias.name=="web":bindings.append((alias,("aiohttp","<web>")))
+                    elif module=="aiohttp.web" and alias.name=="Response":bindings.append((alias,("aiohttp","Response")))
+                    else:self.error(alias,"aiohttp exposes explicit aiohttp.web.Response only")
+            elif module.startswith("aiohttp."):
+                self.error(node,"aiohttp exposes explicit aiohttp.web.Response only")
+            elif module == "h11":
                 for alias in node.names:
                     if alias.name not in ("Connection","Request","CLIENT"):
                         self.error(alias,"h11 exposes only fresh Connection(CLIENT).send(Request(...))")
@@ -2238,6 +2253,10 @@ class Compiler:
                 self.error(alias,"httpx imports need a public ASCII name not shadowing builtins")
             if binding[0] == "httpcore" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"httpcore imports need a public ASCII name not shadowing builtins")
+            if binding[0]=="aiohttp":
+                if alias.name=="aiohttp.web" and alias.asname is None:name="aiohttp"
+                if not self.public_record_name(name) or name in vars(builtins):
+                    self.error(alias,"aiohttp imports need a public ASCII name not shadowing builtins")
             if binding[0] == "h11" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"h11 imports need a public ASCII name not shadowing builtins")
             if binding[0] == "geopy" and (not self.public_record_name(name) or name in vars(builtins)):
@@ -2777,6 +2796,8 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("aiohttp","<web>") and node.attr=="Response":
+                    return "aiohttp","Response"
                 if binding==("urllib3","<util>") and node.attr=="parse_url":
                     return "urllib3","parse_url"
                 if binding==("rasterio","<transform>") and node.attr=="from_origin":
@@ -2809,6 +2830,10 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="web"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("aiohttp","<root>") and node.attr=="Response"):
+                return "aiohttp","Response"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="util"
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==("urllib3","<root>") and node.attr=="parse_url"):
@@ -3221,6 +3246,8 @@ class Compiler:
         if (isinstance(node,ast.Attribute) and isinstance(node.value,ast.Call)
                 and isinstance(node.value.func,ast.Attribute) and self.requests_constructor(node.value.func.value)):
             return self.requests_projection(node,scope)
+        if isinstance(node,ast.Attribute) and self.aiohttp_response(node.value):
+            return self.aiohttp_projection(node,scope)
         if isinstance(node,ast.Attribute) and self.urllib3_call(node.value):
             return self.urllib3_projection(node,scope)
         if isinstance(node,ast.Attribute) and (core:=self.httpcore_root(node)) is not None:
@@ -9578,6 +9605,35 @@ class Compiler:
         self.needs_urllib3=True
         return Value(kind,f"py_urllib3::{helper}({rust_string(url)}, py_urllib3::Field::{enum}, {self.location(node)})")
 
+    def aiohttp_response(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("aiohttp","Response")
+
+    def aiohttp_projection(self,node:ast.Attribute,scope:Scope)->Value:
+        invalid="aiohttp requires immediate Response(text=literal str[,status=literal int]).status or .text"
+        if scope.signature is not None:self.error(node,"aiohttp supports module scope only")
+        for name in ("str","int","print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"aiohttp requires unshadowed str/int/print and __builtins__")
+        ctor=node.value
+        keys={k.arg:k.value for k in ctor.keywords}
+        if node.attr not in ("status","text") or ctor.args or len(keys)!=len(ctor.keywords) or set(keys) not in ({"text"},{"text","status"}):
+            self.error(node,invalid)
+        t=keys["text"]
+        if not isinstance(t,ast.Constant) or type(t.value) is not str:
+            self.error(t,"aiohttp requires literal UTF-8 text")
+        try: size=len(t.value.encode("utf-8"))
+        except UnicodeEncodeError: self.error(t,"aiohttp rejects lone surrogate text")
+        if size>65536:self.error(t,"aiohttp text exceeds 65536 UTF-8 bytes")
+        status=200
+        if "status" in keys:
+            n=keys["status"]
+            if not isinstance(n,ast.Constant) or type(n.value) is not int or not 100<=n.value<=599:
+                self.error(n,"aiohttp requires literal integer status100..599")
+            status=n.value
+        self.needs_aiohttp=True
+        kind=Type.INT if node.attr=="status" else Type.STR
+        return Value(kind,f"py_aiohttp::{node.attr}({rust_string(t.value)}, {status}_i128, {self.location(node)})")
+
     def h11_connection(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("h11","Connection")
 
@@ -10071,6 +10127,8 @@ class Compiler:
         return Value(Type.PLOTNINE_MAPPING,f"py_plotnine::Mapping::new({rust_string(cols['x'])}, {rust_string(cols['y'])}, {self.location(node)})")
 
     def call(self, node: ast.Call, scope: Scope) -> Value:
+        if self.module_member(node.func)==("aiohttp","Response"):
+            self.error(node,"aiohttp requires immediate Response(text=literal str[,status=literal int]).status or .text")
         if isinstance(node.func,ast.Attribute) and self.h11_connection(node.func.value):
             return self.h11_send(node,scope)
         if self.module_member(node.func) in (("h11","Connection"),("h11","Request"),("h11","CLIENT")):
@@ -13051,6 +13109,8 @@ class Compiler:
                 self.error(node,"module annotations with httpx require unshadowed __annotations__")
             if any(mod == "httpcore" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with httpcore require unshadowed __annotations__")
+            if any(mod == "aiohttp" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with aiohttp require unshadowed __annotations__")
             if any(mod == "h11" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with h11 require unshadowed __annotations__")
             if any(mod == "geopy" for mod, _ in self.imports.values()):
@@ -15635,6 +15695,7 @@ class Compiler:
                                          (self.needs_httpx, "py_httpx", "httpx.rs"),
                                          (self.needs_httpcore, "py_httpcore", "httpcore.rs"),
                                          (self.needs_h11, "py_h11", "h11.rs"),
+                                         (self.needs_aiohttp, "py_aiohttp", "aiohttp.rs"),
                                          (self.needs_geopy, "py_geopy", "geopy.rs"),
                                          (self.needs_geojson, "py_geojson", "geojson.rs"),
                                          (self.needs_geographiclib, "py_geographiclib", "geographiclib.rs"),

@@ -6083,5 +6083,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 284,
+    "module": "aiohttp",
+    "filename": "284_aiohttp.py",
+    "expected_stdout": "Привет, Rust!\n200\n404\n",
+    "notes": "Локальная модель HTTP-ответа; литеральные text/status, только непосредственные поля, без сети.",
+    "fixture_requirements": [],
+    "first_api": "Immediate native Response literal text with status/text projections",
+    "distribution": "aiohttp",
+    "reference_version": "3.14.5",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 284,
+      "module": "aiohttp",
+      "source_sha256": "2ea82d9c1789a6361a845481ac1e24e67745573a272d90e22e574f6d8c41e6be",
+      "compiler_sha256": "2fc5ab5f873fd0dcaf9173c0a153c0ed4b5aece18703eebcba6420b91ee09aae",
+      "rust_sha256": "e5c55ad496debfade2aa14141255deecb9f0be2c4b0d19960b824a274b39ed4d",
+      "stdout_sha256": "99df25b369098233a32bc360ffc9af45edb0965b2f3a67d09a23dc1e31060f04",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]

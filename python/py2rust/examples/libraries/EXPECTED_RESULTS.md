@@ -3000,3 +3000,15 @@ b'https://example.invalid:443/a;b/c?x=%2f'
 b'GET /demo?x=1 HTTP/1.1\r\nHoSt: example.invalid:443\r\nX-Demo-Tag: one\r\nAccept: text/plain\r\nX-Demo-Tag: two\r\n\r\n'
 107
 ```
+
+## 284. aiohttp
+
+[284_aiohttp.py](284_aiohttp.py)
+
+Локальная модель HTTP-ответа; литеральные text/status, только непосредственные поля, без сети.
+
+```text
+Привет, Rust!
+200
+404
+```
