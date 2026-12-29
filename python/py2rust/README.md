@@ -6301,6 +6301,37 @@ print(trio.run(work, 3))  # 5
 
 Переводчик статически проверяет обычную именованную типизированную корутину верхнего уровня (0–4 обязательных позиционных int-параметра, имена до 64 ASCII-символов, не более 16 таких определений), 1–16 последовательных `await trio.sleep(0)` и терминальный `return`: литерал int в пределах ±1000000, имя параметра или параметр ± ограниченный литерал; для результата None допустим явный или неявный возврат. Прочие инструкции внутри корутины не поддерживаются. `run` принимает именно имя функции (не объект корутины), точное число позиционных литералов int ±1000000; без дополнительных параметров. Поддерживаются публичные импорты и псевдонимы, последовательные вызовы и обычные int / None результаты (без присваивания None). Нативный Rust Future действительно переводится из Pending в Ready за один self-wake на checkpoint, не более 17 poll за запуск. Без зависимостей Rust, таймеров, параллельных задач, вложенного запуска, отмены, доступа к event loop, других методов, сети, файлов или Python runtime. Эталон Trio 0.35.0 + CPython 3.12.16; только синтетические локальные тесты.
 
+## aiodns: только локальный тестовый канал для A-записей
+
+Точный профиль `aiodns==4.0.4`, `pycares==5.0.0`: этот намеренно ограниченный пример устанавливает подменный канал **до** создания DNSResolver. Никаких запросов к DNS, сокетов, произвольных Mock или стороннего исполняемого Python. Не поддерживает фактическое разрешение имён. Имя `.invalid`, 1–64 записей A/IN с каноническими IPv4 и TTL от 0 до 4294967295. Поддерживаются только точная структура ниже, литералы и порядок вывода; `query` устарел, поэтому предупреждение явно отключено в этом тестовом сценарии.
+
+```python
+import asyncio
+import aiodns
+import pycares
+import warnings
+from unittest.mock import Mock, patch
+
+async def demo():
+    channel = Mock()
+    channel.query.side_effect = lambda name, qtype, callback: callback(pycares.DNSResult([pycares.DNSRecord(name, pycares.QUERY_TYPE_A, pycares.QUERY_CLASS_IN, 60, pycares.ARecordData('192.0.2.1')), pycares.DNSRecord(name, pycares.QUERY_TYPE_A, pycares.QUERY_CLASS_IN, 4294967295, pycares.ARecordData('198.51.100.2'))], [], []), None)
+    with patch.object(aiodns.DNSResolver, "_make_channel", return_value=(False, channel)):
+        resolver = aiodns.DNSResolver()
+        result = await resolver.query('demo.invalid', "A")
+        print(len(result))
+        for record in result:
+            print(record.host, record.ttl)
+        await resolver.close()
+    channel.query.assert_called_once()
+    channel.cancel.assert_called_once()
+    channel.close.assert_called_once()
+
+warnings.simplefilter("ignore", DeprecationWarning)
+asyncio.run(demo())
+```
+
+Вывод: `2`, затем `192.0.2.1 60` и `198.51.100.2 4294967295`. Эталонный тест запрещает реальное создание `pycares.Channel` и исполняет настоящий `DNSResolver.query` через callback и Future. Rust хранит результат нативно, однократно возвращает готовый Future и закрывает локальный канал. Любая иная структура отклоняется до генерации. Конвертация не исполняет пользовательский Python.
+
 ## outcome: одноразовое извлечение результата
 
 ```python

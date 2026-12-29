@@ -720,6 +720,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "httpx": ModuleAdapter({}, {"Request": 2}),
     "httpcore": ModuleAdapter({}, {"Request": 2, "URL": 1}),
     "h11": ModuleAdapter({}, {"Connection": 1, "Request": 3}),
+    "aiodns": ModuleAdapter({}, {"DNSResolver": 1}),
     "outcome": ModuleAdapter({}, {"Value": 1, "Error": 1, "AlreadyUsedError": 1}),
     "aiosignal": ModuleAdapter({}, {"Signal": 1}),
     "aiohttp": ModuleAdapter({}, {"Response": 1}),
@@ -1071,6 +1072,7 @@ def capabilities() -> dict:
                 **({"required_use": TARFILE_REQUIRED_USE} if name == "tarfile" else {}),
                 **({"required_use": DOCTEST_REQUIRED_USE} if name == "doctest" else {}),
                 **({"required_use": WEAKREF_REQUIRED_USE} if name == "weakref" else {}),
+                **({"required_use": 'Fixed explicit whole-module offline fixture template (README), imports asyncio, aiodns, pycares, warnings, unittest.mock Mock/patch; async demo with Mock channel, callback delivering literal pycares DNSResult answer of 1..64 A/IN DNSRecord entries using callback name, canonical literal IPv4 and nonbool unsigned32 literal TTL, no authority or additional records; patch.object(DNSResolver, "_make_channel", return_value=(False, channel)) before resolver creation; one awaited query(literal bounded .invalid hostname, "A"), print length and all host/TTL pairs in order, await close and check mock query/cancel/close once; explicit deprecation warning suppression and asyncio.run(demo()). Native typed local one-shot channel and ready Future, no actual DNS, sockets, user Python runtime, arbitrary mocks, dynamic inputs or other methods/classes.'} if name == "aiodns" else {}),
                 **({"required_use": 'Strict whole module with only outcome imports and public distinct nonbuiltin ASCII names <=64, 1..16 named or immediate Value(one literal bounded signed nonbool int +/-1000000, printable ASCII str 0..128 bytes, bool or None) or Error(one named previously created ValueError or immediate ValueError(literal printable ASCII str 0..128 bytes)), simple named exception assignments. 1..32 direct zero-arg unwrap calls standalone or print(unwrap()), named or immediate container. Restricted try with one direct unwrap expression, exactly one named ValueError or outcome.AlreadyUsedError handler, 1..4 print(literal ASCII string), print(str(caught)) or print(caught is named original exception). Native owned Option<Result> consumed once; second unwrap AlreadyUsedError with empty message, captured ValueError identity through shared Rc, uncaught failures diagnose class/message and source position. No arbitrary exception/control flow, aliases/rebinding, data mutation, dynamic values, callbacks/send/asend/capture, I/O or Python runtime'} if name == "outcome" else {}),
                 **({"required_use": 'Strict whole module with only aiosignal/asyncio public nonbuiltin imports, exactly one top-level plain async def receiver(one required public int argument)->None, 1..8 operations limited to print(parameter or parameter +/- bounded signed integer literal) and await asyncio.sleep(literal integer 0), at least one print; no other callback body, decorators or dynamic code. One simple public named Signal(one positional literal printable ASCII owner 0..128 bytes), exactly one append(named receiver) before freeze/send, 0..16 zero-arg freezes and 1..16 direct asyncio.run(signal.send(one bounded nonbool signed literal integer -1000000..1000000)), optional print(run(...)) reports None; print one/two projections len(signal), signal.frozen. Native actual single stored callback, frozen flag, sequential awaited Rust Future; non-frozen send raises RuntimeError, repeat freeze idempotent. No aliases, additional receivers, arbitrary callback, arbitrary send values, dynamic dispatch, list mutation, executor concurrency, network/transport/files or Python runtime.'} if name == "aiosignal" else {}),
                 **({"required_use": "Strict named typed module-scope async def with 0..4 required positional int parameters, public distinct ASCII identifiers <=64, 1..16 direct await anyio.sleep(literal integer 0) statements and optional terminal return for None or required terminal bounded signed literal int / parameter / parameter + or - bounded signed literal int. No decorators/defaults/other statements/calls, unshadowed int/module builtins; at most 16 such definitions. anyio.run(function name, exact positional literal signed int args within +/-1000000[, backend='asyncio']) at module-level expressions only, no coroutine object, dynamic args or other options. Native single-task self-waking Rust Future, at most 17 polls; sequential runs, int result or None (no binding None); no stored coroutine, arbitrary await, timers, tasks, event loop access, cancellation, concurrency, other backends, I/O or Python runtime"} if name == "anyio" else {}),
@@ -11260,6 +11262,8 @@ class Compiler:
             if node not in self.sniffio_calls:self.error(node,"sniffio requires a validated bounded direct context lookup")
             self.needs_sniffio=self.needs_asyncio=True
             return Value(Type.STR,f"py_sniffio::current({self.location(node)})")
+        if binding == ("aiodns", "DNSResolver"):
+            self.error(node,"aiodns supports only the explicit bounded local Mock DNSResolver.query A-record fixture")
         if binding in (("outcome", "Value"), ("outcome", "Error"), ("outcome", "AlreadyUsedError")):
             self.error(node,"outcome requires a bounded module-scope literal unwrap workflow")
         if binding == ("aiosignal", "Signal"):
@@ -15873,7 +15877,77 @@ class Compiler:
         self.sniffio_calls=seen
         self.sniffio_runs=runs
 
+    def aiodns_fixture(self, tree: ast.Module, runtime: str) -> str | None:
+        # Recognize the explicit local mock workflow before registering its
+        # narrowly permitted fixture-only imports. No arbitrary Python is run.
+        aliases = set()
+        for entry in tree.body:
+            if isinstance(entry, ast.Import):
+                aliases.update(a.asname or a.name for a in entry.names if a.name == "aiodns")
+            elif isinstance(entry, ast.ImportFrom) and entry.module == "aiodns" and not entry.level:
+                aliases.update(a.asname or a.name for a in entry.names)
+        if not aliases or not any(isinstance(n,ast.Name) and isinstance(n.ctx,ast.Load) and n.id in aliases for n in ast.walk(tree)):
+            return None
+        err = "aiodns supports only the explicit bounded local Mock DNSResolver.query A-record fixture (see README)"
+        template = ast.parse('import asyncio\nimport aiodns\nimport pycares\nimport warnings\nfrom unittest.mock import Mock, patch\n\nasync def demo():\n    channel = Mock()\n    channel.query.side_effect = lambda name, qtype, callback: callback(pycares.DNSResult([RECORDS], [], []), None)\n    with patch.object(aiodns.DNSResolver, "_make_channel", return_value=(False, channel)):\n        resolver = aiodns.DNSResolver()\n        result = await resolver.query(HOST, "A")\n        print(len(result))\n        for record in result:\n            print(record.host, record.ttl)\n        await resolver.close()\n    channel.query.assert_called_once()\n    channel.cancel.assert_called_once()\n    channel.close.assert_called_once()\n\nwarnings.simplefilter("ignore", DeprecationWarning)\nasyncio.run(demo())\n')
+        entries = self.strip_docstring(tree.body)
+        try:
+            fn = entries[5]
+            records = fn.body[1].value.body.args[0].args[0]
+            query = fn.body[2].body[1].value.value
+            host = query.args[0]
+        except (AttributeError, IndexError, TypeError):
+            self.error(tree,err)
+        if not isinstance(records,ast.List) or not 1<=len(records.elts)<=64:
+            self.error(records,"aiodns fixture requires 1..64 A records")
+        if not isinstance(host,ast.Constant) or type(host.value) is not str:
+            self.error(host,err)
+        name=host.value
+        if len(name)>253 or not name.endswith(".invalid") or not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?",s) for s in name.split(".")):
+            self.error(host,"aiodns fixture hostname must be bounded and end in .invalid")
+        pairs=[]
+        record_template=ast.parse("pycares.DNSRecord(name, pycares.QUERY_TYPE_A, pycares.QUERY_CLASS_IN, TTL, pycares.ARecordData(IP))",mode="eval").body
+        for record in records.elts:
+            if not isinstance(record,ast.Call) or len(record.args)!=5 or record.keywords:
+                self.error(record,err)
+            ttl, data = record.args[3:]
+            if not isinstance(ttl,ast.Constant) or type(ttl.value) is not int or not 0<=ttl.value<=4294967295:
+                self.error(ttl,"aiodns TTL requires unsigned 32-bit integer")
+            if not isinstance(data,ast.Call) or len(data.args)!=1 or data.keywords:
+                self.error(data,err)
+            ip=data.args[0]
+            if not isinstance(ip,ast.Constant) or type(ip.value) is not str:
+                self.error(ip,"aiodns requires canonical IPv4")
+            parts=ip.value.split(".")
+            if len(parts)!=4 or not all(re.fullmatch(r"0|[1-9][0-9]{0,2}",p) and int(p)<=255 for p in parts):
+                self.error(ip,"aiodns requires canonical IPv4")
+            record.args[3]=ast.Name(id="TTL",ctx=ast.Load())
+            data.args[0]=ast.Name(id="IP",ctx=ast.Load())
+            if ast.dump(record)!=ast.dump(record_template):self.error(record,err)
+            pairs.append(f"({rust_string(ip.value)}, {ttl.value}_u64)")
+        records.elts=[ast.Name(id="RECORDS",ctx=ast.Load())]
+        query.args[0]=ast.Name(id="HOST",ctx=ast.Load())
+        if ast.dump(ast.Module(body=entries,type_ignores=tree.type_ignores))!=ast.dump(template):
+            self.error(tree,err)
+        # Template matches exactly: fixture channel is installed before DNSResolver
+        # construction, then exactly one query and close. Rust has no actual DNS.
+        loc=self.location(host)
+        source_literal=rust_string(self.source_path.name.encode("utf-8","backslashreplace").decode())
+        native=Path(__file__).with_name("native").joinpath("aiodns.rs").read_text(encoding="utf-8").rstrip()
+        return "\n".join([f"// Generated by py2rust {VERSION}. No Python runtime is needed.",
+            "#![allow(dead_code, unused_mut, unused_assignments, unused_variables, unused_parens, unreachable_code)]", "",
+            f"const PY_SOURCE: &str = {source_literal};", "fn main() {",
+            f"    let mut channel = py_aiodns::FakeChannel::from_records(&[{', '.join(pairs)}], {loc});",
+            f"    let result = py_aiodns::complete(channel.query({rust_string(name)}, {loc}), {loc});",
+            '    println!("{}", result.len());',
+            '    for record in result { println!("{} {}", record.host, record.ttl); }',
+            f"    channel.close({loc});", f"    channel.check({loc});", "}", runtime.rstrip(),
+            "mod py_aiodns {", native, "}", ""])
+
     def compile(self, tree: ast.Module, runtime: str) -> str:
+        aiodns_source = self.aiodns_fixture(tree,runtime)
+        if aiodns_source is not None:
+            return aiodns_source
         main_nodes: list[ast.stmt] = []
         entries = self.strip_docstring(tree.body)
         if any((isinstance(n, ast.Import) and any(a.name == "typer" for a in n.names))

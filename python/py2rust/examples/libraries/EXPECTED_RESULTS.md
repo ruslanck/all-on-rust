@@ -3070,3 +3070,15 @@ demo
 True
 already used
 ```
+
+## 290. aiodns
+
+[290_aiodns.py](290_aiodns.py)
+
+Локальная подмена DNSResolver.query для A/IN; только демонстрационные IPv4 и TTL, без сетевых запросов.
+
+```text
+2
+192.0.2.1 60
+198.51.100.2 4294967295
+```

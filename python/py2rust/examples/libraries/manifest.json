@@ -6215,5 +6215,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 290,
+    "module": "aiodns",
+    "filename": "290_aiodns.py",
+    "expected_stdout": "2\n192.0.2.1 60\n198.51.100.2 4294967295\n",
+    "notes": "Локальная подмена DNSResolver.query для A/IN; только демонстрационные IPv4 и TTL, без сетевых запросов.",
+    "fixture_requirements": [],
+    "first_api": "Local fake DNSResolver.query A/IN; typed native ready result",
+    "distribution": "aiodns",
+    "reference_version": "4.0.4",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 290,
+      "module": "aiodns",
+      "source_sha256": "fc531383b5f9c725e430848b536ba67acb9906ad609d13c2c911323549ffb7f8",
+      "compiler_sha256": "cd77b610e4df58b6ce0ecd4c0515bf8a0b2f4de70a943144af2ee5c5c2ba519a",
+      "rust_sha256": "9deb404176a386927949aae6479a634d51770fd7a33e59a321dc408c91fe29bb",
+      "stdout_sha256": "39d31a219c7e8147f9bb300e93d6063922485d9ca02359da82510e6af5e620de",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
