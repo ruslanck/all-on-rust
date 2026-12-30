@@ -3140,3 +3140,14 @@ text/html; charset=utf-8
 [1, 3]
 []
 ```
+
+## 296. django
+
+[296_django.py](296_django.py)
+
+ASCII-строки до 65536 байт; только allow_unicode=False. Другие API Django не поддерживаются.
+
+```text
+hello-world-2026
+a_b
+```

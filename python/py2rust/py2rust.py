@@ -704,6 +704,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "dask": ModuleAdapter({}, {"delayed": 1}),
     "joblib": ModuleAdapter({}, {"Parallel": 0, "delayed": 1}),
     "seaborn": ModuleAdapter({}, {"color_palette": 1}),
+    "django": ModuleAdapter({}, {"slugify": 1}),
     "werkzeug": ModuleAdapter({}, {"MultiDict": 1}),
     "plotly": ModuleAdapter({}, {"Scatter": 0}),
     "bokeh": ModuleAdapter({}, {"ColumnDataSource": 1}),
@@ -1058,6 +1059,7 @@ def capabilities() -> dict:
                 **({"required_use": MULTIDICT_REQUIRED_USE} if name == "multidict" else {}),
                 **({"required_use": 'Strict module-scope immediate dns.name.from_text(one positional literal printable ASCII str 1..1024 bytes with explicit final unescaped dot).to_text() zero args; only explicit import dns.name (module or alias), from dns import name or from dns.name import from_text (aliases allowed). Root dot supported, no middle empty labels, decoded label 1..63 octets and total wire length including length octets and root <=255. Backslash quotes one nondigit byte or exactly three decimal digits 000..255; case preserved, default canonical escaping of special characters and nonprintable octets, ordinary str output. Native local parse/format, malformed absolute name rejected with class/message and source location. No relative/origin/IDNA/raw bytes/dynamic arguments, other methods/options/stored Name, DNS packets/queries/network/I/O or Python runtime'} if name == "dns" else {}),
                 **({"required_use": 'Strict module-scope immediate MultiDict(one positional inline list/tuple of 0..4096 literal str/i128 pairs).getlist(one positional literal str key); each pair list/tuple of exactly two items, Unicode UTF-8 keys 0..256 bytes, ordinary signed i128 integer literals, nonbool. Fresh ordinary list[int], duplicate matches in order, missing key yields empty list. Explicit werkzeug.datastructures imports/public aliases. No dynamic input, saved MultiDict, type conversion, dictionary mutation, other methods, HTTP/network/I/O or Python runtime'} if name == "werkzeug" else {}),
+                **({"required_use": 'Strict module-scope django.utils.text.slugify(one positional literal ASCII str 0..65536 bytes[, literal False positional or allow_unicode=False]); native ASCII lowercase, remove non-word/non-whitespace/non-hyphen bytes, preserve underscores, collapse runs of hyphens and Python ASCII whitespace including 0x1c..0x1f, strip leading/trailing - and _. Explicit django.utils.text imports/public aliases. Ordinary str result. No Unicode inputs/normalization, allow_unicode=True, dynamic arguments, other Django API, ORM, HTTP, network/I/O or Python runtime'} if name == "django" else {}),
                 **({"required_use": FROZENDICT_REQUIRED_USE} if name == "frozendict" else {}),
                 **({"required_use": IMMUTABLES_REQUIRED_USE} if name == "immutables" else {}),
                 **({"required_use": 'HashTrieMap() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins, all pairs evaluated once in order; positional insert(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, membership, mutation or other APIs'} if name == "rpds" else {}),
@@ -1520,6 +1522,7 @@ class Compiler:
         self.needs_dask = False
         self.needs_joblib = False
         self.needs_seaborn = False
+        self.needs_django = False
         self.needs_werkzeug = False
         self.needs_plotly = False
         self.needs_bokeh = False
@@ -1823,6 +1826,11 @@ class Compiler:
                     continue
                 if alias.name == "bokeh":
                     self.error(alias, "import the supported bokeh.models submodule explicitly")
+                if alias.name=="django.utils.text":
+                    bindings.append((alias,("django","<text>" if alias.asname else "<root>")))
+                    continue
+                if alias.name=="django" or alias.name.startswith("django."):
+                    self.error(alias,"django requires explicit django.utils.text imports")
                 if alias.name=="werkzeug.datastructures":
                     bindings.append((alias,("werkzeug","<datastructures>" if alias.asname else "<root>")))
                     continue
@@ -2169,6 +2177,13 @@ class Compiler:
                     if alias.name != "ColumnDataSource":
                         self.error(alias,"bokeh.models exposes only ColumnDataSource")
                     bindings.append((alias,("bokeh","ColumnDataSource")))
+            elif module in ("django.utils","django.utils.text"):
+                for alias in node.names:
+                    if module=="django.utils" and alias.name=="text":bindings.append((alias,("django","<text>")))
+                    elif module=="django.utils.text" and alias.name=="slugify":bindings.append((alias,("django","slugify")))
+                    else:self.error(alias,"django exposes only utils.text.slugify")
+            elif module=="django" or module.startswith("django."):
+                self.error(node,"django exposes only utils.text.slugify")
             elif module in ("werkzeug","werkzeug.datastructures"):
                 for alias in node.names:
                     if module=="werkzeug" and alias.name=="datastructures":bindings.append((alias,("werkzeug","<datastructures>")))
@@ -2367,6 +2382,10 @@ class Compiler:
                 self.error(alias,"bokeh imports need a public ASCII name not shadowing builtins")
             if binding == PLOTLY_PACKAGE:
                 name = "plotly"
+            if binding[0]=="django":
+                if alias.name=="django.utils.text" and alias.asname is None:name="django"
+                if not self.public_record_name(name) or name in vars(builtins):
+                    self.error(alias,"django imports require public nonbuiltin aliases")
             if binding[0]=="werkzeug":
                 if alias.name=="werkzeug.datastructures" and alias.asname is None:name="werkzeug"
                 if not self.public_record_name(name) or name in vars(builtins):
@@ -3036,6 +3055,8 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("django","<text>") and node.attr=="slugify":
+                    return "django","slugify"
                 if binding==("werkzeug","<datastructures>") and node.attr=="MultiDict":
                     return "werkzeug","MultiDict"
                 if binding==("dns","<name>") and node.attr=="from_text":
@@ -3074,6 +3095,11 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="text"
+                    and isinstance(receiver.value,ast.Attribute) and receiver.value.attr=="utils"
+                    and isinstance(receiver.value.value,ast.Name)
+                    and self.imports.get(receiver.value.value.id)==("django","<root>") and node.attr=="slugify"):
+                return "django","slugify"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="datastructures"
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==("werkzeug","<root>") and node.attr=="MultiDict"):
@@ -9175,6 +9201,25 @@ class Compiler:
             self.error(key,"bokeh projection requires a literal existing column name")
         return Value(Type.INT_LIST,f"py_bokeh::column({args}, {rust_string(key.value)}, {self.location(ctor)})")
 
+    def django_slugify(self,node:ast.Call,scope:Scope)->Value:
+        invalid="django requires module-scope slugify(literal ASCII str[, allow_unicode=False])"
+        if scope.signature is not None or not 1<=len(node.args)<=2 or len(node.keywords)>1:
+            self.error(node,invalid)
+        if len(node.args)==2:
+            opt=node.args[1]
+            if node.keywords or not isinstance(opt,ast.Constant) or opt.value is not False:self.error(node,invalid)
+        elif node.keywords:
+            kw=node.keywords[0]
+            if kw.arg!="allow_unicode" or not isinstance(kw.value,ast.Constant) or kw.value.value is not False:self.error(node,invalid)
+        arg=node.args[0]
+        if not isinstance(arg,ast.Constant) or type(arg.value) is not str or len(arg.value)>65536 or not arg.value.isascii():
+            self.error(arg,"django slugify requires literal ASCII str of 0..65536 bytes")
+        for name in ("print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"django slugify requires unshadowed print and __builtins__")
+        self.needs_django=True
+        return Value(Type.STR,f"py_django::slugify({rust_string(arg.value)}, {self.location(node)})")
+
     def werkzeug_constructor(self,node:ast.AST)->bool:
         return isinstance(node,ast.Call) and self.module_member(node.func)==("werkzeug","MultiDict")
 
@@ -10453,6 +10498,8 @@ class Compiler:
             self.error(node,"FastAPI requires a complete bounded local GET /hello workflow")
         if self.module_member(node.func)==("starlette","PlainTextResponse"):
             self.error(node,"Starlette requires a complete bounded local ASGI response workflow")
+        if self.module_member(node.func)==("django","slugify"):
+            return self.django_slugify(node,scope)
         if isinstance(node.func,ast.Attribute) and self.werkzeug_constructor(node.func.value):
             return self.werkzeug_getlist(node,scope)
         if self.werkzeug_constructor(node):
@@ -13466,6 +13513,8 @@ class Compiler:
                 self.error(node,"module annotations with httpx require unshadowed __annotations__")
             if any(mod == "httpcore" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with httpcore require unshadowed __annotations__")
+            if any(mod == "django" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with django require unshadowed __annotations__")
             if any(mod == "werkzeug" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with werkzeug require unshadowed __annotations__")
             if any(mod == "dns" for mod, _ in self.imports.values()):
@@ -16692,6 +16741,7 @@ class Compiler:
                                          (self.needs_dask, "py_dask", "dask.rs"),
                                          (self.needs_joblib, "py_joblib", "joblib.rs"),
                                          (self.needs_seaborn, "py_seaborn", "seaborn.rs"),
+                                         (self.needs_django, "py_django", "django.rs"),
                                          (self.needs_werkzeug, "py_werkzeug", "werkzeug.rs"),
                                          (self.needs_plotly, "py_plotly", "plotly.rs"),
                                          (self.needs_bokeh, "py_bokeh", "bokeh.rs"),

@@ -8674,3 +8674,17 @@ print(MultiDict([("item", 7)]).getlist("missing"))
 Поддерживаются только немедленные вызовы верхнего уровня: 0..4096 литеральных пар (list/tuple), ключи Unicode UTF-8 до 256 байт (включая пустую строку), обычные signed i128 целые (не bool), один позиционный литеральный ключ getlist. Импорты: `from werkzeug.datastructures import MultiDict`, `import werkzeug.datastructures`, `import werkzeug.datastructures as D`, `from werkzeug import datastructures as D` с публичными псевдонимами. Нет сохранённого объекта MultiDict, type-конвертации, динамического ввода, мутации словаря, других методов, HTTP, файлов, сети или Python runtime. Результат — независимый свежий список, допускающий уже реализованные операции обычного списка целых.
 
 Эталон: официальный Werkzeug 3.1.9 wheel SHA-256 `6392e50c78460ba618e5b21f08a71f59c99ce99cdc6cf6e3dd7e6ccca8754fab`; MarkupSafe 3.0.3 CPython 3.12 x86-64 wheel SHA-256 `d6dd0be5b5b189d31db7cda48b91d7e0a9795f31430b7f271219ab30f1d3ac9d`, 74 проверенных файла. Полные проверки ограниченного сценария: `tests/werkzeug_conformance.py`.
+
+## Django: локальная ASCII-утилита slugify
+
+~~~python
+from django.utils.text import slugify
+print(slugify("  Hello, World -- 2026!  ", allow_unicode=False))
+print(slugify("__A_B__"))
+~~~
+
+Результат: `hello-world-2026` и `a_b`. Нативная функция Rust удаляет ASCII-символы, не относящиеся к буквам, цифрам, подчёркиванию, пробельным символам или дефису, переводит ASCII-буквы в нижний регистр, объединяет пробелы/дефисы и удаляет крайние дефисы и подчёркивания. Точно учитываются ASCII-разделители Python `\s` (включая 0x1c..0x1f).
+
+Поддерживаются только литеральные ASCII-строки размером 0..65536 байт, без параметра allow_unicode либо с буквальным False (позиционно или keyword), верхний уровень. Поддержаны явные импорты `django.utils.text` (с публичным ASCII псевдонимом или без), `from django.utils import text`, `from django.utils.text import slugify`. Результат — обычный `str`. Нет Unicode-нормализации/транслитерации, allow_unicode=True, произвольных объектов, динамических аргументов, других API Django, ORM, HTTP-сервера, Python runtime, файлов или сети.
+
+Эталон: официальный Django 5.2.20 wheel (ветвь документации 5.2) и зафиксированные зависимости CPython 3.12.16; SHA-256 и сравнение эталона с собранным Rust: `tests/django_conformance.py`.

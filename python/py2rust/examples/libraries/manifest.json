@@ -6347,5 +6347,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 296,
+    "module": "django",
+    "filename": "296_django.py",
+    "expected_stdout": "hello-world-2026\na_b\n",
+    "notes": "ASCII-строки до 65536 байт; только allow_unicode=False. Другие API Django не поддерживаются.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native ASCII django.utils.text.slugify(literal str, allow_unicode=False)",
+    "distribution": "Django",
+    "reference_version": "5.2.20",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 296,
+      "module": "django",
+      "source_sha256": "9ee61de225c6f087d528debb3ec381dd1706637b86c32e1449fe8af30582226e",
+      "compiler_sha256": "e9263318ea5c542635caef727908e5457bf3e4f6f1de443e5396d885eb467ce8",
+      "rust_sha256": "ff60c37aee7c661ab8a683515695afe1bd01662393fbc0fbeeae4da84fef9a18",
+      "stdout_sha256": "1a9b16af6a5e4efbd14f674f282be295f83bdfccbd710b2516a8fd8da91d70f1",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
