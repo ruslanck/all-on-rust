@@ -727,6 +727,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "aiosignal": ModuleAdapter({}, {"Signal": 1}),
     "dns": ModuleAdapter({}, {"from_text": 1}),
     "fastapi": ModuleAdapter({}, {"FastAPI": 1}),
+    "asgiref": ModuleAdapter({}, {"Local": 1}),
     "flask": ModuleAdapter({}, {"Flask": 1}),
     "starlette": ModuleAdapter({}, {"PlainTextResponse": 1}),
     "aiohttp": ModuleAdapter({}, {"Response": 1}),
@@ -984,6 +985,7 @@ def capabilities() -> dict:
                 **({"required_use": 'Strict module-scope immediate URL(literal ordinary ASCII HTTPS str/bytes1..2048).scheme/host/port/target/origin.scheme/origin.host/origin.port or bytes(URL(...)); Request(literal GET str/bytes, same literal URL or direct inline URL(...)).method or .url same scalar projections or bytes(Request(...).url). Exact positional or exact named arguments url/method, public module/direct aliases, unshadowed bytes/print/__builtins__. Dotted ordinary LDH hostname2+ labels/no IDNA/IP/credentials, optional decimal port0..65535 1..8 digits, bounded RFC3986 path/query/fragment with valid %HH. Native lowercase scheme/host, canonical decimal port with explicit zero retained, absent port None, origin port defaults443 for zero or absent; case-preserved escapes and raw dot segments, only final segment semicolon parameters and fragment discarded, default slash, nonempty query retained. Ordinary bytes or int and immediate None (no stored None). No stored URL/Request/Origin, dynamically built URI, other methods/options, explicit pre-parsed components, headers/body/extensions, auth/connection/transport/DNS/network/I/O/Python runtime'} if name == "httpcore" else {}),
                 **({"required_use": 'Strict module-scope fresh immediate Connection(CLIENT).send(Request(method=literal GET,target=literal origin-form ASCII 1..2048,headers=literal list of 1..64 two-item list/tuple pairs[,http_version=literal 1.1])); literal str/bytes ASCII mixed, exact keyword Request, CLIENT contextual sentinel, public direct/module aliases. Target starts / not //, RFC3986 chars and valid %HH preserved verbatim/no fragment. Exactly one Host ordinary dotted LDH DNS name/no IDNA/IP/credentials, optional decimal port1..65535 1..5 digits preserved. Safe header name allowlist Host/Accept/Accept-Language/Accept-Encoding/User-Agent/X-Demo-[a-z0-9][a-z0-9-]{0,56} case-insensitive, names1..64 bytes; values0..4096 printable ASCII with internal SP/HTAB/no outer whitespace. Wire<=65536 bytes native GET request line, raw Host first, other names/case/value/order/duplicates preserved, CRLF and final blank line. Ordinary bytes result, unshadowed bytes/print/len/__builtins__. No stored Request/Connection/CLIENT, dynamic input, methods/options, body/framing/cookies/auth/protocol switching/state lifetime/transport/DNS/network/I/O/Python runtime'} if name == "h11" else {}),
                 **({"required_use": "Strict whole-module local FastAPI workflow: import asyncio then explicit from fastapi import FastAPI (public alias optional), one zero-argument constructor, one @app.get('/hello') named zero-argument async def returning literal flat dict of 0..32 unique UTF-8 string keys <=256 bytes, string values <=4096 bytes, aggregate text <=8192 bytes, signed64 nonbool integers, bool or None. Named zero-arg receive callback pass or raise RuntimeError('receive must not run'), named one-arg send callback exactly print(message) and zero to two await asyncio.sleep(0), 1..32 direct asyncio.run(app(exact synthetic HTTP GET /hello scope with empty headers and query_string,receive,send)). Native static route dispatch invokes async handler and sends ordered start/body, compact UTF-8 JSON, exact content-length/content-type application/json, omits case-sensitive _sa-prefixed keys matching sqlalchemy_safe encoder; no actual server/network, other routes/methods, dependency injection, dynamic inputs, arbitrary callbacks, other APIs or Python runtime."} if name == "fastapi" else {}),
+                **({"required_use": 'Strict whole-module single synchronous context; explicit from asgiref.local import Local (public alias optional), 1..8 named Local() constructors with optional one literal bool positional or thread_critical keyword; up to 32 public nonbuiltin variable names, aliases/rebinding share or replace instance via named assignment; 1..128 statements, attribute assignment on known instance with public ASCII name 1..64 bytes (32 fields per instance), literal signed i128 int, bool, None or valid UTF-8 str 0..4096 bytes; 1..64 print calls each 1..8 previously assigned local fields, no kwargs. Native Rc<RefCell> state and independent instances, overwritten fields, alias identity, literal scalar projections. Missing fields are rejected statically (default Python error includes object address); no deletion, arbitrary dynamic data, thread/task propagation, other APIs, network/I/O or Python runtime.'} if name == "asgiref" else {}),
                 **({"required_use": "Strict whole-module local Flask test-client workflow: one explicit import flask [as alias] or from flask import Flask [as alias], one named app=Flask(__name__), 1..8 distinct public unannotated no-parameter def handlers with exactly one @app.get(literal static path) and a single literal UTF-8 string return (0..65536 bytes); paths '/' or ASCII '/[A-Za-z0-9][A-Za-z0-9_-]{0,62}' excluding '/static'. One named client=app.test_client(), 1..16 named response=client.get(literal registered path), 1..64 print projections on prior named responses: .status_code, .status, .headers[literal ASCII case-insensitive Content-Type or Content-Length], .get_data(as_text=True). All registered routes requested, all responses projected, unique nonbuiltin names, handler name static excluded (Flask reserves endpoint), no other statements/imports. Native checked static route table and actual local handler dispatch, UTF-8 body, status 200 / 200 OK, text/html; charset=utf-8, byte content length. No missing/unregistered route, query strings, variables/parameters, arbitrary Python callbacks, real server/network/I/O or Python runtime."} if name == "flask" else {}),
                 **({"required_use": "Strict whole-module local HTTP ASGI workflow using explicit from starlette.responses import PlainTextResponse (public alias optional), asyncio import, exactly two plain named unannotated local async callbacks: receive() with pass or raise RuntimeError('receive must not run'), send(message) with exactly one print(message) and zero to two direct await asyncio.sleep(0) checkpoints. 1..16 direct or named PlainTextResponse(one positional valid UTF-8 literal str 0..65536 bytes[,status_code=ordinary literal int 100..599]); 1..32 direct asyncio.run(response({'type':'http'},receive,send)) calls; all named responses must be dispatched, no other statements or imports. Native ordered typed start/body events, default content-length except <200/204/304, content-type text/plain; charset=utf-8, Python bytes repr, awaited separate callback sends and no receive. No headers customization, bytes content argument, non-HTTP scopes, other callbacks or projections, event loop concurrency, network/I/O or Python runtime."} if name == "starlette" else {}),
                 **({"required_use": 'Strict module-scope immediate aiohttp.web.Response(text=literal UTF-8 Unicode str 0..65536 bytes[,status=literal ordinary nonbool int100..599]).status or .text; exact keywords in either order; default status200, default text/plain UTF-8; explicit import aiohttp.web (optional public alias), from aiohttp import web (optional public alias), or from aiohttp.web import Response (optional public alias). Native encodes UTF-8 body and projects decoded text or status; ordinary str/int result may be stored. No lone surrogates, positional/dynamic values, bare aiohttp package import, stored Response, other options/fields/setters/methods, headers/cookies, body payload dispatch, transport/socket/event loop/network/I/O/Python runtime'} if name == "aiohttp" else {}),
@@ -1767,6 +1769,8 @@ class Compiler:
                     continue
                 if alias.name=="dns" or alias.name.startswith("dns."):
                     self.error(alias,"dnspython exposes only explicit dns.name.from_text(...).to_text()")
+                if alias.name=="asgiref" or alias.name.startswith("asgiref."):
+                    self.error(alias,"asgiref requires explicit from asgiref.local import Local")
                 if alias.name=="starlette" or alias.name.startswith("starlette."):
                     self.error(alias,"Starlette requires explicit from starlette.responses import PlainTextResponse")
                 if alias.name == "aiohttp.web":
@@ -1979,6 +1983,12 @@ class Compiler:
                     bindings.append((alias,("fastapi","FastAPI")))
             elif module.startswith("fastapi."):
                 self.error(node,"FastAPI exposes only explicit from fastapi import FastAPI")
+            elif module=="asgiref.local":
+                for alias in node.names:
+                    if alias.name!="Local":self.error(alias,"asgiref exposes only Local")
+                    bindings.append((alias,("asgiref","Local")))
+            elif module=="asgiref" or module.startswith("asgiref."):
+                self.error(node,"asgiref requires explicit from asgiref.local import Local")
             elif module=="starlette.responses":
                 for alias in node.names:
                     if alias.name!="PlainTextResponse":self.error(alias,"Starlette exposes only PlainTextResponse")
@@ -2348,6 +2358,8 @@ class Compiler:
                     self.error(alias,"dnspython imports need a public ASCII name not shadowing builtins")
             if binding[0]=="fastapi" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"FastAPI imports require public nonbuiltin aliases")
+            if binding[0]=="asgiref" and (not self.public_record_name(name) or name in vars(builtins)):
+                self.error(alias,"asgiref imports require public nonbuiltin aliases")
             if binding[0]=="starlette" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"Starlette imports require public nonbuiltin aliases")
             if binding[0]=="aiohttp":
@@ -11454,6 +11466,8 @@ class Compiler:
             if node not in self.sniffio_calls:self.error(node,"sniffio requires a validated bounded direct context lookup")
             self.needs_sniffio=self.needs_asyncio=True
             return Value(Type.STR,f"py_sniffio::current({self.location(node)})")
+        if binding == ("asgiref", "Local"):
+            self.error(node,"asgiref Local requires the complete bounded single synchronous context workflow")
         if binding == ("flask", "Flask"):
             self.error(node,"Flask requires the complete bounded static GET route and local test-client workflow")
         if binding == ("aiodns", "DNSResolver"):
@@ -16257,6 +16271,86 @@ class Compiler:
             "#![allow(dead_code, unused_mut, unused_assignments, unused_variables, unused_parens, unreachable_code)]", "",
             f"const PY_SOURCE: &str = {source_literal};",*funcs,"fn main() {",*out,"}",runtime.rstrip(),"mod py_flask {",native,"}",""])
 
+    def asgiref_fixture(self, tree: ast.Module, runtime: str) -> str | None:
+        aliases=set()
+        for entry in tree.body:
+            if isinstance(entry,ast.ImportFrom) and not entry.level and entry.module=="asgiref.local":
+                aliases.update(a.asname or a.name for a in entry.names)
+        if not aliases or not any(isinstance(n,ast.Name) and isinstance(n.ctx,ast.Load) and n.id in aliases for n in ast.walk(tree)):
+            return None
+        err="asgiref Local requires the complete bounded single synchronous context workflow"
+        entries=self.strip_docstring(tree.body)
+        def name(n,s):return isinstance(n,ast.Name) and n.id==s
+        def public(s):return self.public_record_name(s) and len(s)<=64 and s not in vars(builtins) and s not in INTRINSICS
+        if len(entries)<4 or len(entries)>129 or tree.type_ignores:self.error(tree,err)
+        imp=entries[0]
+        if (not isinstance(imp,ast.ImportFrom) or imp.level or imp.module!="asgiref.local" or len(imp.names)!=1
+                or imp.names[0].name!="Local" or not public(alias:=imp.names[0].asname or "Local")):self.error(imp,err)
+        names={};fields=[];out=[];writes=0;reads=0;prints=0
+        def field(node):
+            if (not isinstance(node,ast.Attribute) or not isinstance(n:=node.value,ast.Name) or n.id not in names
+                    or not self.public_record_name(node.attr) or len(node.attr)>64):self.error(node,err)
+            return names[n.id], n.id, node.attr
+        def literal(v):
+            k=v.value if isinstance(v,ast.Constant) else None
+            if isinstance(v,ast.UnaryOp) and isinstance(v.op,(ast.UAdd,ast.USub)) and isinstance(v.operand,ast.Constant) and type(v.operand.value) is int:
+                k=v.operand.value if isinstance(v.op,ast.UAdd) else -v.operand.value
+            elif not isinstance(v,ast.Constant):self.error(v,err)
+            if type(k) is bool:return "py_asgiref::LocalValue::Bool("+("true" if k else "false")+")"
+            if type(k) is int:
+                if not -(1<<127)<=k<(1<<127):self.error(v,"Local integer requires signed i128 range")
+                return f"py_asgiref::LocalValue::Int({k}_i128)"
+            if type(k) is str:
+                try:n=len(k.encode("utf-8"))
+                except UnicodeEncodeError:self.error(v,"Local string requires valid Unicode scalar values")
+                if n>4096:self.error(v,"Local string exceeds 4096 UTF-8 bytes")
+                return f"py_asgiref::LocalValue::Str({rust_string(k)}.to_owned())"
+            if k is None:return "py_asgiref::LocalValue::None"
+            self.error(v,err)
+        for stmt in entries[1:]:
+            if isinstance(stmt,ast.Assign) and len(stmt.targets)==1 and stmt.type_comment is None:
+                t=stmt.targets[0];v=stmt.value
+                if isinstance(t,ast.Name):
+                    if not public(t.id) or t.id==alias or (t.id not in names and len(names)>=32):self.error(t,err)
+                    rs=f"py_local_{t.id}"
+                    if isinstance(v,ast.Name) and v.id in names:
+                        old=names[v.id];out.append(f"    let {rs} = py_local_{v.id}.clone();");names[t.id]=old
+                        continue
+                    if (not isinstance(v,ast.Call) or not name(v.func,alias) or len(v.args)>1 or len(v.keywords)>1
+                            or (v.args and v.keywords) or len(fields)>=8):self.error(v,err)
+                    critical=False
+                    if v.args or v.keywords:
+                        if v.keywords and v.keywords[0].arg!="thread_critical":self.error(v,err)
+                        b=v.args[0] if v.args else v.keywords[0].value
+                        if not isinstance(b,ast.Constant) or type(b.value) is not bool:self.error(b,err)
+                        critical=b.value
+                    names[t.id]=len(fields);fields.append(set())
+                    out.append(f"    let {rs} = py_asgiref::Local::new({'true' if critical else 'false'});")
+                    continue
+                if isinstance(t,ast.Attribute):
+                    i,obj,key=field(t)
+                    if key not in fields[i] and len(fields[i])>=32:self.error(t,"Local allows at most 32 fields per instance")
+                    expr=literal(v);fields[i].add(key);writes+=1
+                    out.append(f"    py_local_{obj}.put({rust_string(key)}, {expr}, {self.location(t)});")
+                    continue
+                self.error(t,err)
+            if (not isinstance(stmt,ast.Expr) or not isinstance(c:=stmt.value,ast.Call) or not name(c.func,"print")
+                    or not 1<=len(c.args)<=8 or c.keywords or prints>=64):self.error(stmt,err)
+            values=[]
+            for x in c.args:
+                i,obj,key=field(x)
+                if key not in fields[i]:self.error(x,"Local read requires a previously assigned field in this context")
+                values.append(f"py_local_{obj}.get({rust_string(key)}, {self.location(x)}).text()")
+                reads+=1
+            prints+=1
+            out.append('    println!("{}", ['+', '.join(values)+'].join(" "));')
+        if not fields or not writes or not reads:self.error(tree,err)
+        source_literal=rust_string(self.source_path.name.encode("utf-8","backslashreplace").decode())
+        native=Path(__file__).with_name("native").joinpath("asgiref.rs").read_text(encoding="utf-8").rstrip()
+        return "\n".join([f"// Generated by py2rust {VERSION}. No Python runtime is needed.",
+            "#![allow(dead_code, unused_mut, unused_assignments, unused_variables, unused_parens, unreachable_code)]", "",
+            f"const PY_SOURCE: &str = {source_literal};","fn main() {",*out,"}",runtime.rstrip(),"mod py_asgiref {",native,"}",""])
+
     def aiodns_fixture(self, tree: ast.Module, runtime: str) -> str | None:
         # Recognize the explicit local mock workflow before registering its
         # narrowly permitted fixture-only imports. No arbitrary Python is run.
@@ -16422,6 +16516,9 @@ class Compiler:
             *[x for mod,file in (("py_bytes","bytes.rs"),("py_asyncio","asyncio.rs"),("py_fastapi","fastapi.rs")) for x in ("mod "+mod+" {",(native/file).read_text().rstrip(),"}")],""])
 
     def compile(self, tree: ast.Module, runtime: str) -> str:
+        asgiref_source = self.asgiref_fixture(tree,runtime)
+        if asgiref_source is not None:
+            return asgiref_source
         flask_source = self.flask_fixture(tree,runtime)
         if flask_source is not None:
             return flask_source

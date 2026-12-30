@@ -6369,5 +6369,27 @@
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "status": "PASS"
     }
+  },
+  {
+    "rank": 297,
+    "module": "asgiref",
+    "filename": "297_asgiref.py",
+    "expected_stdout": "Пример 2 2 100\n",
+    "notes": "Только синхронное локальное состояние, литеральные поля; без потоков и async-переноса.",
+    "fixture_requirements": [],
+    "first_api": "Bounded native synchronous Local read/write and aliases",
+    "distribution": "asgiref",
+    "reference_version": "3.14.0",
+    "installer_v0_1_0_inventory": "queued",
+    "verification": {
+      "rank": 297,
+      "module": "asgiref",
+      "source_sha256": "b2a7680f607400b711e0fe295afad74ecb8b400328ad0f6470fb7632978e2242",
+      "compiler_sha256": "d5b18c41c6021184cc2a557592029329100b087d771350d623c46b7f7652b32d",
+      "rust_sha256": "0440a57951519e12d5d059a06cb99abc4810957fb9a93724406b21384176ead6",
+      "stdout_sha256": "b05a47cfa0018aeee669dd8dda4ca43e2c09bb2c341fa6e67fd0f4bfaeacdddc",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status": "PASS"
+    }
   }
 ]
