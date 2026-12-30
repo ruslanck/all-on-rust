@@ -704,6 +704,7 @@ MODULES: dict[str, ModuleAdapter] = {
     "dask": ModuleAdapter({}, {"delayed": 1}),
     "joblib": ModuleAdapter({}, {"Parallel": 0, "delayed": 1}),
     "seaborn": ModuleAdapter({}, {"color_palette": 1}),
+    "werkzeug": ModuleAdapter({}, {"MultiDict": 1}),
     "plotly": ModuleAdapter({}, {"Scatter": 0}),
     "bokeh": ModuleAdapter({}, {"ColumnDataSource": 1}),
     "altair": ModuleAdapter({}, {"Chart": 1}),
@@ -1056,6 +1057,7 @@ def capabilities() -> dict:
                 **({"required_use": YARL_REQUIRED_USE} if name == "yarl" else {}),
                 **({"required_use": MULTIDICT_REQUIRED_USE} if name == "multidict" else {}),
                 **({"required_use": 'Strict module-scope immediate dns.name.from_text(one positional literal printable ASCII str 1..1024 bytes with explicit final unescaped dot).to_text() zero args; only explicit import dns.name (module or alias), from dns import name or from dns.name import from_text (aliases allowed). Root dot supported, no middle empty labels, decoded label 1..63 octets and total wire length including length octets and root <=255. Backslash quotes one nondigit byte or exactly three decimal digits 000..255; case preserved, default canonical escaping of special characters and nonprintable octets, ordinary str output. Native local parse/format, malformed absolute name rejected with class/message and source location. No relative/origin/IDNA/raw bytes/dynamic arguments, other methods/options/stored Name, DNS packets/queries/network/I/O or Python runtime'} if name == "dns" else {}),
+                **({"required_use": 'Strict module-scope immediate MultiDict(one positional inline list/tuple of 0..4096 literal str/i128 pairs).getlist(one positional literal str key); each pair list/tuple of exactly two items, Unicode UTF-8 keys 0..256 bytes, ordinary signed i128 integer literals, nonbool. Fresh ordinary list[int], duplicate matches in order, missing key yields empty list. Explicit werkzeug.datastructures imports/public aliases. No dynamic input, saved MultiDict, type conversion, dictionary mutation, other methods, HTTP/network/I/O or Python runtime'} if name == "werkzeug" else {}),
                 **({"required_use": FROZENDICT_REQUIRED_USE} if name == "frozendict" else {}),
                 **({"required_use": IMMUTABLES_REQUIRED_USE} if name == "immutables" else {}),
                 **({"required_use": 'HashTrieMap() or one positional inline dict of 0..4096 str to nonbool int pairs; keys <=4096 UTF-8 bytes; duplicate keys last wins, all pairs evaluated once in order; positional insert(str,int) returns immutable map preserving old aliases; str lookup, len/truth; no repr/formatting, ordering, comparison, membership, mutation or other APIs'} if name == "rpds" else {}),
@@ -1518,6 +1520,7 @@ class Compiler:
         self.needs_dask = False
         self.needs_joblib = False
         self.needs_seaborn = False
+        self.needs_werkzeug = False
         self.needs_plotly = False
         self.needs_bokeh = False
         self.needs_altair = False
@@ -1820,6 +1823,11 @@ class Compiler:
                     continue
                 if alias.name == "bokeh":
                     self.error(alias, "import the supported bokeh.models submodule explicitly")
+                if alias.name=="werkzeug.datastructures":
+                    bindings.append((alias,("werkzeug","<datastructures>" if alias.asname else "<root>")))
+                    continue
+                if alias.name=="werkzeug" or alias.name.startswith("werkzeug."):
+                    self.error(alias,"werkzeug requires explicit werkzeug.datastructures imports")
                 if alias.name == PLOTLY_IMPORT:
                     bindings.append((alias, ("plotly", None) if alias.asname else PLOTLY_PACKAGE))
                     continue
@@ -2161,6 +2169,13 @@ class Compiler:
                     if alias.name != "ColumnDataSource":
                         self.error(alias,"bokeh.models exposes only ColumnDataSource")
                     bindings.append((alias,("bokeh","ColumnDataSource")))
+            elif module in ("werkzeug","werkzeug.datastructures"):
+                for alias in node.names:
+                    if module=="werkzeug" and alias.name=="datastructures":bindings.append((alias,("werkzeug","<datastructures>")))
+                    elif module=="werkzeug.datastructures" and alias.name=="MultiDict":bindings.append((alias,("werkzeug","MultiDict")))
+                    else:self.error(alias,"werkzeug exposes only datastructures.MultiDict.getlist")
+            elif module.startswith("werkzeug."):
+                self.error(node,"werkzeug exposes only datastructures.MultiDict.getlist")
             elif module == "plotly":
                 for alias in node.names:
                     if alias.name != "graph_objects":
@@ -2352,6 +2367,10 @@ class Compiler:
                 self.error(alias,"bokeh imports need a public ASCII name not shadowing builtins")
             if binding == PLOTLY_PACKAGE:
                 name = "plotly"
+            if binding[0]=="werkzeug":
+                if alias.name=="werkzeug.datastructures" and alias.asname is None:name="werkzeug"
+                if not self.public_record_name(name) or name in vars(builtins):
+                    self.error(alias,"werkzeug imports require public nonbuiltin aliases")
             if binding[0] == "plotly" and (not self.public_record_name(name) or name in vars(builtins)):
                 self.error(alias,"plotly imports need a public ASCII name not shadowing builtins")
             if binding==IMAGEIO_PACKAGE:
@@ -3017,6 +3036,8 @@ class Compiler:
             receiver = node.value
             if isinstance(receiver, ast.Name):
                 binding = self.imports.get(receiver.id)
+                if binding==("werkzeug","<datastructures>") and node.attr=="MultiDict":
+                    return "werkzeug","MultiDict"
                 if binding==("dns","<name>") and node.attr=="from_text":
                     return "dns","from_text"
                 if binding==("aiohttp","<web>") and node.attr=="Response":
@@ -3053,6 +3074,10 @@ class Compiler:
                     return "qrcode","<"+node.attr+">"
                 if receiver.attr=="constants" and node.attr=="ERROR_CORRECT_L":
                     return "qrcode",node.attr
+            elif (isinstance(receiver,ast.Attribute) and receiver.attr=="datastructures"
+                    and isinstance(receiver.value,ast.Name)
+                    and self.imports.get(receiver.value.id)==("werkzeug","<root>") and node.attr=="MultiDict"):
+                return "werkzeug","MultiDict"
             elif (isinstance(receiver,ast.Attribute) and receiver.attr=="name"
                     and isinstance(receiver.value,ast.Name)
                     and self.imports.get(receiver.value.id)==("dns","<root>") and node.attr=="from_text"):
@@ -9150,6 +9175,40 @@ class Compiler:
             self.error(key,"bokeh projection requires a literal existing column name")
         return Value(Type.INT_LIST,f"py_bokeh::column({args}, {rust_string(key.value)}, {self.location(ctor)})")
 
+    def werkzeug_constructor(self,node:ast.AST)->bool:
+        return isinstance(node,ast.Call) and self.module_member(node.func)==("werkzeug","MultiDict")
+
+    def werkzeug_getlist(self,node:ast.Call,scope:Scope)->Value:
+        invalid="werkzeug requires immediate MultiDict(inline str/int pairs).getlist(literal str) at module scope"
+        ctor=node.func.value
+        if scope.signature is not None or node.func.attr!="getlist" or len(node.args)!=1 or node.keywords or len(ctor.args)!=1 or ctor.keywords:
+            self.error(node,invalid)
+        for name in ("print","__builtins__"):
+            if self.declared(name) or name in scope.variables or name in self.main_builtin_stores or name in scope.builtin_stores:
+                self.error(node,"werkzeug requires unshadowed print and __builtins__")
+        def key_text(arg):
+            if (not isinstance(arg,ast.Constant) or type(arg.value) is not str
+                    or any(0xD800<=ord(c)<=0xDFFF for c in arg.value) or len(arg.value.encode("utf-8"))>256):
+                self.error(arg,"werkzeug MultiDict key requires literal UTF-8 str of 0..256 bytes")
+            return rust_string(arg.value)
+        key=key_text(node.args[0])
+        source=ctor.args[0]
+        if not isinstance(source,(ast.List,ast.Tuple)) or len(source.elts)>4096:
+            self.error(source,"werkzeug MultiDict requires inline list/tuple of 0..4096 literal pairs")
+        pairs=[]
+        for pair in source.elts:
+            if not isinstance(pair,(ast.List,ast.Tuple)) or len(pair.elts)!=2:
+                self.error(pair,"werkzeug MultiDict requires inline two-element literal pairs")
+            k,v=pair.elts;k=key_text(k)
+            literal=v;sign=1
+            if isinstance(literal,ast.UnaryOp) and isinstance(literal.op,(ast.UAdd,ast.USub)):
+                sign=-1 if isinstance(literal.op,ast.USub) else 1;literal=literal.operand
+            if not isinstance(literal,ast.Constant) or type(literal.value) is not int or not -(1<<127)<=sign*literal.value<(1<<127):
+                self.error(v,"werkzeug MultiDict requires nonbool signed i128 integer literals")
+            pairs.append(f"({k}, {sign*literal.value}_i128)")
+        self.needs_werkzeug=True
+        return Value(Type.INT_LIST,f"py_werkzeug::getlist(&[{', '.join(pairs)}], {key}, {self.location(ctor)})")
+
     def plotly_json_call(self,node:ast.AST)->bool:
         return (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
                 and isinstance(ctor:=node.func.value,ast.Call)
@@ -10394,6 +10453,10 @@ class Compiler:
             self.error(node,"FastAPI requires a complete bounded local GET /hello workflow")
         if self.module_member(node.func)==("starlette","PlainTextResponse"):
             self.error(node,"Starlette requires a complete bounded local ASGI response workflow")
+        if isinstance(node.func,ast.Attribute) and self.werkzeug_constructor(node.func.value):
+            return self.werkzeug_getlist(node,scope)
+        if self.werkzeug_constructor(node):
+            self.error(node,"werkzeug requires immediate MultiDict(...).getlist(...), no stored dictionary")
         if self.module_member(node.func)==("aiohttp","Response"):
             self.error(node,"aiohttp requires immediate Response(text=literal str[,status=literal int]).status or .text")
         if isinstance(node.func,ast.Attribute) and self.h11_connection(node.func.value):
@@ -13403,6 +13466,8 @@ class Compiler:
                 self.error(node,"module annotations with httpx require unshadowed __annotations__")
             if any(mod == "httpcore" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with httpcore require unshadowed __annotations__")
+            if any(mod == "werkzeug" for mod, _ in self.imports.values()):
+                self.error(node,"module annotations with werkzeug require unshadowed __annotations__")
             if any(mod == "dns" for mod, _ in self.imports.values()):
                 self.error(node,"module annotations with dnspython require unshadowed __annotations__")
             if any(mod == "aiohttp" for mod, _ in self.imports.values()):
@@ -16627,6 +16692,7 @@ class Compiler:
                                          (self.needs_dask, "py_dask", "dask.rs"),
                                          (self.needs_joblib, "py_joblib", "joblib.rs"),
                                          (self.needs_seaborn, "py_seaborn", "seaborn.rs"),
+                                         (self.needs_werkzeug, "py_werkzeug", "werkzeug.rs"),
                                          (self.needs_plotly, "py_plotly", "plotly.rs"),
                                          (self.needs_bokeh, "py_bokeh", "bokeh.rs"),
                                          (self.needs_altair, "py_altair", "altair.rs"),

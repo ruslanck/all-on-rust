@@ -8660,3 +8660,17 @@ print(dns.name.from_text(".").to_text())
 Strict module-scope immediate dns.name.from_text(one positional literal printable ASCII str 1..1024 bytes with explicit final unescaped dot).to_text() zero args; only explicit import dns.name (module or alias), from dns import name or from dns.name import from_text (aliases allowed). Root dot supported, no middle empty labels, decoded label 1..63 octets and total wire length including length octets and root <=255. Backslash quotes one nondigit byte or exactly three decimal digits 000..255; case preserved, default canonical escaping of special characters and nonprintable octets, ordinary str output. Native local parse/format, malformed absolute name rejected with class/message and source location. No relative/origin/IDNA/raw bytes/dynamic arguments, other methods/options/stored Name, DNS packets/queries/network/I/O or Python runtime
 
 Эталон: dnspython 2.9.2, точное закреплённое колесо (SHA-256 af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8) проверяет `tests/dns_conformance.py`. Windows не проверен.
+
+## Werkzeug: локальный MultiDict.getlist
+
+~~~python
+from werkzeug.datastructures import MultiDict
+print(MultiDict([("item", 1), ("other", 9), ("item", 3)]).getlist("item"))
+print(MultiDict([("item", 7)]).getlist("missing"))
+~~~
+
+Результат: `[1, 3]` и `[]`. Нативная функция Rust выбирает все значения совпадающего ключа по порядку исходных пар и возвращает новый обычный `list[int]`.
+
+Поддерживаются только немедленные вызовы верхнего уровня: 0..4096 литеральных пар (list/tuple), ключи Unicode UTF-8 до 256 байт (включая пустую строку), обычные signed i128 целые (не bool), один позиционный литеральный ключ getlist. Импорты: `from werkzeug.datastructures import MultiDict`, `import werkzeug.datastructures`, `import werkzeug.datastructures as D`, `from werkzeug import datastructures as D` с публичными псевдонимами. Нет сохранённого объекта MultiDict, type-конвертации, динамического ввода, мутации словаря, других методов, HTTP, файлов, сети или Python runtime. Результат — независимый свежий список, допускающий уже реализованные операции обычного списка целых.
+
+Эталон: официальный Werkzeug 3.1.9 wheel SHA-256 `6392e50c78460ba618e5b21f08a71f59c99ce99cdc6cf6e3dd7e6ccca8754fab`; MarkupSafe 3.0.3 CPython 3.12 x86-64 wheel SHA-256 `d6dd0be5b5b189d31db7cda48b91d7e0a9795f31430b7f271219ab30f1d3ac9d`, 74 проверенных файла. Полные проверки ограниченного сценария: `tests/werkzeug_conformance.py`.
